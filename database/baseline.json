@@ -1,0 +1,1634 @@
+{
+  "sources": {
+    "report_1562": {
+      "file": "report_1562_CNC_Center.sql",
+      "sha256": "1b9c57cb950e2da7e98bedac4fcad202a60e36447165f7acdb78e9d70eb5971f",
+      "columns": [
+        {
+          "name": "rep_top_id",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "rep_top_name",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "public_status",
+          "type": "numeric(1,0)",
+          "notNull": false
+        },
+        {
+          "name": "edit_refer_status",
+          "type": "numeric(1,0)",
+          "notNull": false
+        },
+        {
+          "name": "rep_top_org",
+          "type": "integer",
+          "notNull": false
+        },
+        {
+          "name": "rev_no",
+          "type": "integer",
+          "notNull": false
+        },
+        {
+          "name": "def_top_id",
+          "type": "integer",
+          "notNull": false
+        },
+        {
+          "name": "report_type",
+          "type": "numeric(1,0)",
+          "notNull": false
+        },
+        {
+          "name": "rep_sheet_count",
+          "type": "integer",
+          "notNull": false
+        },
+        {
+          "name": "display_sheet_number",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "server_version",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks1",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks2",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks3",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks4",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks5",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks6",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks7",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks8",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks9",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks10",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "deleted",
+          "type": "numeric(1,0)",
+          "notNull": false
+        },
+        {
+          "name": "sys_regist_term",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "sys_regist_user",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "sys_regist_time",
+          "type": "timestamp without time zone",
+          "notNull": false
+        },
+        {
+          "name": "sys_update_term",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "sys_update_user",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "sys_update_time",
+          "type": "timestamp without time zone",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_0_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_1_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_2_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_3_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_4_d",
+          "type": "timestamp without time zone",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_5_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_6_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_7_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_8_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_9_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_11_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_12_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_13_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_14_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_15_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_16_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_17_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_18_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_19_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_22_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_23_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_24_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_25_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_26_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_29_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_30_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_31_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_32_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_34_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_37_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_38_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_39_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_40_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_41_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_42_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_43_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_44_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_45_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_46_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_47_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_48_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_49_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_54_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_56_d",
+          "type": "timestamp without time zone",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_57_d",
+          "type": "timestamp without time zone",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_60_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_61_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_63_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_64_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_65_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        }
+      ],
+      "primaryKey": [
+        "rep_top_id"
+      ]
+    },
+    "report_1597": {
+      "file": "report_1597_CNC_ARM.sql",
+      "sha256": "9f0da04f0ced4dbfa87295d6545b67aa8f9daf7da4cb9bbd900721fcb14b5452",
+      "columns": [
+        {
+          "name": "rep_top_id",
+          "type": "integer",
+          "notNull": true
+        },
+        {
+          "name": "rep_top_name",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "public_status",
+          "type": "numeric(1,0)",
+          "notNull": false
+        },
+        {
+          "name": "edit_refer_status",
+          "type": "numeric(1,0)",
+          "notNull": false
+        },
+        {
+          "name": "rep_top_org",
+          "type": "integer",
+          "notNull": false
+        },
+        {
+          "name": "rev_no",
+          "type": "integer",
+          "notNull": false
+        },
+        {
+          "name": "def_top_id",
+          "type": "integer",
+          "notNull": false
+        },
+        {
+          "name": "report_type",
+          "type": "numeric(1,0)",
+          "notNull": false
+        },
+        {
+          "name": "rep_sheet_count",
+          "type": "integer",
+          "notNull": false
+        },
+        {
+          "name": "display_sheet_number",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "server_version",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks1",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks2",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks3",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks4",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks5",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks6",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks7",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks8",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks9",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "top_remarks10",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "deleted",
+          "type": "numeric(1,0)",
+          "notNull": false
+        },
+        {
+          "name": "sys_regist_term",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "sys_regist_user",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "sys_regist_time",
+          "type": "timestamp without time zone",
+          "notNull": false
+        },
+        {
+          "name": "sys_update_term",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "sys_update_user",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "sys_update_time",
+          "type": "timestamp without time zone",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_1_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_2_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_3_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_4_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_5_d",
+          "type": "timestamp without time zone",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_6_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_7_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_9_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_10_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_12_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_13_d",
+          "type": "timestamp without time zone",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_14_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_15_d",
+          "type": "timestamp without time zone",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_17_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_18_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_19_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_20_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_21_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_22_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_23_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_24_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_25_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_26_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_27_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_28_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_29_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_30_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_31_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_32_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_33_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_34_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_35_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_36_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_37_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_39_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_41_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_43_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_44_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_45_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_46_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_47_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_49_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_50_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_51_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_52_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_53_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_54_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_81_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_82_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_85_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_86_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_89_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_90_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_93_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_94_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_95_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_96_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_97_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_98_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_99_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_100_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_101_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_102_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_103_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_104_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_105_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_106_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_107_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_108_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_109_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_110_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_111_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_112_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_113_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_114_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_115_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_117_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_118_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_120_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_121_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_123_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_124_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_125_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_126_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_127_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_128_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_129_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_130_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_131_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_132_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_133_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_134_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_135_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_136_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_138_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_139_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_140_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_141_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_142_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_143_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_144_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_145_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_146_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_147_n",
+          "type": "numeric(19,10)",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_148_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_149_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_150_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_151_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_152_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_154_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_155_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_156_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_157_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_158_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_159_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_161_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_162_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_163_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_164_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_165_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_166_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_167_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_168_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_171_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_172_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_1_173_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_2_1063_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_2_1065_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_2_1067_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_2_1069_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_2_1071_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_2_1073_t",
+          "type": "text",
+          "notNull": false
+        },
+        {
+          "name": "cluster_2_1074_t",
+          "type": "text",
+          "notNull": false
+        }
+      ],
+      "primaryKey": [
+        "rep_top_id"
+      ]
+    }
+  },
+  "website": {
+    "users": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "bigint",
+          "notNull": true,
+          "identity": true
+        },
+        {
+          "name": "username",
+          "type": "character varying(100)",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "password_hash",
+          "type": "text",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "role",
+          "type": "character varying(20)",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "display_name",
+          "type": "character varying(150)",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "is_active",
+          "type": "boolean",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "last_login_at",
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "created_by_import_batch_id",
+          "type": "bigint",
+          "notNull": false,
+          "identity": false
+        }
+      ]
+    },
+    "user_sessions": {
+      "columns": [
+        {
+          "name": "session_id",
+          "type": "uuid",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "user_id",
+          "type": "bigint",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "refresh_token_hash",
+          "type": "text",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "identity": false
+        }
+      ]
+    },
+    "user_import_batches": {
+      "columns": [
+        {
+          "name": "user_import_batch_id",
+          "type": "bigint",
+          "notNull": true,
+          "identity": true
+        },
+        {
+          "name": "uploaded_by_user_id",
+          "type": "bigint",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "file_name",
+          "type": "text",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "file_sha256",
+          "type": "character(64)",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "preview_ready_at",
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "last_activity_at",
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "confirmed_at",
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "status",
+          "type": "character varying(30)",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "cancel_reason",
+          "type": "character varying(40)",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "total_rows",
+          "type": "integer",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "valid_rows",
+          "type": "integer",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "invalid_rows",
+          "type": "integer",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "inserted_count",
+          "type": "integer",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "skipped_count",
+          "type": "integer",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "failed_count",
+          "type": "integer",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "unprocessed_count",
+          "type": "integer",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "error_summary",
+          "type": "text",
+          "notNull": false,
+          "identity": false
+        }
+      ]
+    },
+    "user_import_errors": {
+      "columns": [
+        {
+          "name": "user_import_error_id",
+          "type": "bigint",
+          "notNull": true,
+          "identity": true
+        },
+        {
+          "name": "user_import_batch_id",
+          "type": "bigint",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "excel_row_number",
+          "type": "integer",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "employee_id_raw",
+          "type": "text",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "column_name",
+          "type": "character varying(80)",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "error_stage",
+          "type": "character varying(30)",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "error_code",
+          "type": "character varying(70)",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "error_message_th",
+          "type": "text",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "identity": false
+        }
+      ]
+    },
+    "activity_logs": {
+      "columns": [
+        {
+          "name": "activity_id",
+          "type": "bigint",
+          "notNull": true,
+          "identity": true
+        },
+        {
+          "name": "user_id",
+          "type": "bigint",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "action",
+          "type": "character varying(80)",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "target_table",
+          "type": "character varying(80)",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "target_id",
+          "type": "character varying(100)",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "details",
+          "type": "jsonb",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "identity": false
+        }
+      ]
+    },
+    "system_error_logs": {
+      "columns": [
+        {
+          "name": "error_log_id",
+          "type": "bigint",
+          "notNull": true,
+          "identity": true
+        },
+        {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "severity",
+          "type": "character varying(12)",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "source",
+          "type": "character varying(20)",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "error_code",
+          "type": "character varying(100)",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "error_name",
+          "type": "character varying(150)",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "message_th",
+          "type": "text",
+          "notNull": true,
+          "identity": false
+        },
+        {
+          "name": "technical_detail",
+          "type": "text",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "request_id",
+          "type": "character varying(100)",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "page_path",
+          "type": "text",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "http_method",
+          "type": "character varying(10)",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "http_status",
+          "type": "smallint",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "user_id",
+          "type": "bigint",
+          "notNull": false,
+          "identity": false
+        },
+        {
+          "name": "safe_context",
+          "type": "jsonb",
+          "notNull": false,
+          "identity": false
+        }
+      ]
+    }
+  },
+  "dbmlSha256": "5a1f32d9cd869d801b05f6818eb22c231bce86d7547281203d146330531189d2"
+}
