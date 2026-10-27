@@ -13,10 +13,16 @@
 | `scripts/`, `tests/e2e/`, `.github/workflows/` | เครื่องมือ, E2E และ CI |
 | `../Project_Hub/`, `../data/` | Local-only นอก Code: Hub/กฎ และไฟล์อ้างอิงเดิม ไม่รวม Git |
 
-สถานะ: มีโฟลเดอร์และ `.gitkeep` ใน Leaf ที่ว่าง พร้อมรับไฟล์ขั้นถัดไป
+สถานะ: เตรียม npm workspaces, TypeScript strict และ ESLint ส่วนกลางแล้ว; Backend/Frontend และ Contracts เป็นพื้นที่ของเจ้าของแต่ละโมดูล
 
-| Actual commands | สถานะ |
+ใช้ Node.js 24 LTS และ npm 11; จากโฟลเดอร์ `Code/` ใช้ `npm ci` เพื่อติดตั้งตาม lockfile
+
+| คำสั่ง | การใช้งาน |
 |---|---|
-| Dev | Not initialized |
-| Test | Not initialized |
-| Build | Not initialized |
+| `npm run dev:frontend` / `npm run dev:backend` | เริ่มแอปเมื่อเจ้าของโมดูลสร้าง workspace และสคริปต์ `dev` แล้ว |
+| `npm run lint` | ตรวจ JavaScript/TypeScript ด้วย ESLint ส่วนกลาง |
+| `npm run typecheck` | รัน `typecheck` ของทุก workspace |
+| `npm test` | รัน `test` ของทุก workspace |
+| `npm run build` | รัน `build` ของทุก workspace |
+
+คำสั่งที่ใช้ workspaces ต้องรอ package manifest และสคริปต์ของแต่ละโมดูล; การไม่มี workspace หรือสคริปต์ที่จำเป็นเป็นข้อผิดพลาด ไม่ถือว่า Test/Build ผ่าน
