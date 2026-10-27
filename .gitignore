@@ -1,0 +1,44 @@
+# Guard same-named directories inside Code; sibling Project_Hub/ and data/ stay outside the Code repository
+/Project_Hub/
+/data/
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+.secrets/
+secrets/
+credentials*.json
+service-account*.json
+*.pem
+*.key
+*.p12
+*.pfx
+.npmrc
+
+# Dependencies and generated output
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+.cache/
+*.tsbuildinfo
+
+# Logs and temporary files
+logs/
+*.log
+tmp/
+temp/
+*.tmp
+~$*.xlsx
+*.tmp.xlsx
+
+# Backups and source dumps; website migration SQL remains visible
+backup/
+backups/
+*.bak
+*.dump
+*.backup
+*.sql.gz
+*.sql.zip
