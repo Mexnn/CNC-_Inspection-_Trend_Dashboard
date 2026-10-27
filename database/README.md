@@ -18,8 +18,10 @@
 | `baseline.json` | Metadata ชื่อ/ลำดับ/ชนิด/PK, hashes ของ PGDMP และ DBML; ไม่มีแถวข้อมูล |
 | `app-migrations/001-website.sql` | Website 6 ตาราง/6 FK, checks, identity และ indexes |
 | `privileges.sql` | สิทธิ์ Web/Worker; Source-shaped tables มี SELECT เท่านั้น |
-| `scripts/manage.mjs` | ตรวจ target และรัน schema/seed/verify แบบ transaction |
+| `scripts/manage.mjs` | ตรวจ target และรัน schema/seed/replace-seed/verify แบบ transaction |
 | `scripts/model.mjs` | Mapping ที่ยืนยันและ SQL generator ของ mock |
+| `fixture-profile.json` | โมเดลที่พบจริง, รูปแบบเลขรถที่ปรับแล้ว และค่า Actual/Spec สังเคราะห์; ไม่มีเลขรถหรือแถวจริง |
+| `scripts/Start-MockDatabase.ps1` | เปิดคลัสเตอร์เดิมหรือใช้ตัวที่กำลังทำงาน; ไม่สร้างบัญชี/รหัสหรือเปลี่ยน auth |
 | `scripts/New-IsolatedMockCluster.ps1` | สร้างคลัสเตอร์ Windows ใหม่บน localhost, credential ใหม่ภายนอก Git |
 | `checks/` | Unit, DB constraints, runtime denial และ integration checks |
 
@@ -49,6 +51,9 @@ PGDMP บนเครื่องนั้นยังไม่ได้ตร�
 
 ห้ามใช้ credential หรือ port ของ service i-Reporter เดิม. Provisioner ไม่แตะ
 service เดิม และปฏิเสธ directory เดิม/port ที่ใช้งานอยู่/ชื่อ production.
+**ต้องให้ผู้ใช้อนุมัติชื่อฐาน/บัญชี/การสร้างรหัสและรูปแบบ auth ก่อนใช้ provisioner**;
+การอนุมัติ seed หรือ clone ไม่ใช่อนุมัติสร้าง credential ใหม่.
+คำสั่งนี้สำหรับติดตั้งใหม่ที่อนุมัติแล้วเท่านั้น ไม่ใช้เปิดคลัสเตอร์ปัจจุบันหลัง restart.
 
 ```powershell
 $mockRoot = Join-Path $env:LOCALAPPDATA 'cnc-dashboard-mock'
@@ -95,15 +100,23 @@ node database/scripts/manage.mjs verify --with-seed --host 127.0.0.1 --port 5543
 ```
 
 Mock ชุดนี้เท่านั้น: **23–27 ต.ค. 2026**, CENTER30 + ARM30 คัน/วัน
-= 150 แถว/Section รวม300. Model คือ `MOCK-CENTER`/`MOCK-ARM` อย่างละ1 Model
-ทำให้แต่ละวันหลังกรอง Model ยังได้30คัน. Serial `MOCK-<SECTION>-001` ถึง030
-ซ้ำข้ามวันได้ แต่ไม่สร้างความสัมพันธ์ระหว่าง Section. PK 1–150 แยกแต่ละตาราง.
+= 150 แถว/Section รวม300. CENTER มี4โมเดลย่อยตามต้นฉบับ แบ่ง4/16/6/4คัน/วัน;
+ARM มี3โมเดล แบ่ง9/19/2คัน/วัน รวมโมเดล20T/35Tที่พบจริง.
+ชื่อโมเดลคงหมวดผลิตภัณฑ์จริง ไม่มีคำว่า MOCK; รายการอยู่ใน `fixture-profile.json`.
+จำนวน30คือรวมทุกโมเดลของ Section; หลังเลือกแต่ละโมเดลแสดงตามจำนวนที่มี.
+เลขรถเปลี่ยน prefix ตัวอักษรและตัวเลขท้าย แต่คงโครงรูปและความยาวจากต้นแบบ;
+ไม่ใช้เลขรถจริง ไม่สร้างความสัมพันธ์ระหว่าง Section. PK สังเคราะห์อยู่ในช่วง
+1,900,000,001–1,900,000,150 และ1,950,000,001–1,950,000,150.
 Registration เป็น Bangkok wall-clock `timestamp without time zone` เวลา08:01–08:30.
 
 CENTER ครบ14จุด (7 Measurement/7 Choice), ARMครบ35จุด (29/6).
-Measurement ทุกจุดมี Actual/STD/MIN/MAX, STD เป็น TEXT `MOCK 0 +/- 1`,
-MIN=-1, MAX=1, Actual เป็น Decimal -1.2 ถึง1.2 และคันแรกมี Actual=0.
-Choice ทุกช่องมี0/1 อย่างละ15ต่อวัน: CENTER numeric, ARM text.
+Measurement ทุกจุดมี Actual/STD/MIN/MAX. ใช้รถต้นแบบที่ครบทั้งคันเพียงrecordเดียว
+ต่อโมเดลหลัง Dedup ล่าสุดตาม Model/Serial/Registration Day; ไม่เอา Spec คนละคัน
+มาประกอบกัน. เลื่อน nominal ของ STD และ MIN/MAX ด้วย offset สังเคราะห์ชุดเดียวกัน;
+Actual เปลี่ยนค่าและกระจายรอบค่าที่ปรับแล้ว ไม่คัดลอกผลวัดจริง.
+STD คงรูปแบบข้อความ/เครื่องหมาย/หน่วยที่พบในแหล่งอ้างอิง, SQL type ยังคงTEXT.
+Choice ใช้0/1เท่านั้น มีทั้งสองค่าต่อโมเดล/วัน: CENTER numeric, ARM text.
+จำนวนNGเป็นข้อมูลจำลองสำหรับตรวจ UI ไม่ใช่สถิติคุณภาพการผลิต.
 **ค่าทั้งหมดเป็นสเปกและผลสมมติ ไม่ใช่ค่า CNC จริงหรือข้อกำหนดผลิตภัณฑ์.**
 ช่อง source ที่ไม่ได้ใช้ใน Mapping ยังอยู่ครบ และช่อง optional อื่นเป็น null.
 
@@ -112,14 +125,44 @@ Seed รับได้เฉพาะสองตารางว่างที
 ข้อมูลอื่น/ข้อมูลต่าง/seed ที่ลบไปบางส่วนทำให้หยุด; ไม่มี automatic reset.
 จำนวน5วัน/30คันนี้ไม่ใช่ข้อจำกัดระบบจริง และยังไม่ทดสอบตรรกะคัดรถของ API.
 
+### เปลี่ยน mock เดิมที่ผู้ใช้อนุมัติให้แทนโดยเฉพาะ
+
+`seed` ไม่ลบข้อมูลเดิม. ใช้ `replace-seed` เฉพาะเมื่อได้รับอนุมัติเปลี่ยน mock,
+สำรองสองตารางด้วย `pg_dump -Fc -t public.report_1562 -t public.report_1597`,
+เก็บ archive นอก Git และทดลอง restore ไปฐานตรวจแยกด้วยบัญชีที่อนุมัติแล้ว.
+ห้ามใช้ `--create` หรือ restore ไปฐานโปรเจ็กต์/irepodb. ตรวจ archive checksum,
+จำนวน, fingerprint ทุกแถวและ seed markers ตรงกับฐานก่อนเปลี่ยน.
+Database owner จัดทำ private manifest จากผลตรวจจริง ประกอบด้วย
+`kind=cnc-mock-backup-v1`, `verifiedRestore=true`, database/OID/host/port,
+absolute backupPath, SHA256 และ beforeState ของทั้ง2ตาราง (rows/digest/marker).
+ห้ามตั้ง verifiedRestore=true โดยยังไม่ restore ตรวจ; ไม่ส่ง archive/manifest เข้า Git.
+
+```powershell
+node database/scripts/manage.mjs replace-seed --dry-run --backup-manifest 'C:/private/backup-manifest.private.json' --host 127.0.0.1 --port 55438 --database 'CNC-_Inspection-_Trend_Dashboard' --user cnc_mock_setup
+# หลังตรวจ dry-run และยืนยันว่าเป็น mock ชุดที่อนุมัติ
+node database/scripts/manage.mjs replace-seed --backup-manifest 'C:/private/backup-manifest.private.json' --host 127.0.0.1 --port 55438 --database 'CNC-_Inspection-_Trend_Dashboard' --user cnc_mock_setup
+```
+
+คำสั่งตรวจ backup checksum/target/OID/row fingerprints ก่อน DELETE, lock เฉพาะ
+สองตารางและใช้ transaction เดียว. ถ้าข้อมูลเปลี่ยนหลัง backup จะปฏิเสธ.
+DELETE+INSERT เฉพาะ2ตาราง; error ย้อน transaction ทั้งหมด และ `--dry-run`
+rollback เสมอ. ไม่แก้ Website/GRANT/auth. หลัง commit แล้ว backup-manifest เดิม
+ใช้ซ้ำไม่ได้เพราะข้อมูลเดิมต่าง; `seed` ใหม่ใช้ตรวจ replay ได้.
+หากต้องย้อนหลัง commit ให้คืนค่าจาก archive ที่ตรวจแล้วผ่านฐานพักและ transaction
+ที่ review เฉพาะข้อมูลสองตาราง โดยเทียบสถานะก่อน/หลัง ห้าม restore --clean/drop
+หรือแก้ grants อัตโนมัติ. การสลับข้อมูลย้อนต้องได้รับอนุมัติเฉพาะเช่นกัน.
+
 ## 4. ตรวจรับและตรวจการรันซ้ำ
 
 ```powershell
 node --test database/checks/database.test.mjs
-./database/checks/Test-MockDatabase.ps1 -ConnectionFile (Join-Path $mockRoot 'connection.private.xml')
+./database/checks/Test-MockDatabase.ps1 -ConnectionFile (Join-Path $mockRoot 'connection.private.xml') -ExistingSnapshotOnly
 ```
 
-Integration จะตรวจ data_directory และ marker ของคลัสเตอร์ก่อนสร้าง DB ทดสอบ
+`-ExistingSnapshotOnly` ตรวจ schema/seed replay/verify ในฐานปัจจุบัน ไม่มีการ
+สร้างฐาน/บัญชีหรือเปลี่ยน auth. โหมดเต็มที่ไม่ใส่ switch นี้ใช้เฉพาะเครื่องทดสอบ
+ที่อนุมัติบัญชี/สิทธิ์ไว้แล้ว; ไม่ใช้กับข้อยกเว้น trust ที่จำกัดเพียงฐานปัจจุบัน.
+โหมดเต็มจะตรวจ data_directory และ marker ของคลัสเตอร์ก่อนสร้าง DB ทดสอบ
 ชื่อ `cnc_mock_qa_*`, `cnc_mock_drift_*`, `cnc_mock_rollback_*` ในคลัสเตอร์นี้เท่านั้น.
 ตรวจติดตั้งจากว่าง, schema ไม่ seed, seed/schema replay, ปฏิเสธข้อมูล/DDL ต่าง,
 atomic rollback และปฏิเสธ `irepodb` ก่อนเชื่อมต่อ. เก็บ DB ทดสอบไว้ตรวจหลักฐาน;
@@ -137,7 +180,7 @@ QA อิสระควรเทียบ Mapping กับ Hub §§4–5 แ�
 ตรวจ30คัน/5วัน/Point completeness/0 valid/Choice distribution, actual runtime
 login เมื่อมีในขั้นถัดไป, และทดสอบ negative/missing/dedup/date cases ของ API
 ใน Phase 1.0-04. ยังไม่มี Prisma migration/introspection/client integration,
-last-active-admin locking, application auth, backup/restore drill, production
+last-active-admin locking, application auth, production-size backup/recovery, production
 deploy หรือ performance benchmark ในขั้นนี้.
 
 ## Runtime credentials และการหยุด/เปิดใหม่
@@ -152,45 +195,60 @@ Source ทั้งสองมีเพียง SELECT; Website grants แย�
 แนวทางสิทธิ์อ้างอิง [PostgreSQL GRANT](https://www.postgresql.org/docs/18/sql-grant.html)
 และ [initdb](https://www.postgresql.org/docs/18/app-initdb.html).
 
+เครื่องนี้ใช้ trust เฉพาะ setup→ฐานนี้→127.0.0.1/32 ตามที่ผู้ใช้สั่ง;
+setup ไม่มี password. ไม่เปลี่ยนข้อยกเว้นนี้หรือใช้เป็น default ของเครื่องอื่น.
+โปรแกรมบนเครื่องที่เข้าถึงพอร์ตสามารถใช้ role เจ้าของฐานนี้ได้; ไม่ใช่ runtime login.
+
+หลังเริ่ม Windows ใหม่ ให้เปิดคลัสเตอร์เดิมด้วยคำสั่งต่อไปนี้จาก Code:
+
 ```powershell
-# หยุดเฉพาะคลัสเตอร์ที่ path ตรงกับ private XML นี้
-& $connection.PgCtl -D $connection.DataDirectory -m fast -w stop
-# เปิดใหม่โดยไม่รอ process tree ของ postgres (PowerShell 7 / Windows)
-$ctlArgs = @('-D', ('"'+$connection.DataDirectory+'"'), '-l', ('"'+(Join-Path $mockRoot 'postgres.log')+'"'), '-w', 'start')
-$ctl = Start-Process -FilePath $connection.PgCtl -ArgumentList $ctlArgs -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $mockRoot 'pgctl.stdout.log') -RedirectStandardError (Join-Path $mockRoot 'pgctl.stderr.log')
-$ctl.WaitForExit()
-if ($ctl.ExitCode -ne 0) { throw 'Mock server start failed' }
+./database/scripts/Start-MockDatabase.ps1 -ConnectionFile 'C:/Users/trainee_IT/AppData/Local/cnc-dashboard-mock-20261027-ready/connection.private.xml'
 ```
+
+สคริปต์เช็ก pg_ctl status; ถ้าเปิดอยู่จะไม่ stop/restart. ถ้าปิดจึงตรวจ port ว่าง
+และเปิด pgdata เดิม, ตรวจ PID ของ listener/target/marker และรัน verify-with-seed.
+ไม่มี initdb/การตั้ง Windows service/Task Scheduler/สร้างหรือเปลี่ยน credential.
+เครื่องอื่นส่ง private XML ของเครื่องนั้น และใช้วิธี auth ที่ผู้ใช้อนุมัติ; ไม่คัดลอก
+credential/path จากเครื่องนี้. อย่าหยุดฐานเมื่อมี client/transaction/งานอื่น;
+การทดสอบหยุด–เปิดจริงหรือ OS restart ต้องจัดเวลาที่ไม่มีงานและได้รับอนุมัติ.
+pgAdmin ให้ผู้ใช้ตรวจ GUI เอง: host127.0.0.1, port55438, databaseตามชื่อข้างต้น,
+user cnc_mock_setup, เครื่องนี้ไม่ต้องใส่ password. ไม่รับรอง GUI จากผล psql.
 
 ไม่มี script ลบ/reset/rollback แบบทำลายข้อมูล. หาก migration ล้มเหลว transaction
 rollback เอง; หากต้องย้อนงานที่ commit แล้ว ให้เก็บหลักฐานและเสนอขั้นแก้เฉพาะ.
 ไม่คัดลอก backup/credential/database files เข้า Code และไม่ใช้ Prisma push/reset/
 migrate dev/deploy กับฐานนี้โดยพลการ. การ commit/push ต้องได้รับอนุมัติแยก.
 
-## ผลตรวจส่งมอบ 27 ต.ค. 2026
+## ผลตรวจรอบปรับ Mock 27 ต.ค. 2026
 
-Owner แชท4 — READY FOR REVIEW ภายใน Phase 1.0-02.
+Owner แชท4 — READY FOR REVIEW; ผู้ประสานงานตรวจและดูแล Commit/Push/Hub.
 
-- PGDMP schema-only/hash ตรงทั้ง2ไฟล์: CENTER78/ARM161, PK `rep_top_id`.
-- ฐานหลัก `127.0.0.1:55438/CNC-_Inspection-_Trend_Dashboard`, owner `cnc_mock_setup`,
-  PostgreSQL18.4 ในคลัสเตอร์ใหม่ที่แยกจาก service เดิม.
-- Private metadata อยู่ที่
-  `C:/Users/trainee_IT/AppData/Local/cnc-dashboard-mock-20261027-ready/connection.private.xml`;
-  ไม่มี credential ใน Code/Hub. คลัสเตอร์นี้เปิดอยู่เพื่อ QA; ไม่เปิดออก network.
-- ตรวจ8ตาราง/6FK, exact source columns/types/order/nullability/PK, website
-  columns/identities/checks/uniques/FK, source runtime SELECT และ denied DML/DDL ผ่าน.
-- 23–27ต.ค.2026: CENTER30+ARM30/วัน รวม300; Choice0/1อย่างละ15/วัน,
-  Measurementครบทุกค่าตาม mapping พร้อม0และoutlierสังเคราะห์; website rows=0.
-- Unit4 tests, `npm run lint`, `schema`, `seed`, `verify --with-seed` และ replay ผ่าน.
-  Integration ตรวจบนฐานว่างอีกฐานในเครื่องเดียวกัน ผ่าน seed drift/DDL drift/
-  atomic rollback/target refusal. ยังไม่ใช่ผลทดสอบเครื่องอื่นหรือ QA อิสระ.
-- คลัสเตอร์ทดลองก่อนแก้ตัวเรียก pg_ctl สอง directory (`...20261027` และ
-  `...20261027-verified`) ถูกหยุดแล้ว ไม่มีการสร้าง schema/seed ในสองตัวนั้น;
-  อยู่นอก Git และไม่ใช่ฐานส่งมอบ. ไม่ลบ/แก้ service PostgreSQL เดิม.
-- ไม่มี Commit/Push/Hub update/เปลี่ยนกฎ AGENTS; ผู้ประสานงานรวม Hub หลังรับผล.
-  ยังไม่มี API/Auth/Prisma integration หรือ performance/restore QA.
-- เปลี่ยนชื่อฐานตามคำสั่งผู้ใช้แล้วโดยใช้ `ALTER DATABASE ... RENAME TO`:
-  OID16389 เดิม, fingerprint โครงสร้าง/ข้อมูล/constraints/ACL ก่อน–หลังตรงกัน,
-  8ตาราง/6FK/300แถวครบ. ไม่มี session ค้างหรือการ terminate session;
-  ฐานอื่นไม่เปลี่ยน และ private connection metadata ใช้ชื่อใหม่แล้ว.
-  ไม่แก้ pgAdmin settings หรือ Hub ในงานเปลี่ยนชื่อนี้.
+- ตรวจ PGDMP แต่ละไฟล์และ schema เดิม CENTER78/ARM161, PK INTEGER,
+  source timestamp without time zone, 8ตาราง/6FK และ runtime SELECT-only.
+- ผู้ใช้อนุญาตอ่านค่าจริงเฉพาะรอบนี้ จึง restore เฉพาะฐานอ้างอิงชั่วคราวที่แยก
+  และไม่มี PUBLIC CONNECT; ไม่ restore แถวจริงลงฐานโครงการหรือ irepodb.
+  ตรวจ30แถว CENTER/151แถว ARM ในต้นฉบับ; โมเดล4/3ตามลำดับ.
+- ต้นแบบหลัง Dedup และตรวจครบทั้งคันต่อโมเดลมี CENTER4/16/6/4 record,
+  ARM36/83/6 record. ใช้1 recordที่ครบทุกจุดต่อโมเดลก่อนปรับค่า;
+  ไม่ย้อนเอกสารเก่าของรถที่ record ล่าสุดไม่ครบและไม่ประกอบ Spec ข้ามคัน.
+- fixture-profile เก็บเฉพาะชื่อหมวดโมเดล, รูปแบบเลขรถที่ปรับแล้ว และตัวเลข
+  สังเคราะห์. ไม่เก็บเลขรถจริง/rep_top_idจริง/แถวจริง/ข้อมูลผู้ตรวจ.
+  ตรวจในฐานอ้างอิงว่า serial/PK/Actual/STD/MIN/MAX ใหม่ไม่ซ้ำต้นฉบับ
+  ในคอลัมน์ที่เทียบ; Choice0/1ตั้งใจใช้รหัสมาตรฐานเดิม.
+- Backup mock เดิมเฉพาะ2ตารางอยู่ local-only นอกGit พร้อม manifest/checksum;
+  ทดลอง restore แล้ว150+150แถวและ fingerprints/markersตรงกัน.
+  ทดลอง error หลัง DELETE+INSERT ทั้ง2ตารางแล้ว rollback คืนmockเดิมครบ.
+  ฐานพักอ้างอิง/ตรวจbackupของงานนี้นำออกหลังตรวจowner/markerและไม่มีsession;
+  คงarchive/manifestสำหรับตรวจย้อนหลัง ไม่ลบPGDMPต้นฉบับหรือข้อมูลผู้ใช้.
+- เปลี่ยนเฉพาะ mock2ตารางด้วย transaction, 5วัน×CENTER30+ARM30/วัน;
+  ทุกโมเดลมีทุกวันและทุกจุดครบ. ไม่เปลี่ยน website data/sequences/schema/ACL/auth.
+- คงฐาน `CNC-_Inspection-_Trend_Dashboard` ที่127.0.0.1:55438 OID16389;
+  ไม่มีการเปลี่ยนบัญชี/รหัส/pg_hba หรือ service เดิม.
+- Startup script มีสาขาไม่หยุดฐานที่ทำงานอยู่; รอบนี้มีclient2sessionจึงไม่หยุด
+  หรือrestart. การเริ่มหลังOS restartจริงและpgAdminGUIยังรอผู้ใช้ตรวจ;
+  ไม่รับรองการใช้งานเครื่องอื่น/API/runtime login/production performance.
+- Unit5 tests, lint, PowerShell syntax, schema/seed replay, verify-with-seed และ
+  Start-MockDatabase ในสาขา already-running ผ่าน. ตรวจWebsite data/identity
+  sequences/schema/tableACLก่อน–หลังตรงกัน; pg_hbaและฐานอื่นเดิมไม่เปลี่ยน.
+- ค่าจำลองรักษาลักษณะระดับค่า/รูปแบบจากต้นแบบที่ตรวจ แต่ถูกปรับ nominal/
+  ผลวัด/เลขรถเพื่อการสาธิต ไม่ใช่ข้อกำหนดทางวิศวกรรมหรือสถิติ production.

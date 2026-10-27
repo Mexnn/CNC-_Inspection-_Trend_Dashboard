@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$ConnectionFile)
+param([Parameter(Mandatory)][string]$ConnectionFile,[switch]$ExistingSnapshotOnly)
 $ErrorActionPreference='Stop'
 $c=Import-Clixml -LiteralPath $ConnectionFile
 if ($c.HostAddress -ne '127.0.0.1' -or $c.Database -cne 'CNC-_Inspection-_Trend_Dashboard') { throw 'Unsafe connection metadata' }
@@ -22,6 +22,13 @@ function Invoke-Manage([string]$Command,[string]$Db,[bool]$ExpectedPass=$true) {
   if (($code -eq 0) -ne $ExpectedPass) { throw "Unexpected manager exit $code for $Command $Db : $output" }
   Write-Output "PASS $Command $Db expectedSuccess=$ExpectedPass"
 }
+if ($ExistingSnapshotOnly) {
+  Invoke-Manage schema $c.Database
+  Invoke-Manage seed $c.Database
+  Invoke-Manage verify $c.Database
+  Write-Output 'PASS existing snapshot checks only; no databases, accounts or authentication changes'
+  exit 0
+}
 $actualDir=Invoke-Admin 'SHOW data_directory;'
 if ([IO.Path]::GetFullPath($actualDir) -ne [IO.Path]::GetFullPath($c.DataDirectory)) { throw 'Wrong PostgreSQL cluster; refusing database creation' }
 $marker=Invoke-Admin "SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname='$($c.Database)';"
@@ -39,9 +46,12 @@ Invoke-Manage schema $qa
 Invoke-Manage seed $qa
 Invoke-Manage seed $qa
 Invoke-Manage verify $qa
-$null=Invoke-Setup $qa 'UPDATE report_1562 SET cluster_1_18_n=NULL WHERE rep_top_id=1;'
+$sampleId=Invoke-Setup $qa 'SELECT min(rep_top_id) FROM report_1562;'
+$sampleValue=Invoke-Setup $qa "SELECT cluster_1_18_n::text FROM report_1562 WHERE rep_top_id=$sampleId;"
+if ($sampleId -notmatch '^\d+$' -or $sampleValue -notmatch '^-?\d+(\.\d+)?$') { throw 'Unexpected synthetic probe value' }
+$null=Invoke-Setup $qa "UPDATE report_1562 SET cluster_1_18_n=NULL WHERE rep_top_id=$sampleId;"
 Invoke-Manage seed $qa $false
-$null=Invoke-Setup $qa 'UPDATE report_1562 SET cluster_1_18_n=0 WHERE rep_top_id=1;'
+$null=Invoke-Setup $qa "UPDATE report_1562 SET cluster_1_18_n=$sampleValue WHERE rep_top_id=$sampleId;"
 Invoke-Manage verify $qa
 Invoke-Manage schema $drift
 $null=Invoke-Setup $drift 'ALTER TABLE report_1562 ADD COLUMN unexpected integer;'

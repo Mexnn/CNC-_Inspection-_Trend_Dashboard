@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
-import { parseSourceDDL, validateTarget, seedSQL, points } from '../scripts/model.mjs';
+import { parseSourceDDL, validateTarget, seedSQL, points, fixtureProfile } from '../scripts/model.mjs';
 
 test('source parser rejects swapped CENTER/ARM and missing PK', () => {
   const sql = readFileSync(new URL('../source-schema.sql', import.meta.url), 'utf8');
@@ -44,8 +44,31 @@ test('mock point mappings retain 14/35 points with exact actual/spec columns and
   const sql = seedSQL();
   assert.match(sql, /2026-10-23/);
   assert.match(sql, /generate_series\(0, 4\)/);
-  assert.match(sql, /generate_series\(1, 30\)/);
+  assert.doesNotMatch(sql, /'MOCK-(CENTER|ARM)'|MOCK 0 \+\/- 1/);
   assert.doesNotMatch(sql, /TRUNCATE|DELETE|ON CONFLICT|UPDATE public/i);
+});
+
+test('realistic synthetic profile covers every observed model using whole-vehicle references', () => {
+  assert.equal(fixtureProfile.version,2);
+  assert.equal(fixtureProfile.sections.center.models.length,4);
+  assert.equal(fixtureProfile.sections.arm.models.length,3);
+  for (const [name,section] of Object.entries(fixtureProfile.sections)) {
+    assert.equal(section.models.reduce((n,m)=>n+m.perDay,0),30);
+    for (const model of section.models) {
+      assert.doesNotMatch(model.name,/mock/i);
+      assert.equal(model.templatePolicy,'dedup_latest_then_one_whole_complete_vehicle_before_perturbation');
+      assert.ok(model.serial.prefix && model.serial.digits>=3);
+      for (const p of points[name]) {
+        if(p.kind==='measurement') {
+          assert.ok(model.actuals[p.actual]);
+          assert.ok(model.specs[p.std].std.trim());
+          assert.ok(Number(model.specs[p.std].min)<=Number(model.specs[p.std].max));
+        } else assert.ok(model.choices[p.actual].ngPerDay>=1 && model.choices[p.actual].ngPerDay<model.perDay);
+      }
+    }
+  }
+  assert.equal(fixtureProfile.sections.arm.models.some(m=>m.name==='20T'),true);
+  assert.equal(fixtureProfile.sections.arm.models.some(m=>m.name==='35T'),true);
 });
 
 test('all mapped point tuples match the confirmed CENTER and ARM source indexes', () => {

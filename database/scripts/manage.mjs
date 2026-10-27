@@ -1,13 +1,13 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync,realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import process from 'node:process';
 import console from 'node:console';
 import assert from 'node:assert/strict';
-import { URL } from 'node:url';
-import { resolve } from 'node:path';
-import { parseSourceDDL, validateTarget, seedSQL, seedValidationSQL, sections } from './model.mjs';
+import { URL,fileURLToPath } from 'node:url';
+import { resolve,relative,isAbsolute } from 'node:path';
+import { parseSourceDDL, validateTarget, seedSQL, seedValidationSQL, sections,snapshotSQL,completenessSQL } from './model.mjs';
 
 const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').replaceAll('\r\n','\n');
 const digest = text => createHash('sha256').update(text).digest('hex');
@@ -29,7 +29,7 @@ function psql(args, sql) {
   return result.stdout.trim();
 }
 
-const infoSQL = `SELECT json_build_object('db', current_database(), 'user', current_user,
+const infoSQL = `SELECT json_build_object('db', current_database(), 'oid',d.oid,'user', current_user,
  'port', inet_server_port(), 'address', host(inet_server_addr()),
  'owner', pg_get_userbyid(d.datdba), 'marker', shobj_description(d.oid,'pg_database'),
  'superuser', r.rolsuper, 'createdb', r.rolcreatedb, 'createrole', r.rolcreaterole,
@@ -131,7 +131,31 @@ function seedChecks() {
   return `${seedSQL()} DO $seedcheck$ BEGIN ${seedValidationSQL()}
   ${sections.map(s => `IF obj_description('public.${s.table}'::regclass,'pg_class') IS DISTINCT FROM
    'cnc-mock-seed-sha256:${seedChecksum}' THEN RAISE EXCEPTION 'seed checksum mismatch: ${s.table}'; END IF;`).join('\n')}
-  END $seedcheck$;`;
+  END $seedcheck$; ${completenessSQL()}`;
+}
+
+function replacementSQL(args,info) {
+  assert.ok(args['backup-manifest'],'--backup-manifest is required to replace existing mock');
+  const codeRoot=fileURLToPath(new URL('../../',import.meta.url));
+  const outsideCode=path=>{assert.ok(isAbsolute(path),'absolute local-only backup path required');const resolved=realpathSync(path);const rel=relative(codeRoot,resolved);assert.ok(rel.startsWith('..')||isAbsolute(rel),'backup and manifest must remain outside Code/Git');return resolved;};
+  const manifest=JSON.parse(readFileSync(outsideCode(args['backup-manifest']),'utf8'));
+  assert.equal(manifest.kind,'cnc-mock-backup-v1');assert.equal(manifest.verifiedRestore,true);
+  assert.equal(manifest.database,args.database);assert.equal(manifest.databaseOid,Number(info.oid));
+  assert.equal(manifest.host,args.host);assert.equal(manifest.port,Number(args.port));
+  assert.equal(digest(readFileSync(outsideCode(manifest.backupPath))),manifest.backupSha256,'backup checksum mismatch');
+  for(const s of sections){assert.equal(manifest.beforeState[s.table]?.rows,150);assert.match(manifest.beforeState[s.table]?.marker??'',/^cnc-mock-seed-sha256:[a-f0-9]{64}$/);}
+  const snapshot=snapshotSQL().trim().replace(/;$/,'');
+  return `LOCK TABLE public.report_1562,public.report_1597 IN EXCLUSIVE MODE;
+   DO $before$ BEGIN IF (${snapshot}) IS DISTINCT FROM ${literal(JSON.stringify(manifest.beforeState))}::jsonb
+   THEN RAISE EXCEPTION 'Live mock differs from verified backup; refuse replacement'; END IF; END $before$;
+   ${seedSQL()}
+   DELETE FROM public.report_1562; DELETE FROM public.report_1597;
+   INSERT INTO public.report_1562 SELECT * FROM expected_report_1562;
+   INSERT INTO public.report_1597 SELECT * FROM expected_report_1597;
+   COMMENT ON TABLE public.report_1562 IS 'cnc-mock-seed-sha256:${seedChecksum}';
+   COMMENT ON TABLE public.report_1597 IS 'cnc-mock-seed-sha256:${seedChecksum}';
+   DO $after$ BEGIN ${seedValidationSQL()} END $after$;
+   ${completenessSQL()} ${catalogChecks()} ${privilegeChecks()}`;
 }
 
 function inspectSource(directory) {
@@ -157,11 +181,12 @@ function main() {
   const { values:a, positionals } = parseArgs({ allowPositionals:true, options:{
     host:{type:'string'},port:{type:'string'},database:{type:'string'},user:{type:'string'},
     'source-dir':{type:'string'}, 'with-seed':{type:'boolean',default:false},
+    'backup-manifest':{type:'string'},'dry-run':{type:'boolean',default:false},
   } });
   const [command] = positionals;
   assert.equal(positionals.length,1,'one command required');
   if (command === 'inspect-source') { assert.ok(a['source-dir'],'--source-dir required'); inspectSource(a['source-dir']); return; }
-  assert.ok(['schema','seed','verify'].includes(command),'command: inspect-source | schema | seed | verify');
+  assert.ok(['schema','seed','verify','replace-seed'].includes(command),'command: inspect-source | schema | seed | verify | replace-seed');
   // Validate arguments before any network operation.
   validateTarget(a,{db:a.database,user:a.user,owner:a.user,port:Number(a.port),address:a.host,
     marker:'cnc-dashboard:mock:v1',superuser:false,createdb:false,createrole:false,runtimeSafe:true});
@@ -175,6 +200,7 @@ function main() {
     body += catalogChecks() + privilegeChecks();
   } else {
     body = checksumCheck() + catalogChecks() + privilegeChecks();
+    if(command==='replace-seed')body+=replacementSQL(a,info);
     if (command === 'seed') body += `${seedSQL()} DO $seed$ BEGIN
       IF (SELECT count(*) FROM public.report_1562)=0 AND (SELECT count(*) FROM public.report_1597)=0
       AND obj_description('public.report_1562'::regclass,'pg_class') IS NULL
@@ -187,10 +213,11 @@ function main() {
       IF obj_description('public.report_1562'::regclass,'pg_class') IS DISTINCT FROM 'cnc-mock-seed-sha256:${seedChecksum}'
       OR obj_description('public.report_1597'::regclass,'pg_class') IS DISTINCT FROM 'cnc-mock-seed-sha256:${seedChecksum}'
       THEN RAISE EXCEPTION 'seed checksum mismatch'; END IF;
-      ${seedValidationSQL()} END IF; END $seed$;`;
+      ${seedValidationSQL()} END IF; END $seed$; ${completenessSQL()}`;
     if (command === 'verify') body += read('checks/invariants.sql') + (a['with-seed'] ? seedChecks() : '');
   }
-  psql(a,`BEGIN; ${guardSQL(a)} ${body} ${command === 'verify' ? 'ROLLBACK' : 'COMMIT'};`);
-  console.log(JSON.stringify({result:'PASS',command,schemaChecksum,seedChecked:command==='seed'||a['with-seed']}));
+  const rollback=command==='verify'||a['dry-run'];
+  psql(a,`BEGIN; ${guardSQL(a)} ${body} ${rollback ? 'ROLLBACK' : 'COMMIT'};`);
+  console.log(JSON.stringify({result:'PASS',command,schemaChecksum,seedChecksum,rolledBack:rollback,seedChecked:['seed','replace-seed'].includes(command)||a['with-seed']}));
 }
 try { main(); } catch (error) { console.error(error.message); process.exitCode=1; }

@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
+
+export const fixtureProfile=JSON.parse(readFileSync(new URL('../fixture-profile.json',import.meta.url),'utf8'));
 
 export function parseSourceDDL(sql, table, count) {
   sql = sql.replaceAll('\r\n','\n');
@@ -56,31 +60,63 @@ export const sections = [
 ];
 
 export function seedSQL() {
+  const literal=s=>`'${s.replaceAll("'","''")}'`;
+  const numeric=s=>{assert.match(s,/^-?\d+(?:\.\d+)?$/);return `${s}::numeric`;};
   return sections.map(section => {
-    const label = section.name.toUpperCase();
+    const profile=fixtureProfile.sections[section.name];
+    assert.equal(profile.models.reduce((n,m)=>n+m.perDay,0),30);
+    let offset=0;
+    const inserts=profile.models.map(model=>{
+    const ordinal=`(${offset}+v)`;
     const values = new Map([
-      ['rep_top_id','d * 30 + v'], ['rep_top_name',`'MOCK ${label} inspection'`],
-      ['sys_regist_time', "timestamp '2026-10-23 08:00:00' + d * interval '1 day' + v * interval '1 minute'"],
-      ['sys_update_time',"timestamp '2026-10-23 08:00:00' + d * interval '1 day' + v * interval '1 minute'"],
-      ['sys_regist_user',"'MOCK'"],['top_remarks1',"'SYNTHETIC MOCK ONLY - NOT REAL CNC DATA'"],
+      ['rep_top_id',`${profile.primaryKeyStart} + d * 30 + ${ordinal}`],
+      ['rep_top_name',literal(`CNC ${section.name} synthetic inspection`)],
+      ['sys_regist_time', `timestamp '2026-10-23 08:00:00' + d * interval '1 day' + ${ordinal} * interval '1 minute'`],
+      ['sys_update_time',`timestamp '2026-10-23 08:00:00' + d * interval '1 day' + ${ordinal} * interval '1 minute'`],
+      ['sys_regist_user',"'fixture'"],['top_remarks1',"'SYNTHETIC MOCK ONLY - NOT REAL CNC DATA'"],
       ['public_status','(v % 2)'],['edit_refer_status','(v % 2)'],
-      [section.model,`'MOCK-${label}'`],
-      [section.serial,`'MOCK-${label}-' || lpad(v::text, 3, '0')`],
+      [section.model,literal(model.name)],
+      [section.serial,`${literal(model.serial.prefix)} || lpad((${model.serial.start}+d*30+${ordinal})::text,${model.serial.digits},'0')`],
       [section.date,"timestamp '2026-10-23' + d * interval '1 day'"],
     ]);
     for (const [i,p] of points[section.name].entries()) {
-      if (p.kind === 'choice') values.set(p.actual, p.actual.endsWith('_t') ? `((v + ${i}) % 2)::text` : `(v + ${i}) % 2`);
+      if (p.kind === 'choice') {
+        const expr=`CASE WHEN ((v+d+${i}) % ${model.perDay}) < ${model.choices[p.actual].ngPerDay} THEN 1 ELSE 0 END`;
+        values.set(p.actual,p.actual.endsWith('_t') ? `(${expr})::text` : expr);
+      }
       else {
-        // Synthetic bounds are deliberately invented fixture values, never real specifications.
-        values.set(p.actual, `CASE WHEN v = 1 THEN 0::numeric ELSE ((v + ${i}) % 25 - 12)::numeric / 10 END`);
-        values.set(p.std, "'MOCK 0 +/- 1'");
-        values.set(p.min, '-1::numeric'); values.set(p.max, '1::numeric');
+        const spec=model.specs[p.std],actual=model.actuals[p.actual];
+        values.set(p.actual, `${numeric(actual.anchor)} + (((v+d+${i})%7)-3)*${numeric(actual.step)}`);
+        values.set(p.std,literal(spec.std));
+        values.set(p.min,numeric(spec.min)); values.set(p.max,numeric(spec.max));
       }
     }
-    return `CREATE TEMP TABLE expected_${section.table} (LIKE public.${section.table}) ON COMMIT DROP;
-INSERT INTO expected_${section.table} (${[...values.keys()].join(', ')})
-SELECT ${[...values.values()].join(', ')} FROM generate_series(0, 4) AS d CROSS JOIN generate_series(1, 30) AS v;`;
+    offset+=model.perDay;
+    return `INSERT INTO expected_${section.table} (${[...values.keys()].join(', ')})
+SELECT ${[...values.values()].join(', ')} FROM generate_series(0, 4) AS d CROSS JOIN generate_series(1, ${model.perDay}) AS v;`;
+    });
+    return `CREATE TEMP TABLE expected_${section.table} (LIKE public.${section.table}) ON COMMIT DROP;\n${inserts.join('\n')}`;
   }).join('\n');
+}
+
+export function snapshotSQL() {
+  return `SELECT jsonb_object_agg(name,state) FROM (${sections.map(s=>`SELECT '${s.table}' AS name,
+   jsonb_build_object('rows',count(*),'digest',md5(coalesce(jsonb_agg(to_jsonb(r) ORDER BY rep_top_id)::text,'[]')),
+   'marker',obj_description('public.${s.table}'::regclass,'pg_class')) AS state FROM public.${s.table} r`).join(' UNION ALL ')}) snapshot;`;
+}
+
+export function completenessSQL() {
+  const checks=sections.map(s=>{
+    const full=points[s.name].map(p=>p.kind==='choice'
+      ? `${p.actual} IS NOT NULL AND ${p.actual}::text IN (${p.actual.endsWith('_t') ? "'0','1'" : "'0.0000000000','1.0000000000'"})`
+      : `${p.actual} IS NOT NULL AND ${p.std} IS NOT NULL AND btrim(${p.std})<>'' AND ${p.min} IS NOT NULL AND ${p.max} IS NOT NULL`).join(' AND ');
+    return `IF (SELECT count(*) FROM public.${s.table})<>150
+      OR EXISTS(SELECT 1 FROM public.${s.table} WHERE NOT (${full}))
+      OR EXISTS(SELECT 1 FROM public.${s.table} GROUP BY sys_regist_time::date HAVING count(*)<>30 OR count(DISTINCT (${s.model},${s.serial}))<>30)
+      OR (SELECT count(DISTINCT sys_regist_time::date) FROM public.${s.table})<>5
+      THEN RAISE EXCEPTION 'snapshot completeness/count/dedup mismatch: ${s.table}'; END IF;`;
+  });
+  return `DO $complete$ BEGIN ${checks.join('\n')} END $complete$;`;
 }
 
 export function seedValidationSQL() {
