@@ -1,0 +1,18 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it } from 'vitest';
+import { MeasurementChart } from './MeasurementChart';
+import { ChoiceChart } from './ChoiceChart';
+import type { MeasurementItem } from './dashboard-types';
+const item:MeasurementItem={ordinal:1,rep_top_id:'1',serial:'S1',registered_at_local:'2026-10-27T23:59:59',actual:'0.0000000000',min:'1.0000000000',max:'0.0000000000',std_text:'STD (0,+0.1)',outlier:null,spec_issue:'INVALID_BOUNDS'};
+it('shows exact decimal strings and does not classify invalid bounds',()=>{
+ const html=renderToStaticMarkup(<MeasurementChart items={[item]}/>);
+ expect(html).toContain('0.0000000000');expect(html).toContain('STD (0,+0.1)');expect(html).toContain('ขอบเขตไม่ถูกต้อง');expect(html).not.toContain('อยู่ในขอบเขต');
+});
+it('shows a text outcome for outliers',()=>{
+ const html=renderToStaticMarkup(<MeasurementChart items={[{...item,min:'0',max:'1',actual:'2',outlier:true,spec_issue:null}]}/>);
+ expect(html).toContain('Outlier');expect(html).toContain('S1');
+});
+it('renders choice vehicle detail from the supplied selected pool',()=>{
+ const html=renderToStaticMarkup(<ChoiceChart result={{section:'arm',date:'2026-10-27',model:'M',point_id:'p',count:1,kind:'choice',summary:{ok_count:0,ng_count:1,valid_count:1,ok_percent:0,ng_percent:100},items:[{ordinal:1,rep_top_id:'1',serial:'S1',registered_at_local:'2026-10-27T12:00:00',value:1}]}}/>);
+ expect(html).toContain('S1');expect(html).toContain('NG');expect(html).toContain('100.0%');
+});

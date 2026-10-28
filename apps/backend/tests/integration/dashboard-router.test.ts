@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {it} from 'node:test';
+import type {AddressInfo} from 'node:net';
+import {createApp} from '../../src/app.js';
+import {dashboardRouter} from '../../src/modules/dashboard/router.js';
+import {createAccessToken} from '../../src/modules/auth/security.js';
+it('protects dashboard routes and validates section/calendar/point boundaries',async()=>{
+ const config={accessSecret:'a'.repeat(64),issuer:'test',audience:'test'};
+ let active=true,fail=false;
+ const server=createApp([dashboardRouter(config,async()=>active?{userId:'1',employeeId:'00001',fullName:'Test',role:'viewer',isActive:true}:null,{query:async()=>{if(fail)throw new Error('private-sql-marker');return [];}})]).listen(0,'127.0.0.1');await once(server,'listening');
+ const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/dashboard`,headers={cookie:`access_token=${createAccessToken('1','sid',config)}`};
+ try{
+  assert.equal((await fetch(`${base}/sections`)).status,401);
+  const sections=await fetch(`${base}/sections`,{headers});assert.equal(sections.status,200);assert.equal(sections.headers.get('cache-control'),'no-store');
+  const body=await sections.json() as {data:{sections:unknown[]};meta:{request_id:string}};assert.equal(body.data.sections.length,3);assert.ok(body.meta.request_id);
+  for(const [path,status]of [['/points?section=boom',422],['/models?section=center&date=2026-02-30',400],['/result?section=center&date=2026-10-20&model=A&point_id=a9_pin',400],['/points?section=center&table=evil',400]] as const)assert.equal((await fetch(base+path,{headers})).status,status);
+  assert.equal((await fetch(`${base}/models?section=center&date=0000-01-01`,{headers})).status,400);
+  const empty=await(await fetch(`${base}/result?section=center&date=2026-10-20&model=A&point_id=c1`,{headers})).json() as {data:{count:number;summary:{ok_percent:null}}};assert.equal(empty.data.count,0);assert.equal(empty.data.summary.ok_percent,null);
+  fail=true;const failed=await fetch(`${base}/models?section=center&date=2026-10-20`,{headers});assert.equal(failed.status,500);const error=await failed.json() as {error:{code:string};request_id:string};assert.equal(error.error.code,'DASHBOARD_QUERY_FAILED');assert.ok(error.request_id);assert.ok(!JSON.stringify(error).includes('private-sql-marker'));
+  active=false;assert.equal((await fetch(`${base}/sections`,{headers})).status,401);
+ }finally{await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
+});

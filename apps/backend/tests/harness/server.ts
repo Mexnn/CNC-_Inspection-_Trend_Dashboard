@@ -5,6 +5,7 @@ import { createAuthStore } from '../../src/modules/auth/store.js';
 import { usersRouter } from '../../src/modules/users/router.js';
 import { createUserStore } from '../../src/modules/users/store.js';
 import { loadQaDatabase } from '../support/qa-database.js';
+import { dashboardRouter } from '../../src/modules/dashboard/router.js';
 
 async function main() {
   const { db, config, metadata } = await loadQaDatabase();
@@ -15,7 +16,7 @@ async function main() {
   const password = readFileSync(config.passwordFile, 'utf8');
   if (!password || Buffer.byteLength(password, 'utf8') > 72) { await db.$disconnect(); throw new Error('Invalid private QA password configuration'); }
   const auth = await createAuthStore(db);
-  const server = createApp([authRouter(config, auth), usersRouter(config, createUserStore(db, auth.lookup, password))]).listen(port, 'localhost', () => {
+  const server = createApp([authRouter(config, auth), usersRouter(config, createUserStore(db, auth.lookup, password)), dashboardRouter(config,auth.lookup,{query:(sql,values)=>db.$queryRawUnsafe(sql,...values)})]).listen(port, 'localhost', () => {
     process.stdout.write(`QA API listening on localhost:${port}; database ${metadata.database}; allowed origin ${config.origin}\n`);
   });
   server.once('error', async () => { await db.$disconnect(); process.stderr.write('QA API could not listen on the requested local port.\n'); process.exitCode = 1; });
