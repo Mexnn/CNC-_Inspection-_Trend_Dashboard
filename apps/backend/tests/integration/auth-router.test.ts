@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+import { it } from 'node:test';
+import express from 'express';
+import { authRouter, type AuthStore } from '../../src/modules/auth/router.js';
+
+it('rejects a login without CSRF and returns a generic error for bad credentials', async () => {
+  const store: AuthStore = {
+    login: async () => null,
+    refresh: async () => null,
+    logout: async () => {},
+    lookup: async () => null,
+  };
+  const app = express();
+  app.use(express.json());
+  app.use(authRouter({ origin: 'http://localhost:5173', csrfSecret: 'b'.repeat(64), secure: false, accessSecret: 'a'.repeat(64), issuer: 'issuer', audience: 'audience' }, store));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const headers = { 'content-type': 'application/json', origin: 'http://localhost:5173' };
+    const body = JSON.stringify({ employee_id: '00001', password: 'wrong' });
+    assert.equal((await fetch(`${base}/api/v1/auth/login`, { method: 'POST', headers, body })).status, 403);
+    const csrf = await fetch(`${base}/api/v1/auth/csrf`);
+    const token = (await csrf.json() as { csrfToken: string }).csrfToken;
+    const cookie = csrf.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(cookie);
+    const result = await fetch(`${base}/api/v1/auth/login`, { method: 'POST', headers: { ...headers, cookie, 'x-csrf-token': token }, body });
+    assert.equal(result.status, 401);
+    assert.deepEqual(await result.json(), { error: { code: 'INVALID_CREDENTIALS', message: 'Invalid credentials' } });
+    for (let attempt = 0; attempt < 4; attempt++) {
+      assert.equal((await fetch(`${base}/api/v1/auth/login`, { method: 'POST', headers: { ...headers, cookie, 'x-csrf-token': token }, body })).status, 401);
+    }
+    assert.equal((await fetch(`${base}/api/v1/auth/login`, { method: 'POST', headers: { ...headers, cookie, 'x-csrf-token': token }, body })).status, 429);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+it('sets scoped HTTP-only cookies and rotates the CSRF nonce after login', async () => {
+  const user = { userId: '2', employeeId: '00001', fullName: 'Viewer', role: 'viewer' as const, isActive: true };
+  const store: AuthStore = {
+    login: async () => ({ user, sessionId: 'session-id', refreshToken: 'test-refresh', expiresAt: new Date(Date.now() + 28_800_000) }),
+    refresh: async () => null,
+    logout: async () => {},
+    lookup: async () => user,
+  };
+  const app = express();
+  app.use(express.json());
+  app.use(authRouter({ origin: 'http://localhost:5173', csrfSecret: 'b'.repeat(64), secure: false, accessSecret: 'a'.repeat(64), issuer: 'issuer', audience: 'audience' }, store));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const csrf = await fetch(`${base}/api/v1/auth/csrf`);
+    const token = (await csrf.json() as { csrfToken: string }).csrfToken;
+    const cookie = csrf.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(cookie);
+    const result = await fetch(`${base}/api/v1/auth/login`, { method: 'POST', headers: { origin: 'http://localhost:5173', cookie, 'content-type': 'application/json', 'x-csrf-token': token }, body: JSON.stringify({ employee_id: '00001', password: 'test-password' }) });
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await result.json(), { user: { user_id: '2', employee_id: '00001', full_name: 'Viewer', role: 'viewer', is_active: true } });
+    const cookies = result.headers.getSetCookie();
+    assert.ok(cookies.some((item) => item.startsWith('access_token=') && item.includes('HttpOnly') && item.includes('Path=/api/v1;')));
+    assert.ok(cookies.some((item) => item.startsWith('refresh_token=') && item.includes('HttpOnly') && item.includes('Path=/api/v1/auth;')));
+    assert.ok(cookies.some((item) => item.startsWith('csrf_nonce=;') && item.includes('Expires=Thu, 01 Jan 1970')));
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+it('passes the current access session to logout even without a refresh cookie', async () => {
+  let revoked = false;
+  const store: AuthStore = {
+    login: async () => null,
+    refresh: async () => null,
+    logout: async (_refresh, claims) => { revoked = claims?.userId === '2' && claims.sessionId === 'session-id'; },
+    lookup: async () => null,
+  };
+  const config = { origin: 'http://localhost:5173', csrfSecret: 'b'.repeat(64), secure: false, accessSecret: 'a'.repeat(64), issuer: 'issuer', audience: 'audience' };
+  const app = express();
+  app.use(authRouter(config, store));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const { createAccessToken } = await import('../../src/modules/auth/security.js');
+    const access = `access_token=${createAccessToken('2', 'session-id', config)}`;
+    const initial = await fetch(`${base}/api/v1/auth/csrf`, { headers: { cookie: access } });
+    const token = (await initial.json() as { csrfToken: string }).csrfToken;
+    const nonce = initial.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(nonce);
+    assert.equal((await fetch(`${base}/api/v1/auth/logout`, { method: 'POST', headers: { origin: config.origin, cookie: `${access}; ${nonce}`, 'x-csrf-token': token } })).status, 204);
+    assert.equal(revoked, true);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});

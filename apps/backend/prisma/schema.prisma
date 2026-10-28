@@ -1,0 +1,374 @@
+// Catalog mapping only. PostgreSQL is the source of truth; apply reviewed SQL separately.
+// Never use Prisma db push/migrate/reset against the source-shaped tables.
+// Report1562 and Report1597 are protected by database SELECT-only runtime privileges.
+// Timestamp-without-time-zone source values are Bangkok wall-clock values.
+// CHECK constraints remain enforced by PostgreSQL; they are not represented in Prisma.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Report1562 {
+  rep_top_id Int @id(map: "report_1562_pkey") @db.Integer
+  rep_top_name String? @db.Text
+  public_status Decimal? @db.Decimal(1, 0)
+  edit_refer_status Decimal? @db.Decimal(1, 0)
+  rep_top_org Int? @db.Integer
+  rev_no Int? @db.Integer
+  def_top_id Int? @db.Integer
+  report_type Decimal? @db.Decimal(1, 0)
+  rep_sheet_count Int? @db.Integer
+  display_sheet_number String? @db.Text
+  server_version String? @db.Text
+  top_remarks1 String? @db.Text
+  top_remarks2 String? @db.Text
+  top_remarks3 String? @db.Text
+  top_remarks4 String? @db.Text
+  top_remarks5 String? @db.Text
+  top_remarks6 String? @db.Text
+  top_remarks7 String? @db.Text
+  top_remarks8 String? @db.Text
+  top_remarks9 String? @db.Text
+  top_remarks10 String? @db.Text
+  deleted Decimal? @db.Decimal(1, 0)
+  sys_regist_term String? @db.Text
+  sys_regist_user String? @db.Text
+  sys_regist_time DateTime? @db.Timestamp(6)
+  sys_update_term String? @db.Text
+  sys_update_user String? @db.Text
+  sys_update_time DateTime? @db.Timestamp(6)
+  cluster_1_0_t String? @db.Text
+  cluster_1_1_t String? @db.Text
+  cluster_1_2_t String? @db.Text
+  cluster_1_3_t String? @db.Text
+  cluster_1_4_d DateTime? @db.Timestamp(6)
+  cluster_1_5_t String? @db.Text
+  cluster_1_6_t String? @db.Text
+  cluster_1_7_t String? @db.Text
+  cluster_1_8_t String? @db.Text
+  cluster_1_9_t String? @db.Text
+  cluster_1_11_n Decimal? @db.Decimal(19, 10)
+  cluster_1_12_n Decimal? @db.Decimal(19, 10)
+  cluster_1_13_n Decimal? @db.Decimal(19, 10)
+  cluster_1_14_n Decimal? @db.Decimal(19, 10)
+  cluster_1_15_t String? @db.Text
+  cluster_1_16_n Decimal? @db.Decimal(19, 10)
+  cluster_1_17_n Decimal? @db.Decimal(19, 10)
+  cluster_1_18_n Decimal? @db.Decimal(19, 10)
+  cluster_1_19_n Decimal? @db.Decimal(19, 10)
+  cluster_1_22_t String? @db.Text
+  cluster_1_23_n Decimal? @db.Decimal(19, 10)
+  cluster_1_24_n Decimal? @db.Decimal(19, 10)
+  cluster_1_25_n Decimal? @db.Decimal(19, 10)
+  cluster_1_26_n Decimal? @db.Decimal(19, 10)
+  cluster_1_29_t String? @db.Text
+  cluster_1_30_n Decimal? @db.Decimal(19, 10)
+  cluster_1_31_n Decimal? @db.Decimal(19, 10)
+  cluster_1_32_n Decimal? @db.Decimal(19, 10)
+  cluster_1_34_n Decimal? @db.Decimal(19, 10)
+  cluster_1_37_n Decimal? @db.Decimal(19, 10)
+  cluster_1_38_n Decimal? @db.Decimal(19, 10)
+  cluster_1_39_n Decimal? @db.Decimal(19, 10)
+  cluster_1_40_t String? @db.Text
+  cluster_1_41_t String? @db.Text
+  cluster_1_42_t String? @db.Text
+  cluster_1_43_t String? @db.Text
+  cluster_1_44_t String? @db.Text
+  cluster_1_45_t String? @db.Text
+  cluster_1_46_t String? @db.Text
+  cluster_1_47_t String? @db.Text
+  cluster_1_48_t String? @db.Text
+  cluster_1_49_t String? @db.Text
+  cluster_1_54_t String? @db.Text
+  cluster_1_56_d DateTime? @db.Timestamp(6)
+  cluster_1_57_d DateTime? @db.Timestamp(6)
+  cluster_1_60_n Decimal? @db.Decimal(19, 10)
+  cluster_1_61_n Decimal? @db.Decimal(19, 10)
+  cluster_1_63_t String? @db.Text
+  cluster_1_64_t String? @db.Text
+  cluster_1_65_n Decimal? @db.Decimal(19, 10)
+  @@map("report_1562")
+}
+
+model Report1597 {
+  rep_top_id Int @id(map: "report_1597_pkey") @db.Integer
+  rep_top_name String? @db.Text
+  public_status Decimal? @db.Decimal(1, 0)
+  edit_refer_status Decimal? @db.Decimal(1, 0)
+  rep_top_org Int? @db.Integer
+  rev_no Int? @db.Integer
+  def_top_id Int? @db.Integer
+  report_type Decimal? @db.Decimal(1, 0)
+  rep_sheet_count Int? @db.Integer
+  display_sheet_number String? @db.Text
+  server_version String? @db.Text
+  top_remarks1 String? @db.Text
+  top_remarks2 String? @db.Text
+  top_remarks3 String? @db.Text
+  top_remarks4 String? @db.Text
+  top_remarks5 String? @db.Text
+  top_remarks6 String? @db.Text
+  top_remarks7 String? @db.Text
+  top_remarks8 String? @db.Text
+  top_remarks9 String? @db.Text
+  top_remarks10 String? @db.Text
+  deleted Decimal? @db.Decimal(1, 0)
+  sys_regist_term String? @db.Text
+  sys_regist_user String? @db.Text
+  sys_regist_time DateTime? @db.Timestamp(6)
+  sys_update_term String? @db.Text
+  sys_update_user String? @db.Text
+  sys_update_time DateTime? @db.Timestamp(6)
+  cluster_1_1_t String? @db.Text
+  cluster_1_2_t String? @db.Text
+  cluster_1_3_t String? @db.Text
+  cluster_1_4_t String? @db.Text
+  cluster_1_5_d DateTime? @db.Timestamp(6)
+  cluster_1_6_t String? @db.Text
+  cluster_1_7_t String? @db.Text
+  cluster_1_9_t String? @db.Text
+  cluster_1_10_t String? @db.Text
+  cluster_1_12_t String? @db.Text
+  cluster_1_13_d DateTime? @db.Timestamp(6)
+  cluster_1_14_t String? @db.Text
+  cluster_1_15_d DateTime? @db.Timestamp(6)
+  cluster_1_17_t String? @db.Text
+  cluster_1_18_t String? @db.Text
+  cluster_1_19_t String? @db.Text
+  cluster_1_20_t String? @db.Text
+  cluster_1_21_t String? @db.Text
+  cluster_1_22_t String? @db.Text
+  cluster_1_23_t String? @db.Text
+  cluster_1_24_t String? @db.Text
+  cluster_1_25_t String? @db.Text
+  cluster_1_26_t String? @db.Text
+  cluster_1_27_t String? @db.Text
+  cluster_1_28_t String? @db.Text
+  cluster_1_29_t String? @db.Text
+  cluster_1_30_t String? @db.Text
+  cluster_1_31_t String? @db.Text
+  cluster_1_32_t String? @db.Text
+  cluster_1_33_t String? @db.Text
+  cluster_1_34_t String? @db.Text
+  cluster_1_35_t String? @db.Text
+  cluster_1_36_t String? @db.Text
+  cluster_1_37_t String? @db.Text
+  cluster_1_39_t String? @db.Text
+  cluster_1_41_t String? @db.Text
+  cluster_1_43_t String? @db.Text
+  cluster_1_44_t String? @db.Text
+  cluster_1_45_t String? @db.Text
+  cluster_1_46_t String? @db.Text
+  cluster_1_47_t String? @db.Text
+  cluster_1_49_t String? @db.Text
+  cluster_1_50_t String? @db.Text
+  cluster_1_51_t String? @db.Text
+  cluster_1_52_t String? @db.Text
+  cluster_1_53_t String? @db.Text
+  cluster_1_54_t String? @db.Text
+  cluster_1_81_n Decimal? @db.Decimal(19, 10)
+  cluster_1_82_n Decimal? @db.Decimal(19, 10)
+  cluster_1_85_n Decimal? @db.Decimal(19, 10)
+  cluster_1_86_n Decimal? @db.Decimal(19, 10)
+  cluster_1_89_n Decimal? @db.Decimal(19, 10)
+  cluster_1_90_n Decimal? @db.Decimal(19, 10)
+  cluster_1_93_n Decimal? @db.Decimal(19, 10)
+  cluster_1_94_n Decimal? @db.Decimal(19, 10)
+  cluster_1_95_n Decimal? @db.Decimal(19, 10)
+  cluster_1_96_n Decimal? @db.Decimal(19, 10)
+  cluster_1_97_n Decimal? @db.Decimal(19, 10)
+  cluster_1_98_n Decimal? @db.Decimal(19, 10)
+  cluster_1_99_n Decimal? @db.Decimal(19, 10)
+  cluster_1_100_n Decimal? @db.Decimal(19, 10)
+  cluster_1_101_n Decimal? @db.Decimal(19, 10)
+  cluster_1_102_n Decimal? @db.Decimal(19, 10)
+  cluster_1_103_n Decimal? @db.Decimal(19, 10)
+  cluster_1_104_n Decimal? @db.Decimal(19, 10)
+  cluster_1_105_n Decimal? @db.Decimal(19, 10)
+  cluster_1_106_n Decimal? @db.Decimal(19, 10)
+  cluster_1_107_n Decimal? @db.Decimal(19, 10)
+  cluster_1_108_n Decimal? @db.Decimal(19, 10)
+  cluster_1_109_n Decimal? @db.Decimal(19, 10)
+  cluster_1_110_n Decimal? @db.Decimal(19, 10)
+  cluster_1_111_n Decimal? @db.Decimal(19, 10)
+  cluster_1_112_n Decimal? @db.Decimal(19, 10)
+  cluster_1_113_n Decimal? @db.Decimal(19, 10)
+  cluster_1_114_n Decimal? @db.Decimal(19, 10)
+  cluster_1_115_n Decimal? @db.Decimal(19, 10)
+  cluster_1_117_n Decimal? @db.Decimal(19, 10)
+  cluster_1_118_n Decimal? @db.Decimal(19, 10)
+  cluster_1_120_n Decimal? @db.Decimal(19, 10)
+  cluster_1_121_n Decimal? @db.Decimal(19, 10)
+  cluster_1_123_n Decimal? @db.Decimal(19, 10)
+  cluster_1_124_n Decimal? @db.Decimal(19, 10)
+  cluster_1_125_n Decimal? @db.Decimal(19, 10)
+  cluster_1_126_n Decimal? @db.Decimal(19, 10)
+  cluster_1_127_n Decimal? @db.Decimal(19, 10)
+  cluster_1_128_n Decimal? @db.Decimal(19, 10)
+  cluster_1_129_n Decimal? @db.Decimal(19, 10)
+  cluster_1_130_n Decimal? @db.Decimal(19, 10)
+  cluster_1_131_n Decimal? @db.Decimal(19, 10)
+  cluster_1_132_n Decimal? @db.Decimal(19, 10)
+  cluster_1_133_n Decimal? @db.Decimal(19, 10)
+  cluster_1_134_n Decimal? @db.Decimal(19, 10)
+  cluster_1_135_n Decimal? @db.Decimal(19, 10)
+  cluster_1_136_n Decimal? @db.Decimal(19, 10)
+  cluster_1_138_n Decimal? @db.Decimal(19, 10)
+  cluster_1_139_n Decimal? @db.Decimal(19, 10)
+  cluster_1_140_n Decimal? @db.Decimal(19, 10)
+  cluster_1_141_n Decimal? @db.Decimal(19, 10)
+  cluster_1_142_n Decimal? @db.Decimal(19, 10)
+  cluster_1_143_n Decimal? @db.Decimal(19, 10)
+  cluster_1_144_n Decimal? @db.Decimal(19, 10)
+  cluster_1_145_n Decimal? @db.Decimal(19, 10)
+  cluster_1_146_n Decimal? @db.Decimal(19, 10)
+  cluster_1_147_n Decimal? @db.Decimal(19, 10)
+  cluster_1_148_t String? @db.Text
+  cluster_1_149_t String? @db.Text
+  cluster_1_150_t String? @db.Text
+  cluster_1_151_t String? @db.Text
+  cluster_1_152_t String? @db.Text
+  cluster_1_154_t String? @db.Text
+  cluster_1_155_t String? @db.Text
+  cluster_1_156_t String? @db.Text
+  cluster_1_157_t String? @db.Text
+  cluster_1_158_t String? @db.Text
+  cluster_1_159_t String? @db.Text
+  cluster_1_161_t String? @db.Text
+  cluster_1_162_t String? @db.Text
+  cluster_1_163_t String? @db.Text
+  cluster_1_164_t String? @db.Text
+  cluster_1_165_t String? @db.Text
+  cluster_1_166_t String? @db.Text
+  cluster_1_167_t String? @db.Text
+  cluster_1_168_t String? @db.Text
+  cluster_1_171_t String? @db.Text
+  cluster_1_172_t String? @db.Text
+  cluster_1_173_t String? @db.Text
+  cluster_2_1063_t String? @db.Text
+  cluster_2_1065_t String? @db.Text
+  cluster_2_1067_t String? @db.Text
+  cluster_2_1069_t String? @db.Text
+  cluster_2_1071_t String? @db.Text
+  cluster_2_1073_t String? @db.Text
+  cluster_2_1074_t String? @db.Text
+  @@map("report_1597")
+}
+
+model User {
+  userId BigInt @id(map: "users_pkey") @default(autoincrement()) @map("user_id") @db.BigInt
+  username String @unique(map: "users_username_key") @db.VarChar(100)
+  passwordHash String @map("password_hash") @db.Text
+  role String @default("viewer") @db.VarChar(20)
+  displayName String @map("display_name") @db.VarChar(150)
+  isActive Boolean @default(true) @map("is_active") @db.Boolean
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime? @map("updated_at") @db.Timestamptz(6)
+  lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdByImportBatchId BigInt? @map("created_by_import_batch_id") @db.BigInt
+  sessions UserSession[]
+  uploadedBatches UserImportBatch[] @relation("BatchUploader")
+  createdByImportBatch UserImportBatch? @relation("BatchCreatedUsers", fields: [createdByImportBatchId], references: [userImportBatchId], onDelete: NoAction, onUpdate: NoAction, map: "users_created_by_batch_fk")
+  activityLogs ActivityLog[]
+  systemErrors SystemErrorLog[]
+  @@index([createdByImportBatchId], map: "idx_users_created_by_import_batch")
+  @@map("users")
+}
+
+model UserSession {
+  sessionId String @id(map: "user_sessions_pkey") @map("session_id") @db.Uuid
+  userId BigInt @map("user_id") @db.BigInt
+  refreshTokenHash String @unique(map: "user_sessions_refresh_token_hash_key") @map("refresh_token_hash") @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  user User @relation(fields: [userId], references: [userId], onDelete: NoAction, onUpdate: NoAction, map: "user_sessions_user_fk")
+  @@index([userId, expiresAt], map: "idx_user_sessions_user_expires")
+  @@map("user_sessions")
+}
+
+model UserImportBatch {
+  userImportBatchId BigInt @id(map: "user_import_batches_pkey") @default(autoincrement()) @map("user_import_batch_id") @db.BigInt
+  uploadedByUserId BigInt @map("uploaded_by_user_id") @db.BigInt
+  fileName String @map("file_name") @db.Text
+  fileSha256 String? @map("file_sha256") @db.Char(64)
+  startedAt DateTime @default(now()) @map("started_at") @db.Timestamptz(6)
+  previewReadyAt DateTime? @map("preview_ready_at") @db.Timestamptz(6)
+  lastActivityAt DateTime @default(now()) @map("last_activity_at") @db.Timestamptz(6)
+  confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(6)
+  status String @default("validating") @db.VarChar(30)
+  cancelReason String? @map("cancel_reason") @db.VarChar(40)
+  totalRows Int @default(0) @map("total_rows") @db.Integer
+  validRows Int @default(0) @map("valid_rows") @db.Integer
+  invalidRows Int @default(0) @map("invalid_rows") @db.Integer
+  insertedCount Int @default(0) @map("inserted_count") @db.Integer
+  skippedCount Int @default(0) @map("skipped_count") @db.Integer
+  failedCount Int @default(0) @map("failed_count") @db.Integer
+  unprocessedCount Int @default(0) @map("unprocessed_count") @db.Integer
+  errorSummary String? @map("error_summary") @db.Text
+  uploadedBy User @relation("BatchUploader", fields: [uploadedByUserId], references: [userId], onDelete: NoAction, onUpdate: NoAction, map: "user_import_batches_admin_fk")
+  createdUsers User[] @relation("BatchCreatedUsers")
+  errors UserImportError[]
+  @@index([uploadedByUserId, startedAt], map: "idx_user_import_batches_admin_time")
+  @@index([status, lastActivityAt], map: "idx_user_import_batches_idle")
+  @@map("user_import_batches")
+}
+
+model UserImportError {
+  userImportErrorId BigInt @id(map: "user_import_errors_pkey") @default(autoincrement()) @map("user_import_error_id") @db.BigInt
+  userImportBatchId BigInt @map("user_import_batch_id") @db.BigInt
+  excelRowNumber Int? @map("excel_row_number") @db.Integer
+  employeeIdRaw String? @map("employee_id_raw") @db.Text
+  columnName String? @map("column_name") @db.VarChar(80)
+  errorStage String @map("error_stage") @db.VarChar(30)
+  errorCode String @map("error_code") @db.VarChar(70)
+  errorMessageTh String @map("error_message_th") @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  batch UserImportBatch @relation(fields: [userImportBatchId], references: [userImportBatchId], onDelete: NoAction, onUpdate: NoAction, map: "user_import_errors_batch_fk")
+  @@index([userImportBatchId, excelRowNumber], map: "idx_user_import_errors_batch_row")
+  @@index([createdAt], map: "idx_user_import_errors_retention")
+  @@map("user_import_errors")
+}
+
+model ActivityLog {
+  activityId BigInt @id(map: "activity_logs_pkey") @default(autoincrement()) @map("activity_id") @db.BigInt
+  userId BigInt? @map("user_id") @db.BigInt
+  action String @db.VarChar(80)
+  targetTable String? @map("target_table") @db.VarChar(80)
+  targetId String? @map("target_id") @db.VarChar(100)
+  details Json? @db.JsonB
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  user User? @relation(fields: [userId], references: [userId], onDelete: NoAction, onUpdate: NoAction, map: "activity_logs_user_fk")
+  @@index([userId, occurredAt], map: "idx_activity_logs_user_time")
+  @@map("activity_logs")
+}
+
+model SystemErrorLog {
+  errorLogId BigInt @id(map: "system_error_logs_pkey") @default(autoincrement()) @map("error_log_id") @db.BigInt
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  severity String @default("error") @db.VarChar(12)
+  source String @db.VarChar(20)
+  errorCode String? @map("error_code") @db.VarChar(100)
+  errorName String? @map("error_name") @db.VarChar(150)
+  messageTh String @map("message_th") @db.Text
+  technicalDetail String? @map("technical_detail") @db.Text
+  requestId String? @map("request_id") @db.VarChar(100)
+  pagePath String? @map("page_path") @db.Text
+  httpMethod String? @map("http_method") @db.VarChar(10)
+  httpStatus Int? @map("http_status") @db.SmallInt
+  userId BigInt? @map("user_id") @db.BigInt
+  safeContext Json? @map("safe_context") @db.JsonB
+  user User? @relation(fields: [userId], references: [userId], onDelete: NoAction, onUpdate: NoAction, map: "system_error_logs_user_fk")
+  @@index([occurredAt], map: "idx_system_error_logs_time")
+  @@index([severity, source, occurredAt], map: "idx_system_error_logs_severity_source_time")
+  @@index([requestId], map: "idx_system_error_logs_request_id")
+  @@index([userId, occurredAt], map: "idx_system_error_logs_user_time")
+  @@map("system_error_logs")
+}

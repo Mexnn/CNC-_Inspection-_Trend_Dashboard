@@ -22,6 +22,7 @@
 | `scripts/model.mjs` | Mapping ที่ยืนยันและ SQL generator ของ mock |
 | `fixture-profile.json` | โมเดลที่พบจริง, รูปแบบเลขรถที่ปรับแล้ว และค่า Actual/Spec สังเคราะห์; ไม่มีเลขรถหรือแถวจริง |
 | `scripts/Start-MockDatabase.ps1` | เปิดคลัสเตอร์เดิมหรือใช้ตัวที่กำลังทำงาน; ไม่สร้างบัญชี/รหัสหรือเปลี่ยน auth |
+| `scripts/Initialize-WebDbLogin.ps1` | ตรวจเป้าหมายและเตรียม/ใช้ซ้ำ role เว็บของ Mock แบบไม่ถามรหัส |
 | `scripts/New-IsolatedMockCluster.ps1` | สร้างคลัสเตอร์ Windows ใหม่บน localhost, credential ใหม่ภายนอก Git |
 | `checks/` | Unit, DB constraints, runtime denial และ integration checks |
 
@@ -185,8 +186,9 @@ deploy หรือ performance benchmark ในขั้นนี้.
 
 ## Runtime credentials และการหยุด/เปิดใหม่
 
-`cnc_web_runtime`/`cnc_worker_runtime` เป็น NOLOGIN group roles; การตรวจครั้งนี้ใช้
-SET ROLE. ขั้น API ค่อยสร้าง login ส่วนตัวและ grant **เฉพาะ** group ที่ต้องใช้;
+`cnc_web_runtime`/`cnc_worker_runtime` เป็น NOLOGIN group roles; การตรวจเดิมใช้
+SET ROLE. Phase Login/Users ใช้ login `cnc_web_app` ที่มีสิทธิ์เฉพาะของตน
+โดยไม่เป็นสมาชิกของ group เหล่านี้;
 ห้ามให้ setup/owner/admin/superuser/pg_write_all_data แก่ runtime login.
 Source ทั้งสองมีเพียง SELECT; Website grants แยกตามหน้าที่ใน `privileges.sql`.
 ไม่มี DELETE users/batches/activity/system errors, ไม่มี UPDATE system errors.
@@ -194,6 +196,53 @@ Source ทั้งสองมีเพียง SELECT; Website grants แย�
 ยังไม่มี purge job. Application ยังต้องตรวจ Admin/Viewer ที่ server ทุก request.
 แนวทางสิทธิ์อ้างอิง [PostgreSQL GRANT](https://www.postgresql.org/docs/18/sql-grant.html)
 และ [initdb](https://www.postgresql.org/docs/18/app-initdb.html).
+
+### การเตรียม DB login สำหรับเว็บบน Mock เครื่องนี้
+
+ผู้ใช้อนุมัติให้สร้าง role `cnc_web_app` แยกจาก setup โดย bootstrap ใช้สิทธิ์
+provisioner ที่มีอยู่ ไม่ถามรหัสและไม่หมุน/เขียนทับรหัสเมื่อรันซ้ำ:
+
+```powershell
+pwsh -NoProfile -File database/scripts/Initialize-WebDbLogin.ps1
+```
+
+สคริปต์ค้น metadata ของคลัสเตอร์ Mock ที่รู้จักโดยอัตโนมัติ ถ้าพบไม่ตรงหนึ่งชุด
+ให้ผู้ดูแลระบุ `-ConnectionFile` ของเครื่องนั้น; ตรวจ host/port/data directory,
+owner/marker, 8 tables/6 FK/78+161 columns และสิทธิ์ provisioner ก่อนแก้.
+หากไม่มี provisioner passfile หรือสิทธิ์จริง สคริปต์หยุดพร้อมแจ้งสาเหตุ โดยไม่
+ถาม password, สร้าง superuser หรือปรับบัญชีผู้อื่น. เริ่มจากไฟล์ env หรือ role
+ที่มีอยู่จะใช้ซ้ำเมื่อ role marker, target, file ACL, password login และสิทธิ์ตรง;
+หาก role เดิมไม่ใช่ของ bootstrap หรือไฟล์หาย/ไม่ตรง ให้หยุดโดยไม่ rotate.
+
+ไฟล์ `apps/backend/.env.database.local` ถูก `.gitignore` และจำกัด ACL เฉพาะ
+ผู้ใช้ Windows ปัจจุบัน; มีคีย์ `DATABASE_URL` สำหรับ role เว็บเท่านั้น.
+ห้ามพิมพ์/แชร์ค่าคีย์หรือใส่ไฟล์นี้ใน Git. ส่วนคีย์เว็บอื่นเป็นความรับผิดชอบ
+Backend ในไฟล์ของ Backend เอง เช่น `JWT_ACCESS_SECRET`, `CSRF_SIGNING_SECRET`,
+`PUBLIC_APP_ORIGIN`, `COOKIE_SECURE`, `SHARED_LOGIN_PASSWORD_FILE`,
+`JWT_ISSUER`, `JWT_AUDIENCE`; ให้ Backend โหลดไฟล์ทั้งสองโดยไม่เขียนทับกัน.
+สคริปต์นี้ยังไม่ได้ผูกกับการเริ่มเว็บ; Backend ต้องเชื่อม bootstrap เข้า startup
+ตาม workflow ที่ผู้ใช้อนุมัติ และใช้ `DATABASE_URL` ของ role เว็บเท่านั้น.
+
+บนเครื่องนี้ role เว็บเป็น LOGIN แบบ SCRAM, NOINHERIT และไม่มี membership,
+SUPERUSER, CREATEDB, CREATEROLE, REPLICATION หรือ BYPASSRLS. HBA อนุญาต
+role นี้เฉพาะ `127.0.0.1/32` และฐานโครงการ; reject ฐาน/ที่อยู่อื่นสำหรับ role นี้.
+Source สองตารางมี SELECT เท่านั้น; `users` และ `user_sessions` มี SELECT/INSERT/
+UPDATE, `activity_logs` มี SELECT/INSERT, และมี USAGE เฉพาะสอง sequence ที่ต้องใช้.
+ไม่มี DELETE users, ไม่มีสิทธิ์ table Bulk/System Errors ในช่วงนี้. Backend ยังคง
+บังคับ RBAC และ server-side checks. Setup role แบบ trust เฉพาะเครื่องนี้คงเดิม.
+
+Guard ตรวจ effective `MAINTAIN` ของ PostgreSQL 18 ด้วย และปฏิเสธสิทธิ์นี้บน
+ทุกตารางสำหรับ role เว็บ. ตรวจ regression โดยจำลองผล catalog เฉพาะใน transaction
+แล้ว rollback โดยไม่ GRANT สิทธิ์จริง:
+
+```powershell
+pwsh -NoProfile -NonInteractive -File database/checks/Test-WebDbPrivilegeGuard.ps1 -ConnectionFile 'C:/Users/trainee_IT/AppData/Local/cnc-dashboard-mock-20261027-ready/connection.private.xml'
+```
+
+เครื่องอื่นยังไม่ได้ทดสอบจริง. ก่อน provision ต้องมี PostgreSQL และ provisioner
+ที่มีสิทธิ์จัด role/grant และเขียน HBA ได้จริง รวมถึงผู้ใช้อนุมัติบัญชีและ security
+ของเป้าหมายนั้น; production ต้องอนุมัติและออกแบบ provisioning แยก ไม่ใช่การรัน
+สคริปต์นี้แทน production deployment. ไม่มีสคริปต์ใดสร้างสิทธิ์จากความว่างเปล่า.
 
 เครื่องนี้ใช้ trust เฉพาะ setup→ฐานนี้→127.0.0.1/32 ตามที่ผู้ใช้สั่ง;
 setup ไม่มี password. ไม่เปลี่ยนข้อยกเว้นนี้หรือใช้เป็น default ของเครื่องอื่น.

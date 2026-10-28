@@ -28,6 +28,15 @@ describe('HTTP foundation', () => {
     assert.equal(response.status, 404);
     assert.deepEqual(await response.json(), { error: { code: 'NOT_FOUND', message: 'Not found' } });
   });
+
+  it('rejects malformed and oversized JSON without returning request contents', async () => {
+    const malformed = await fetch(`${baseUrl}/missing`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"private-test-value"' });
+    assert.equal(malformed.status, 400);
+    assert.deepEqual(await malformed.json(), { error: { code: 'INVALID_REQUEST', message: 'Invalid request' } });
+    const oversized = await fetch(`${baseUrl}/missing`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: 'x'.repeat(40_000) }) });
+    assert.equal(oversized.status, 413);
+    assert.deepEqual(await oversized.json(), { error: { code: 'PAYLOAD_TOO_LARGE', message: 'Payload too large' } });
+  });
 });
 
 it('returns a sanitized 500 for an unexpected error', async () => {
