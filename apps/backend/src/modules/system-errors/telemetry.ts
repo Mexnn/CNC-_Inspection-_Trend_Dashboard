@@ -20,7 +20,7 @@ export function clientTelemetryRouter(config: AuthConfig, lookup: SessionLookup,
     response.locals.requestId = randomUUID();
     response.set('Cache-Control', 'no-store').set('X-Request-ID', response.locals.requestId as string);
     next();
-  }, requireSession(config, lookup), csrfProtection({ origin: config.origin, secret: config.csrfSecret, secure: config.secure }, request => {
+  }, requireSession(config, lookup), csrfProtection({ origin: config.origin, secret: config.csrfSecret, secure: config.secure, allowLanOrigins: config.allowLanOrigins }, request => {
     const token: unknown = request.cookies?.access_token;
     return typeof token === 'string' ? verifyAccessToken(token, config)?.sessionId ?? 'anonymous' : 'anonymous';
   }));

@@ -12,7 +12,7 @@ export interface AuthStore {
   logout(token: string | null, claims: { userId: string; sessionId: string } | null): Promise<void>;
   lookup: SessionLookup;
 }
-export interface AuthConfig extends AccessConfig { origin: string; csrfSecret: string; secure: boolean }
+export interface AuthConfig extends AccessConfig { origin: string; csrfSecret: string; secure: boolean; allowLanOrigins?: boolean }
 
 function publicUser(user: AuthenticatedUser) {
   return { user_id: user.userId, employee_id: user.employeeId, full_name: user.fullName, role: user.role, is_active: user.isActive };
@@ -36,7 +36,7 @@ function clearCookies(response: Response, config: AuthConfig) {
 export function authRouter(config: AuthConfig, store: AuthStore) {
   const router = Router();
   router.use((_request, response, next) => { response.set('Cache-Control', 'no-store'); next(); });
-  router.use(csrfProtection({ origin: config.origin, secret: config.csrfSecret, secure: config.secure }, (request: Request) => {
+  router.use(csrfProtection({ origin: config.origin, secret: config.csrfSecret, secure: config.secure, allowLanOrigins: config.allowLanOrigins }, (request: Request) => {
     const access: unknown = request.cookies?.access_token;
     const claims = typeof access === 'string' ? verifyAccessToken(access, config) : null;
     if (claims) return claims.sessionId;

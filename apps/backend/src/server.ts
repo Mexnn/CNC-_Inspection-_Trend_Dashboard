@@ -54,7 +54,8 @@ async function main() {
   const app = createApp([userImportRouter(config, auth.lookup, imports), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, {query: (sql,values)=>db.$queryRawUnsafe(sql,...values)}), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, createSystemErrorRepository(db)), clientTelemetryRouter(config, auth.lookup, incidentWriter)]);
   app.locals.systemIncidentWriter = incidentWriter;
   startupStep = 'http-listener';
-  const server = app.listen(config.port, () => {
+  // Backend is private; LAN browsers access it through the Frontend's same-origin /api proxy.
+  const server = app.listen(config.port, config.apiBindHost, () => {
     process.stdout.write(`Backend listening on port ${config.port}\n`);
   });
   apiLock.onLost(() => { server.close(); process.stderr.write('API process lock lost; stopping.\n'); process.exitCode = 1; void db.$disconnect(); });

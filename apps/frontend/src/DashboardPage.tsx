@@ -43,7 +43,6 @@ export function DashboardPage({onSessionExpired}:{onSessionExpired:()=>void}) {
  return <main className="content dashboard">
   <div className="dashboard-title-row">
     <div><h1>แดชบอร์ดแนวโน้มการตรวจ CNC</h1><p>เลือกข้อมูลเพื่อดูผลตรวจรายคันและแนวโน้มของแต่ละจุดตรวจ</p></div>
-    <span className="dashboard-demo-label">ข้อมูลจำลองสำหรับทดสอบระบบ</span>
   </div>
   <section className="dashboard-workspace" aria-label="พื้นที่วิเคราะห์ผลตรวจ">
    <div className="workspace-intro"><div><span className="section-kicker">01 <span>/</span> กำหนดเงื่อนไข</span><h2>เลือกข้อมูลที่ต้องการวิเคราะห์</h2><p>ระบบคัดรถที่มีข้อมูลครบทุกจุด แล้วแสดงไม่เกิน 30 คันล่าสุดต่อรุ่นและวัน</p></div><span className="workspace-indicator">FILTER PARAMETERS</span></div>
@@ -57,6 +56,6 @@ export function DashboardPage({onSessionExpired}:{onSessionExpired:()=>void}) {
     : !result || result.count===0 ? <div className="empty dashboard-empty"><ChartNoAxesCombined size={32} aria-hidden="true"/><h2>ไม่พบรถที่มีข้อมูลครบตามเงื่อนไข</h2><p>ลองเลือกวันที่ รุ่น หรือจุดตรวจอื่นจากตัวกรองด้านบน</p></div>
     : <div className="dashboard-result"><Suspense fallback={<p role="status">กำลังโหลดกราฟ…</p>}>{result.kind==='measurement'?<MeasurementChart key={`${section}:${date}:${model}:${point}`} items={result.items}/>:<ChoiceChart key={`${section}:${date}:${model}:${point}`} result={result}/>}</Suspense></div>}
   </section>
-  <footer className="dashboard-footnote">CNC INSPECTION TREND <span>·</span> RECORDS ARE FILTERED BY REGISTRATION DAY & MODEL <span>·</span> SYNTHETIC DATA</footer>
+  <footer className="dashboard-footnote">CNC INSPECTION TREND <span>·</span> RECORDS ARE FILTERED BY REGISTRATION DAY & MODEL <span>·</span> DEMO MODE</footer>
  </main>;
 }
