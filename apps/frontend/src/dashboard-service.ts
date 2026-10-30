@@ -1,4 +1,5 @@
 import { accountService, ApiError } from './account-service';
+import { reportClientError } from './client-telemetry';
 import type { DashboardResult, Point, Section, SectionId } from './dashboard-types';
 export class DashboardError extends Error {
  constructor(public readonly status:number, public readonly code:string, public readonly requestId:string | null, message:string) { super(message); }
@@ -12,6 +13,7 @@ export function createDashboardService(fetcher:typeof fetch=fetch) {
   if(!response.ok) {
    const body: {error?:{code?:string;message_th?:string};request_id?:string} = await response.json().catch(()=>({}));
    if(response.status===401) throw new ApiError(401,'UNAUTHENTICATED');
+   if(response.status>=500) reportClientError('CLIENT_API_FAILURE','dashboard');
    throw new DashboardError(response.status,body.error?.code ?? 'UNKNOWN',body.request_id ?? null,body.error?.message_th ?? 'ไม่สามารถโหลดข้อมูลได้ กรุณาลองอีกครั้ง');
   }
   const envelope=await response.json() as {data:T}; return envelope.data;

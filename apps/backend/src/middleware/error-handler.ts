@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import type { ErrorRequestHandler } from 'express';
+import type { SafeIncident } from '../modules/system-errors/logger.js';
 
-export const errorHandler: ErrorRequestHandler = (error: unknown, _request, response, next) => {
+export const errorHandler: ErrorRequestHandler = (error: unknown, request, response, next) => {
   if (response.headersSent) {
     next(error);
     return;
@@ -14,6 +16,15 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _request, resp
       response.status(413).json({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'Payload too large' } });
       return;
     }
+  }
+  const requestId = typeof response.locals.requestId === 'string' ? response.locals.requestId : randomUUID();
+  response.set('X-Request-ID', requestId);
+  const writer: unknown = response.app.locals.systemIncidentWriter;
+  if (typeof writer === 'function') {
+    const incident: SafeIncident = { source: 'backend', severity: 'error', errorCode: 'INTERNAL_ERROR', requestId, pagePath: request.path, httpStatus: 500 };
+    void (writer as (incident: SafeIncident) => Promise<void>)(incident).catch(() => {
+      process.stderr.write(JSON.stringify({ event: 'SYSTEM_ERROR_LOG_FALLBACK', code: 'INTERNAL_ERROR', request_id: requestId }) + '\n');
+    });
   }
   response.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Internal server error' } });
 };

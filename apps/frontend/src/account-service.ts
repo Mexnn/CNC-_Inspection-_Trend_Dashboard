@@ -1,3 +1,4 @@
+import { reportClientError } from './client-telemetry';
 export type Role = 'admin' | 'viewer';
 export type User = { user_id: string; employee_id: string; full_name: string; role: Role; is_active: boolean; last_login: string | null };
 export type UserInput = Pick<User, 'employee_id' | 'full_name' | 'role'> & { is_active: boolean };
@@ -22,6 +23,7 @@ export function createAccountService(fetcher: Fetcher = fetch): AccountService {
   async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     const response = await fetcher(path, { ...options, credentials: 'same-origin', cache: 'no-store' });
     if (!response.ok) {
+      if (response.status >= 500) reportClientError('CLIENT_API_FAILURE', 'auth');
       const body: unknown = await response.json().catch(() => null);
       const error = body && typeof body === 'object' && 'error' in body ? body.error : null;
       const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : 'UNKNOWN';

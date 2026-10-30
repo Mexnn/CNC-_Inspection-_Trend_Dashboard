@@ -49,11 +49,12 @@ test('mock point mappings retain 14/35 points with exact actual/spec columns and
 });
 
 test('realistic synthetic profile covers every observed model using whole-vehicle references', () => {
-  assert.equal(fixtureProfile.version,2);
+  assert.equal(fixtureProfile.version,3);
   assert.equal(fixtureProfile.sections.center.models.length,4);
   assert.equal(fixtureProfile.sections.arm.models.length,3);
   for (const [name,section] of Object.entries(fixtureProfile.sections)) {
-    assert.equal(section.models.reduce((n,m)=>n+m.perDay,0),30);
+    assert.equal(section.models.reduce((n,m)=>n+m.perDay,0),section.models.length*120);
+    assert.ok(section.models.every(m=>m.perDay===120));
     for (const model of section.models) {
       assert.doesNotMatch(model.name,/mock/i);
       assert.equal(model.templatePolicy,'dedup_latest_then_one_whole_complete_vehicle_before_perturbation');

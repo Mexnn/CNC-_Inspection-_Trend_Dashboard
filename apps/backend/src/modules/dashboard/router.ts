@@ -6,6 +6,7 @@ import type { AccessConfig } from '../auth/security.js';
 import { registry, type Section } from './point-registry.js';
 import { createDashboardService } from './service.js';
 import type { ReadDatabase } from './contracts.js';
+import type { SafeIncident } from '../system-errors/logger.js';
 const section=z.enum(['center','arm','boom']);
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(s=>{const d=new Date(`${s}T00:00:00Z`);return !s.startsWith('0000')&&Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;});
 const schemas={sections:z.strictObject({}), 'available-dates':z.strictObject({section}), points:z.strictObject({section}), models:z.strictObject({section,date}),result:z.strictObject({section,date,model:z.string().trim().min(1).max(300),point_id:z.string().min(1).max(80)})};
@@ -42,7 +43,14 @@ export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:Read
      }
     }
     response.json({data,meta:{request_id:response.locals.requestId}});
-   }catch{process.stderr.write(JSON.stringify({event:'DASHBOARD_QUERY_FAILED',request_id:response.locals.requestId})+'\n');error(500,'DASHBOARD_QUERY_FAILED','ไม่สามารถอ่านข้อมูล Dashboard ได้');}
+   }catch{
+    const writer: unknown = response.app.locals.systemIncidentWriter;
+    if (typeof writer === 'function') {
+      const incident: SafeIncident = { source: 'database', severity: 'error', errorCode: 'DASHBOARD_QUERY_FAILED', requestId: response.locals.requestId as string, pagePath: request.path, httpStatus: 500 };
+      void (writer as (incident: SafeIncident) => Promise<void>)(incident).catch(() => { process.stderr.write(JSON.stringify({event:'DASHBOARD_QUERY_FAILED',request_id:response.locals.requestId})+'\n'); });
+    } else process.stderr.write(JSON.stringify({event:'DASHBOARD_QUERY_FAILED',request_id:response.locals.requestId})+'\n');
+    error(500,'DASHBOARD_QUERY_FAILED','ไม่สามารถอ่านข้อมูล Dashboard ได้');
+   }
   });
  }
  return router;

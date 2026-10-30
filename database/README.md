@@ -317,3 +317,26 @@ Owner แชท4 — READY FOR REVIEW; ผู้ประสานงานต�
   Verified Manifest ตาม Guard ของ `replace-seed`, ทำ Dry-run ก่อน Apply,
   แล้ว QA แต่ละโมเดลแต่ละวันครบ 30 คัน.
 - ขณะนี้ Project/Mock DB ยังมี 150 แถว/Section (v2); ห้ามอ้างว่า v3 Apply แล้ว.
+
+## Mock v3 — APPLIED to isolated Project/Mock (30 Oct 2026)
+
+**สถานะล่าสุดแทนหัวข้อ STAGED ก่อนหน้า**: after a verified UTF8 backup restore
+trial and guarded dry run, the Project/Mock PostgreSQL database on
+127.0.0.1:55438 was updated with the transaction-protected replace-seed command.
+Post-apply verify --with-seed passed. The active files are fixture-profile.json,
+scripts/model.mjs and checks/database.test.mjs (v3); staged v3 counterparts are
+retained as historical source snapshots.
+
+- CENTER = 4 models × 120 vehicles/day × 5 days = **2,400 rows**.
+- ARM = 3 models × 120 vehicles/day × 5 days = **1,800 rows**.
+- **7 models × 5 dates = 35 Backend selection cases**: each returned exactly
+  30 latest complete vehicles from the *live Project/Mock DB*.
+- Source i-Reporter Production was never modified. Keep original v2 backup and
+  verified restore manifest outside Git. No automatic retention or sync.
+- For System Errors (Phase06), the isolated mock needs a **column-only SELECT grant**
+  to the web login; reviewed operator script:
+  `scripts/Enable-SystemErrorReportRead.sql`. It grants 9 safe columns and denies
+  full access to raw message, technical detail, user ID. Apply only with the
+  checked local Mock database identity and operator authorization. It does not
+  modify database/privileges.sql baseline schema checksum.
+- The Phase06 user acceptance of actual Desktop/Mobile visuals remains OPEN.

@@ -64,24 +64,25 @@ export function seedSQL() {
   const numeric=s=>{assert.match(s,/^-?\d+(?:\.\d+)?$/);return `${s}::numeric`;};
   return sections.map(section => {
     const profile=fixtureProfile.sections[section.name];
-    assert.equal(profile.models.reduce((n,m)=>n+m.perDay,0),30);
+    const dailyTotal=profile.models.reduce((n,m)=>n+m.perDay,0);
+    assert.ok(profile.models.every(model=>model.perDay===120),'every model needs 120 candidates per day');
     let offset=0;
     const inserts=profile.models.map(model=>{
     const ordinal=`(${offset}+v)`;
     const values = new Map([
-      ['rep_top_id',`${profile.primaryKeyStart} + d * 30 + ${ordinal}`],
+      ['rep_top_id',`${profile.primaryKeyStart} + d * ${dailyTotal} + ${ordinal}`],
       ['rep_top_name',literal(`CNC ${section.name} synthetic inspection`)],
       ['sys_regist_time', `timestamp '2026-10-23 08:00:00' + d * interval '1 day' + ${ordinal} * interval '1 minute'`],
       ['sys_update_time',`timestamp '2026-10-23 08:00:00' + d * interval '1 day' + ${ordinal} * interval '1 minute'`],
       ['sys_regist_user',"'fixture'"],['top_remarks1',"'SYNTHETIC MOCK ONLY - NOT REAL CNC DATA'"],
       ['public_status','(v % 2)'],['edit_refer_status','(v % 2)'],
       [section.model,literal(model.name)],
-      [section.serial,`${literal(model.serial.prefix)} || lpad((${model.serial.start}+d*30+${ordinal})::text,${model.serial.digits},'0')`],
+      [section.serial,`${literal(model.serial.prefix)} || lpad((${model.serial.start}+v)::text,${model.serial.digits},'0')`],
       [section.date,"timestamp '2026-10-23' + d * interval '1 day'"],
     ]);
     for (const [i,p] of points[section.name].entries()) {
       if (p.kind === 'choice') {
-        const expr=`CASE WHEN ((v+d+${i}) % ${model.perDay}) < ${model.choices[p.actual].ngPerDay} THEN 1 ELSE 0 END`;
+        const expr=`CASE WHEN ((v*37+d+${i}) % ${model.perDay}) < ${model.choices[p.actual].ngPerDay} THEN 1 ELSE 0 END`;
         values.set(p.actual,p.actual.endsWith('_t') ? `(${expr})::text` : expr);
       }
       else {
@@ -110,10 +111,13 @@ export function completenessSQL() {
     const full=points[s.name].map(p=>p.kind==='choice'
       ? `${p.actual} IS NOT NULL AND ${p.actual}::text IN (${p.actual.endsWith('_t') ? "'0','1'" : "'0.0000000000','1.0000000000'"})`
       : `${p.actual} IS NOT NULL AND ${p.std} IS NOT NULL AND btrim(${p.std})<>'' AND ${p.min} IS NOT NULL AND ${p.max} IS NOT NULL`).join(' AND ');
-    return `IF (SELECT count(*) FROM public.${s.table})<>150
+    const total=fixtureProfile.sections[s.name].models.reduce((n,m)=>n+m.perDay,0);
+    const days=fixtureProfile.dates.days;
+    return `IF (SELECT count(*) FROM public.${s.table})<>${days*total}
       OR EXISTS(SELECT 1 FROM public.${s.table} WHERE NOT (${full}))
-      OR EXISTS(SELECT 1 FROM public.${s.table} GROUP BY sys_regist_time::date HAVING count(*)<>30 OR count(DISTINCT (${s.model},${s.serial}))<>30)
-      OR (SELECT count(DISTINCT sys_regist_time::date) FROM public.${s.table})<>5
+      OR EXISTS(SELECT 1 FROM public.${s.table} GROUP BY sys_regist_time::date HAVING count(*)<>${total} OR count(DISTINCT (${s.model},${s.serial}))<>${total})
+      OR EXISTS(SELECT 1 FROM public.${s.table} GROUP BY sys_regist_time::date, ${s.model} HAVING count(*)<>120 OR count(DISTINCT ${s.serial})<>120)
+      OR (SELECT count(DISTINCT sys_regist_time::date) FROM public.${s.table})<>${days}
       THEN RAISE EXCEPTION 'snapshot completeness/count/dedup mismatch: ${s.table}'; END IF;`;
   });
   return `DO $complete$ BEGIN ${checks.join('\n')} END $complete$;`;

@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "dates": {
     "first": "2026-10-23",
     "days": 5
@@ -12,7 +12,7 @@
       "models": [
         {
           "name": "13T_B171",
-          "perDay": 4,
+          "perDay": 120,
           "serial": {
             "prefix": "Z26x-",
             "digits": 3,
@@ -72,32 +72,32 @@
           },
           "choices": {
             "cluster_1_11_n": {
-              "ngPerDay": 3
+              "ngPerDay": 90
             },
             "cluster_1_12_n": {
-              "ngPerDay": 3
+              "ngPerDay": 90
             },
             "cluster_1_13_n": {
-              "ngPerDay": 3
+              "ngPerDay": 90
             },
             "cluster_1_14_n": {
-              "ngPerDay": 3
+              "ngPerDay": 90
             },
             "cluster_1_37_n": {
-              "ngPerDay": 3
+              "ngPerDay": 90
             },
             "cluster_1_38_n": {
-              "ngPerDay": 3
+              "ngPerDay": 90
             },
             "cluster_1_39_n": {
-              "ngPerDay": 3
+              "ngPerDay": 90
             }
           },
           "templatePolicy": "dedup_latest_then_one_whole_complete_vehicle_before_perturbation"
         },
         {
           "name": "20T_B165",
-          "perDay": 16,
+          "perDay": 120,
           "serial": {
             "prefix": "Z26x",
             "digits": 3,
@@ -157,32 +157,32 @@
           },
           "choices": {
             "cluster_1_11_n": {
-              "ngPerDay": 15
+              "ngPerDay": 113
             },
             "cluster_1_12_n": {
-              "ngPerDay": 15
+              "ngPerDay": 113
             },
             "cluster_1_13_n": {
-              "ngPerDay": 15
+              "ngPerDay": 113
             },
             "cluster_1_14_n": {
-              "ngPerDay": 15
+              "ngPerDay": 113
             },
             "cluster_1_37_n": {
-              "ngPerDay": 15
+              "ngPerDay": 113
             },
             "cluster_1_38_n": {
-              "ngPerDay": 15
+              "ngPerDay": 113
             },
             "cluster_1_39_n": {
-              "ngPerDay": 15
+              "ngPerDay": 113
             }
           },
           "templatePolicy": "dedup_latest_then_one_whole_complete_vehicle_before_perturbation"
         },
         {
           "name": "20T_B195",
-          "perDay": 6,
+          "perDay": 120,
           "serial": {
             "prefix": "Z26x",
             "digits": 3,
@@ -242,32 +242,32 @@
           },
           "choices": {
             "cluster_1_11_n": {
-              "ngPerDay": 5
+              "ngPerDay": 100
             },
             "cluster_1_12_n": {
-              "ngPerDay": 5
+              "ngPerDay": 100
             },
             "cluster_1_13_n": {
-              "ngPerDay": 5
+              "ngPerDay": 100
             },
             "cluster_1_14_n": {
-              "ngPerDay": 5
+              "ngPerDay": 100
             },
             "cluster_1_37_n": {
-              "ngPerDay": 5
+              "ngPerDay": 100
             },
             "cluster_1_38_n": {
-              "ngPerDay": 5
+              "ngPerDay": 100
             },
             "cluster_1_39_n": {
-              "ngPerDay": 5
+              "ngPerDay": 100
             }
           },
           "templatePolicy": "dedup_latest_then_one_whole_complete_vehicle_before_perturbation"
         },
         {
           "name": "35T_B168",
-          "perDay": 4,
+          "perDay": 120,
           "serial": {
             "prefix": "Z26x-",
             "digits": 3,
@@ -327,25 +327,25 @@
           },
           "choices": {
             "cluster_1_11_n": {
-              "ngPerDay": 3
+              "ngPerDay": 90
             },
             "cluster_1_12_n": {
-              "ngPerDay": 3
+              "ngPerDay": 90
             },
             "cluster_1_13_n": {
-              "ngPerDay": 3
+              "ngPerDay": 90
             },
             "cluster_1_14_n": {
-              "ngPerDay": 3
+              "ngPerDay": 90
             },
             "cluster_1_37_n": {
-              "ngPerDay": 3
+              "ngPerDay": 90
             },
             "cluster_1_38_n": {
-              "ngPerDay": 3
+              "ngPerDay": 90
             },
             "cluster_1_39_n": {
-              "ngPerDay": 3
+              "ngPerDay": 90
             }
           },
           "templatePolicy": "dedup_latest_then_one_whole_complete_vehicle_before_perturbation"
@@ -358,7 +358,7 @@
       "models": [
         {
           "name": "13T",
-          "perDay": 9,
+          "perDay": 120,
           "serial": {
             "prefix": "Y26X",
             "digits": 3,
@@ -541,29 +541,29 @@
           },
           "choices": {
             "cluster_1_161_t": {
-              "ngPerDay": 8
+              "ngPerDay": 107
             },
             "cluster_1_162_t": {
-              "ngPerDay": 8
+              "ngPerDay": 107
             },
             "cluster_1_164_t": {
-              "ngPerDay": 8
+              "ngPerDay": 107
             },
             "cluster_1_163_t": {
-              "ngPerDay": 8
+              "ngPerDay": 107
             },
             "cluster_1_165_t": {
-              "ngPerDay": 8
+              "ngPerDay": 107
             },
             "cluster_1_166_t": {
-              "ngPerDay": 8
+              "ngPerDay": 107
             }
           },
           "templatePolicy": "dedup_latest_then_one_whole_complete_vehicle_before_perturbation"
         },
         {
           "name": "20T",
-          "perDay": 19,
+          "perDay": 120,
           "serial": {
             "prefix": "Y26X",
             "digits": 3,
@@ -746,29 +746,29 @@
           },
           "choices": {
             "cluster_1_161_t": {
-              "ngPerDay": 18
+              "ngPerDay": 114
             },
             "cluster_1_162_t": {
-              "ngPerDay": 18
+              "ngPerDay": 114
             },
             "cluster_1_164_t": {
-              "ngPerDay": 18
+              "ngPerDay": 114
             },
             "cluster_1_163_t": {
-              "ngPerDay": 18
+              "ngPerDay": 114
             },
             "cluster_1_165_t": {
-              "ngPerDay": 18
+              "ngPerDay": 114
             },
             "cluster_1_166_t": {
-              "ngPerDay": 18
+              "ngPerDay": 114
             }
           },
           "templatePolicy": "dedup_latest_then_one_whole_complete_vehicle_before_perturbation"
         },
         {
           "name": "35T",
-          "perDay": 2,
+          "perDay": 120,
           "serial": {
             "prefix": "Y26X",
             "digits": 3,
