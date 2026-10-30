@@ -3,7 +3,7 @@ import { ApiError } from './account-service';
 import { dashboardService, DashboardError } from './dashboard-service';
 import type { DashboardResult, Point, Section, SectionId } from './dashboard-types';
 import { DashboardFilters, thaiDate } from './DashboardFilters';
-import { ArrowUpRight, ChartNoAxesCombined, CircleDot, Database, ListFilter, LoaderCircle } from 'lucide-react';
+import { ChartNoAxesCombined, ListFilter, LoaderCircle } from 'lucide-react';
 import './dashboard-modern.css';
 
 const MeasurementChart = lazy(() => import('./MeasurementChart').then(module => ({default: module.MeasurementChart})));
@@ -41,11 +41,10 @@ export function DashboardPage({onSessionExpired}:{onSessionExpired:()=>void}) {
  const selectedPoint=points.find(p=>p.point_id===point);
  const hasSelection=Boolean(section&&date&&model&&point);
  return <main className="content dashboard">
-  <header className="dashboard-hero">
-   <div className="dashboard-hero-top"><span className="hero-overline"><CircleDot size={13} aria-hidden="true"/> CNC QUALITY INTELLIGENCE <span className="hero-divider">/</span> INSPECTION ANALYTICS</span><span className="hero-edition">OPERATIONS WORKSPACE <ArrowUpRight size={13} aria-hidden="true"/></span></div>
-   <div className="dashboard-hero-body"><div><h1>ทุกจุดตรวจ <em>มองเห็นแนวโน้ม</em><br/>ในภาพเดียว</h1><p>เจาะลึกผลการตรวจ CNC แยกตาม Section, รุ่น และจุดตรวจ ด้วยข้อมูลรายคันที่ตรวจสอบย้อนกลับได้</p></div><div className="hero-side"><span className="hero-side-line"/><span>DATA VIEW</span><strong>01 / 02</strong><small>CENTER & ARM<br/>INSPECTION</small></div></div>
-   <div className="hero-bottom"><span><Database size={15} aria-hidden="true"/> SYNTHETIC SNAPSHOT</span><span>ข้อมูลจำลองสำหรับทดสอบระบบ <b>· ไม่ใช่ข้อมูลสด</b></span></div>
-  </header>
+  <div className="dashboard-title-row">
+    <div><h1>แดชบอร์ดแนวโน้มการตรวจ CNC</h1><p>เลือกข้อมูลเพื่อดูผลตรวจรายคันและแนวโน้มของแต่ละจุดตรวจ</p></div>
+    <span className="dashboard-demo-label">ข้อมูลจำลองสำหรับทดสอบระบบ</span>
+  </div>
   <section className="dashboard-workspace" aria-label="พื้นที่วิเคราะห์ผลตรวจ">
    <div className="workspace-intro"><div><span className="section-kicker">01 <span>/</span> กำหนดเงื่อนไข</span><h2>เลือกข้อมูลที่ต้องการวิเคราะห์</h2><p>ระบบคัดรถที่มีข้อมูลครบทุกจุด แล้วแสดงไม่เกิน 30 คันล่าสุดต่อรุ่นและวัน</p></div><span className="workspace-indicator">FILTER PARAMETERS</span></div>
    <DashboardFilters sections={sections} section={section} dates={dates} date={date} models={models} model={model} points={points} point={point} onSection={selectSection} onDate={value=>{setDate(value);setModel('');setPoint('');setModels([]);setResult(null);}} onModel={value=>{setModel(value);setPoint('');setResult(null);}} onPoint={value=>{setPoint(value);setResult(null);}}/>

@@ -35,3 +35,25 @@ it('keeps nearby axis tick labels distinct and shortens the displayed time', asy
  expect(formatChartTick(380.004)).not.toBe(formatChartTick(380.005));
  expect(chartTimestamp('2026-10-27T23:59:59.123456')).toBe('27/10/2569 23:59:59');
 });
+
+it('renders exactly the first 15 of 30 measurement records and preserves the second page',()=>{
+ const rows=Array.from({length:30},(_,index)=>({...item,ordinal:index+1,rep_top_id:String(index+1),serial:'S'+(index+1),spec_issue:null,min:'0',max:'1',outlier:false}));
+ const html=renderToStaticMarkup(<MeasurementChart items={rows}/>);
+ const tbody=html.split('<tbody>')[1]?.split('</tbody>')[0]??'';
+ expect((tbody.match(/<tr\b/g)??[]).length).toBe(15);
+ expect(tbody).toContain('S15');
+ expect(tbody).not.toContain('S16<');
+ expect(html).toContain('หน้า 1 / 2');
+ expect(html).toContain('แสดง 1–15 จาก 30 รายการ');
+});
+it('renders 15 choice records per page without a focused Recharts selection rectangle',()=>{
+ const rows=Array.from({length:30},(_,index)=>({ordinal:index+1,rep_top_id:String(index+1),serial:'S'+(index+1),registered_at_local:'2026-10-27T12:00:00',value:(index<20?0:1) as 0|1}));
+ const html=renderToStaticMarkup(<ChoiceChart result={{section:'center',date:'2026-10-27',model:'M',point_id:'p',count:30,kind:'choice',summary:{ok_count:20,ng_count:10,valid_count:30,ok_percent:66.6667,ng_percent:33.3333},items:rows}}/>);
+ const tbody=html.split('<tbody>')[1]?.split('</tbody>')[0]??'';
+ expect((tbody.match(/<tr\b/g)??[]).length).toBe(15);
+ expect(html).toContain('หน้า 1 / 2');
+ expect(html).toContain('แสดง 1–15 จาก 30 รายการ');
+ expect(html).toContain('aria-label="เลือกดู OK 20 คัน"');
+ expect(html).toContain('aria-label="เลือกดู NG 10 คัน"');
+ expect(html).not.toContain('recharts-wrapper');
+});

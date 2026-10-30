@@ -1,17 +1,84 @@
 import { useState } from 'react';
-import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
+import type { KeyboardEvent } from 'react';
 import type { DashboardResult } from './dashboard-types';
 import { chartTimestamp } from './chart-display';
+import { TablePagination, paginateRows } from './TablePagination';
 import './charts.css';
+
 type Choice = Extract<DashboardResult, {kind:'choice'}>;
-export function ChoiceChart({result}:{result:Choice}) {
- const [selection,setSelection] = useState<'OK'|'NG'|null>(null);
- const {ok_count,ng_count,valid_count,ok_percent,ng_percent}=result.summary;
- const percent=(n:number|null)=>n===null?'—':`${n.toFixed(1)}%`;
- const rows=selection ? result.items.filter(item => (item.value === 0 ? 'OK' : 'NG') === selection) : result.items;
- return <section className="chart-view choice-view"><header className="chart-heading"><div><span className="chart-eyebrow">INSPECTION RESULTS</span><h2>ผลตรวจ OK / NG</h2><p>สัดส่วนผลตรวจของรถที่มีข้อมูล</p></div><span className="chart-context">{valid_count} คัน</span></header>
- {valid_count > 0 ? <div className="choice-layout"><div className="choice-ring" role="img" aria-label={`รถที่ใช้ ${valid_count} คัน OK ${ok_count} คัน NG ${ng_count} คัน`}><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={[{name:'OK',value:ok_count},{name:'NG',value:ng_count}]} dataKey="value" innerRadius="68%" outerRadius="90%" startAngle={90} endAngle={-270} stroke="#fff" strokeWidth={valid_count > 1 && ok_count > 0 && ng_count > 0 ? 3 : 0} isAnimationActive={false}><Cell fill="#0d9b7c" fillOpacity={selection === 'NG' ? 0.4 : 1} onClick={() => setSelection('OK')} cursor="pointer"/><Cell fill="#d34e5d" fillOpacity={selection === 'OK' ? 0.4 : 1} onClick={() => setSelection('NG')} cursor="pointer"/></Pie></PieChart></ResponsiveContainer><div className="ring-center" aria-hidden="true"><strong>{valid_count}</strong><span>คันที่ใช้</span></div></div><div className="choice-legend"><p>เลือกผลตรวจเพื่อดูรายการ</p><button type="button" className="choice-option" aria-pressed={selection === 'OK'} onClick={() => setSelection('OK')}><span className="choice-label"><i className="choice-mark ok"/>OK <small>ผ่าน</small>{selection === 'OK' && <span className="choice-selected">✓ เลือกแล้ว</span>}</span><span><strong>{ok_count}</strong> คัน <b>{percent(ok_percent)}</b></span></button><button type="button" className="choice-option" aria-pressed={selection === 'NG'} onClick={() => setSelection('NG')}><span className="choice-label"><i className="choice-mark ng"/>NG <small>ไม่ผ่าน</small>{selection === 'NG' && <span className="choice-selected">✓ เลือกแล้ว</span>}</span><span><strong>{ng_count}</strong> คัน <b>{percent(ng_percent)}</b></span></button><button type="button" className="choice-reset" disabled={selection === null} onClick={() => setSelection(null)}>แสดงทั้งหมด</button></div></div> : <p className="chart-empty">ไม่มีข้อมูลผลตรวจ</p>}
- <div className="chart-table-heading"><div><h3>รายละเอียดผลตรวจ</h3><p>{selection ? `แสดงรายการ ${selection}` : 'แสดงรายการทั้งหมด'}</p></div><span>{rows.length} รายการ</span></div>
- {rows.length > 0 ? <div className="chart-table-wrap" tabIndex={0} aria-label="ตารางรายละเอียดผลตรวจ เลื่อนแนวนอนเพื่อดูข้อมูลเพิ่มเติม"><table><thead><tr><th>ลำดับ</th><th>Serial</th><th>เวลาลงทะเบียน</th><th>ผล</th></tr></thead><tbody>{rows.map(item=><tr key={item.rep_top_id}><td>{item.ordinal}</td><td>{item.serial}</td><td><time dateTime={item.registered_at_local} title={item.registered_at_local}>{chartTimestamp(item.registered_at_local)}</time></td><td><span className={`chart-status ${item.value === 1 ? 'negative' : ''}`}>{item.value === 0 ? 'OK' : 'NG'}</span></td></tr>)}</tbody></table></div> : valid_count > 0 && <p className="chart-empty">ไม่มีรายการสำหรับผลตรวจที่เลือก</p>}
- </section>;
+type Outcome = 'OK' | 'NG';
+
+export function ChoiceChart({ result }: { result: Choice }) {
+  const [selection, setSelection] = useState<Outcome | null>(null);
+  const [page, setPage] = useState(1);
+  const { ok_count, ng_count, valid_count, ok_percent, ng_percent } = result.summary;
+  const rows = selection ? result.items.filter(item => (item.value === 0 ? 'OK' : 'NG') === selection) : result.items;
+  const paged = paginateRows(rows, page);
+  const percent = (value: number | null) => value === null ? '—' : `${value.toFixed(1)}%`;
+  const radius = 82;
+  const circumference = 2 * Math.PI * radius;
+  const okLength = valid_count ? circumference * ok_count / valid_count : 0;
+  const ngLength = valid_count ? circumference * ng_count / valid_count : 0;
+  function select(next: Outcome) {
+    setSelection(previous => previous === next ? null : next);
+    setPage(1);
+  }
+  function onRingKey(event: KeyboardEvent<SVGCircleElement>, next: Outcome) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      select(next);
+    }
+  }
+
+  return <section className="chart-view choice-view">
+    <header className="chart-heading">
+      <div><span className="chart-eyebrow">INSPECTION RESULTS</span><h2>สรุปผลการตรวจ OK / NG</h2><p>เปรียบเทียบสัดส่วนผลตรวจ พร้อมเลือกดูรถแต่ละกลุ่มได้</p></div>
+      <span className="chart-context">{valid_count} คัน</span>
+    </header>
+    {valid_count > 0 ? <div className="choice-layout">
+      <div className="choice-donut-area">
+        <div className="choice-ring">
+          <svg viewBox="0 0 240 240" role="group" aria-label={`ผลตรวจทั้งหมด ${valid_count} คัน OK ${ok_count} คัน NG ${ng_count} คัน`}>
+            <circle cx="120" cy="120" r={radius} stroke="#e7edf6" strokeWidth="23" fill="none"/>
+            {ok_count > 0 && <circle className={`donut-segment donut-ok ${selection === 'NG' ? 'dimmed' : ''}`} cx="120" cy="120" r={radius} fill="none" stroke="#2b65ad" strokeWidth="23" strokeDasharray={`${okLength} ${circumference - okLength}`} transform="rotate(-90 120 120)" role="button" tabIndex={0} aria-pressed={selection === 'OK'} aria-label={`เลือกดู OK ${ok_count} คัน`} onClick={() => select('OK')} onKeyDown={event => onRingKey(event,'OK')}/>}
+            {ng_count > 0 && <circle className={`donut-segment donut-ng ${selection === 'OK' ? 'dimmed' : ''}`} cx="120" cy="120" r={radius} fill="none" stroke="#d65063" strokeWidth="23" strokeDasharray={`${ngLength} ${circumference - ngLength}`} strokeDashoffset={-okLength} transform="rotate(-90 120 120)" role="button" tabIndex={0} aria-pressed={selection === 'NG'} aria-label={`เลือกดู NG ${ng_count} คัน`} onClick={() => select('NG')} onKeyDown={event => onRingKey(event,'NG')}/>}
+          </svg>
+          <div className="ring-center" aria-hidden="true"><span>ตรวจทั้งหมด</span><strong>{valid_count}</strong><small>คัน</small></div>
+        </div>
+        <span className="choice-ring-hint">เลือกส่วนของวงกลมหรือการ์ดด้านข้าง</span>
+      </div>
+      <div className="choice-legend">
+        <div className="choice-legend-heading"><strong>ผลการตรวจแยกประเภท</strong><span>จำนวน / สัดส่วน</span></div>
+        <button type="button" className="choice-option" aria-pressed={selection === 'OK'} onClick={() => select('OK')}>
+          <span className="choice-label"><i className="choice-mark ok"/><span>OK <small>ผ่านการตรวจ</small></span></span>
+          <span className="choice-option-metric"><strong>{ok_count}</strong><small>คัน</small><b>{percent(ok_percent)}</b></span>
+        </button>
+        <button type="button" className="choice-option" aria-pressed={selection === 'NG'} onClick={() => select('NG')}>
+          <span className="choice-label"><i className="choice-mark ng"/><span>NG <small>ไม่ผ่านการตรวจ</small></span></span>
+          <span className="choice-option-metric"><strong>{ng_count}</strong><small>คัน</small><b>{percent(ng_percent)}</b></span>
+        </button>
+        <div className="choice-summary-track" aria-hidden="true">
+          <span style={{width:`${valid_count ? ok_count / valid_count * 100 : 0}%`}}/>
+          <span style={{width:`${valid_count ? ng_count / valid_count * 100 : 0}%`}}/>
+        </div>
+        <button type="button" className="choice-reset" disabled={selection===null} onClick={()=>{setSelection(null);setPage(1);}}>แสดงผลตรวจทั้งหมด</button>
+      </div>
+    </div> : <p className="chart-empty">ไม่มีข้อมูลผลตรวจ</p>}
+    <div className="chart-table-heading">
+      <div><h3>รายละเอียดผลตรวจ</h3><p>{selection ? `กำลังกรองรายการ ${selection}` : 'ข้อมูลรถตามลำดับล่าสุด'}</p></div>
+      <span>{rows.length} รายการ</span>
+    </div>
+    {rows.length ? <>
+      <div className="chart-table-wrap" tabIndex={0} aria-label="ตารางรายละเอียดผลตรวจ เลื่อนแนวนอนเพื่อดูข้อมูลเพิ่มเติม">
+        <table><thead><tr><th>ลำดับ</th><th>Serial</th><th>เวลาลงทะเบียน</th><th>ผล</th></tr></thead>
+          <tbody>{paged.items.map(item => <tr key={item.rep_top_id}>
+            <td>{item.ordinal}</td><td>{item.serial}</td>
+            <td><time dateTime={item.registered_at_local} title={item.registered_at_local}>{chartTimestamp(item.registered_at_local)}</time></td>
+            <td><span className={`chart-status ${item.value === 1 ? 'negative' : ''}`}>{item.value === 0 ? 'OK' : 'NG'}</span></td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      <TablePagination total={rows.length} page={paged.page} onPageChange={setPage}/>
+    </> : valid_count > 0 && <p className="chart-empty">ไม่มีรายการสำหรับผลตรวจที่เลือก</p>}
+  </section>;
 }
