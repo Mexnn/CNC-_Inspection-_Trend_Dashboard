@@ -1,9 +1,14 @@
+import { Activity, ClipboardList, History, LayoutDashboard, LogOut, Menu, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { accountService, ApiError, type AccountService, type Session, type User, type UserInput } from './account-service';
 import { LoginPage } from './LoginPage';
 import { UserManagement } from './UserManagement';
 import { UserDialog } from './UserDialog';
 import { DashboardPage } from './DashboardPage';
+import { UserImportDialog } from './UserImportDialog';
+import { UserImportHistory } from './UserImportHistory';
+import { UserImportDetail } from './UserImportDetail';
+import type { Batch } from './user-import-types';
 
 function message(error: unknown) { return error instanceof Error ? error.message : 'ไม่สามารถดำเนินการได้ โปรดลองอีกครั้ง'; }
 export function App({ service = accountService }: { service?: AccountService }) {
@@ -17,8 +22,18 @@ export function App({ service = accountService }: { service?: AccountService }) 
   const [dialog, setDialog] = useState<User | 'add' | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [page, setPage] = useState<'dashboard' | 'users'>('dashboard');
-  const expireSession = useCallback(() => { setDialog(null); setUsers([]); setSession(null); setPage('dashboard'); setError('Session หมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง'); }, []);
+  const [page, setPage] = useState<'dashboard' | 'users' | 'import-history' | 'import-detail'>('dashboard');
+  const [importOpen, setImportOpen] = useState(false);
+  const [resumeBatch, setResumeBatch] = useState<Batch | undefined>();
+  const [batchId, setBatchId] = useState('');
+  const expireSession = useCallback(() => { setDialog(null); setImportOpen(false); setUsers([]); setSession(null); setPage('dashboard'); setError('Session หมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง'); }, []);
+  useEffect(() => {
+    if (session?.role !== 'admin') return;
+    const readRoute = () => { const match = window.location.hash.match(/^#user-import(?:\/(\d+))?$/); if (match) { setBatchId(match[1] ?? ''); setPage(match[1] ? 'import-detail' : 'import-history'); } else if (!window.location.hash) setPage('dashboard'); };
+    readRoute(); window.addEventListener('hashchange', readRoute); return () => window.removeEventListener('hashchange', readRoute);
+  }, [session?.role, session?.user_id]);
+  function goHistory(id?: string) { const hash = id ? `#user-import/${encodeURIComponent(id)}` : '#user-import'; window.location.hash = hash; setBatchId(id ?? ''); setPage(id ? 'import-detail' : 'import-history'); setMenuOpen(false); }
+  function goPage(next:'dashboard'|'users') { if (window.location.hash) history.replaceState(null, '', window.location.pathname + window.location.search); setPage(next); setMenuOpen(false); }
   const loadUsers = useCallback(async () => { setLoadingUsers(true); setUsersError(null); try { setUsers(await service.listUsers()); } catch (e) { if (e instanceof ApiError && e.status === 401) { setSession(null); setUsers([]); setError(message(e)); } else if (e instanceof ApiError && e.status === 403) { setUsers([]); setUsersError(message(e)); } else setUsersError(message(e)); } finally { setLoadingUsers(false); } }, [service]);
   useEffect(() => { let active = true; service.currentSession().then(value => { if (active) setSession(value); }).catch(() => { if (active) setError('ไม่สามารถตรวจสอบ session ได้ โปรดลองเข้าสู่ระบบ'); }).finally(() => { if (active) setInitializing(false); }); return () => { active = false; }; }, [service]);
   useEffect(() => { if (session?.role === 'admin') void loadUsers(); }, [session, loadUsers]);
@@ -47,15 +62,16 @@ export function App({ service = accountService }: { service?: AccountService }) 
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', onFocus); };
   }, [session, service]);
   async function login(id: string, password: string) { setBusy(true); setError(null); try { setSession(await service.login(id, password)); } catch (e) { setError(message(e)); } finally { setBusy(false); } }
-  async function logout() { setBusy(true); setError(null); try { await service.logout(); setSession(null); setUsers([]); setPage('dashboard'); } catch (e) { setError(message(e)); } finally { setBusy(false); } }
+  async function logout() { setBusy(true); setError(null); try { await service.logout(); setSession(null); setUsers([]); setImportOpen(false); goPage('dashboard'); } catch (e) { setError(message(e)); } finally { setBusy(false); } }
   async function save(data: UserInput) { if (!dialog) return; setBusy(true); setDialogError(null); try { if (dialog === 'add') await service.createUser(data); else await service.updateUser(dialog.user_id, data); setDialog(null); await loadUsers(); } catch (e) { if (e instanceof ApiError && e.status === 401) { setDialog(null); setSession(null); setUsers([]); setError(message(e)); } else setDialogError(message(e)); } finally { setBusy(false); } }
   if (initializing) return <main className="center-state" role="status">กำลังตรวจสอบ session…</main>;
   if (!session) return <LoginPage busy={busy} error={error} onLogin={login} />;
   return <div className="app-shell">
-    <aside className={`sidebar ${menuOpen ? 'open' : ''}`} id="main-navigation"><div className="brand"><span className="brand-mark">CNC</span><span>CNC Inspection<br /><small>Trend Dashboard</small></span></div><p className="sidebar-label">ภาพรวมและการวิเคราะห์</p><nav aria-label="เมนูหลัก"><button type="button" className={page==='dashboard'?'nav-current':''} aria-current={page==='dashboard'?'page':undefined} onClick={()=>{setPage('dashboard');setMenuOpen(false);}}>แดชบอร์ดแนวโน้ม</button>{session.role === 'admin' && <><button type="button" className={page==='users'?'nav-current':''} aria-current={page==='users'?'page':undefined} onClick={()=>{setPage('users');setMenuOpen(false);}}>จัดการผู้ใช้</button><span>ประวัติการเพิ่มผู้ใช้ · ยังไม่พร้อม</span><span>บันทึกข้อผิดพลาดระบบ · ยังไม่พร้อม</span></>}</nav></aside>
-    <div className="main-area"><header className="topbar"><button type="button" className="menu-button" aria-expanded={menuOpen} aria-controls="main-navigation" onClick={() => setMenuOpen(!menuOpen)}>☰ เมนู</button><span>{page==='users' && session.role==='admin'?'จัดการผู้ใช้':'แดชบอร์ดแนวโน้ม'}</span><div className="account"><span>{session.full_name} · {session.role === 'admin' ? 'Admin' : 'Viewer'}</span><button className="text-button" type="button" disabled={busy} onClick={logout}>ออกจากระบบ</button></div></header>
+    {menuOpen && <button type="button" className="menu-scrim" aria-label="ปิดเมนู" onClick={() => setMenuOpen(false)} />}
+    <aside className={`sidebar ${menuOpen ? 'open' : ''}`} id="main-navigation"><div className="brand"><span className="brand-mark">CNC</span><span>CNC Inspection<br /><small>Trend Dashboard</small></span><button type="button" className="sidebar-close" aria-label="ปิดเมนู" onClick={() => setMenuOpen(false)}><X size={20} /></button></div><p className="sidebar-label">WORKSPACE</p><nav aria-label="เมนูหลัก"><button type="button" className={page==='dashboard'?'nav-current':''} aria-current={page==='dashboard'?'page':undefined} onClick={()=>goPage('dashboard')}><LayoutDashboard size={18} aria-hidden="true" />แดชบอร์ดแนวโน้ม</button>{session.role === 'admin' && <><button type="button" className={page==='users'?'nav-current':''} aria-current={page==='users'?'page':undefined} onClick={()=>goPage('users')}><Users size={18} aria-hidden="true" />จัดการผู้ใช้</button><button type="button" className={page.startsWith('import-')?'nav-current':''} aria-current={page.startsWith('import-')?'page':undefined} onClick={()=>goHistory()}><History size={18} aria-hidden="true" />ประวัติการเพิ่มผู้ใช้</button><span><ClipboardList size={18} aria-hidden="true" />บันทึกข้อผิดพลาดระบบ · ยังไม่พร้อม</span></>}</nav><div className="sidebar-footer"><Activity size={16} aria-hidden="true" /> CNC INSPECTION</div></aside>
+    <div className="main-area"><header className="topbar"><button type="button" className="menu-button" aria-label={menuOpen ? 'ปิดเมนู' : 'เปิดเมนู'} aria-expanded={menuOpen} aria-controls="main-navigation" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button><span className="topbar-title">{page==='users' ? 'จัดการผู้ใช้' : page==='import-history' ? 'ประวัติการเพิ่มผู้ใช้' : page==='import-detail' ? 'รายละเอียดการเพิ่มผู้ใช้' : 'แดชบอร์ดแนวโน้ม'}</span><div className="account"><span className="avatar" aria-hidden="true">{session.full_name.trim().charAt(0).toUpperCase()}</span><span className="account-name">{session.full_name}<small>{session.role === 'admin' ? 'Admin' : 'Viewer'}</small></span><button className="logout-button" aria-label="ออกจากระบบ" type="button" disabled={busy} onClick={logout}><LogOut size={17} aria-hidden="true" /><span>ออกจากระบบ</span></button></div></header>
       {error && <p className="error page-error" role="alert">{error}</p>}
-      {page==='users' && session.role==='admin' ? <UserManagement users={users} loading={loadingUsers} error={usersError} onAdd={() => {setDialogError(null); setDialog('add');}} onEdit={user => {setDialogError(null); setDialog(user);}} /> : <DashboardPage key={session.user_id} onSessionExpired={expireSession} />}
-    </div>{dialog && <UserDialog key={dialog === 'add' ? 'add' : dialog.user_id} user={dialog === 'add' ? null : dialog} busy={busy} error={dialogError} onClose={() => setDialog(null)} onSave={save} />}
+      {session.role==='admin' && page==='import-history' ? <UserImportHistory onOpen={goHistory} onBack={()=>goPage('users')} onExpired={expireSession}/> : session.role==='admin' && page==='import-detail' ? <UserImportDetail key={batchId} batchId={batchId} userId={session.user_id} onBack={()=>goHistory()} onContinue={batch=>{setResumeBatch(batch);setImportOpen(true);}} onExpired={expireSession}/> : page==='users' && session.role==='admin' ? <UserManagement users={users} loading={loadingUsers} error={usersError} onAdd={() => {setDialogError(null); setDialog('add');}} onEdit={user => {setDialogError(null); setDialog(user);}} onImport={()=>{setResumeBatch(undefined);setImportOpen(true);}} onHistory={()=>goHistory()} /> : <DashboardPage key={session.user_id} onSessionExpired={expireSession} />}
+    </div>{dialog && <UserDialog key={dialog === 'add' ? 'add' : dialog.user_id} user={dialog === 'add' ? null : dialog} busy={busy} error={dialogError} onClose={() => setDialog(null)} onSave={save} />}{importOpen && session.role==='admin' && <UserImportDialog userId={session.user_id} initialBatch={resumeBatch} onClose={()=>{setImportOpen(false);void loadUsers();}} onHistory={()=>{setImportOpen(false);goHistory();}} onExpired={expireSession}/>}
   </div>;
 }

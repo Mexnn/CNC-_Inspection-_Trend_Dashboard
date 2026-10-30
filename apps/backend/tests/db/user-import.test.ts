@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { test } from 'node:test';
+import ExcelJS from 'exceljs';
+import { createApp } from '../../src/app.js';
+import { createAccessToken, createCsrfToken } from '../../src/modules/auth/security.js';
+import { createAuthStore } from '../../src/modules/auth/store.js';
+import { createImportRepository } from '../../src/modules/user-import/repository.js';
+import { createImportService } from '../../src/modules/user-import/service.js';
+import { createImportStorage } from '../../src/modules/user-import/storage.js';
+import { userImportRouter } from '../../src/modules/user-import/router.js';
+import { loadQaDatabase } from '../support/qa-database.js';
+
+test('Task2 authenticated upload persists preview/errors, paginates, cancels with no user insertion', async () => {
+  const { db, config } = await loadQaDatabase(); // Identity + marker + read-only source checks BEFORE any write.
+  const root = await mkdtemp(join(tmpdir(), 'cnc-import-qa-'));
+  const storage = await createImportStorage(root);
+  const actors: bigint[] = [];
+  const sessions = new Map<bigint, string>();
+  const runId = Date.now().toString();
+  const employeeIds = [0, 1, 2, 3].map(index => `00985${runId}${index}`);
+  let server: ReturnType<ReturnType<typeof createApp>['listen']> | undefined;
+  try {
+    await db.userImportBatch.count(); await db.userImportError.count(); // Permissions preflight before fixtures.
+    for (const [index, role, isActive] of [[0, 'admin', true], [1, 'admin', true], [2, 'viewer', true], [3, 'viewer', false]] as const) {
+      const username = employeeIds[index];
+      const user = await db.user.create({ data: { username, role, isActive, displayName: 'Synthetic Import QA', passwordHash: 'synthetic-unused-no-login' } });
+      actors.push(user.userId);
+      const sid = randomUUID(); sessions.set(user.userId, sid);
+      await db.userSession.create({ data: { sessionId: sid, userId: user.userId, refreshTokenHash: randomUUID(), expiresAt: new Date(Date.now() + 3600_000) } });
+    }
+    const { lookup } = await createAuthStore(db);
+    const repo = createImportRepository(db), service = createImportService(repo, storage);
+    server = createApp([userImportRouter(config, lookup, service)]).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/admin/user-import/batches`;
+    const nonce = 'x'.repeat(43);
+    const send = async (path = '', method = 'GET', actor = actors[0], body?: FormData, csrf = true) => fetch(base + path, { method, headers: { cookie: `access_token=${createAccessToken(actor.toString(), sessions.get(actor)!, config)}; csrf_nonce=${nonce}`, origin: config.origin, ...(csrf ? { 'x-csrf-token': createCsrfToken(nonce, sessions.get(actor)!, config.csrfSecret) } : {}) }, ...(body ? { body } : {}) });
+    const workbook = async (rows: unknown[][]) => { const book = new ExcelJS.Workbook(); const sheet = book.addWorksheet('Users'); sheet.addRow(['employee_id', 'full_name']); rows.forEach(row => sheet.addRow(row)); return Buffer.from(await book.xlsx.writeBuffer()); };
+    const form = (bytes: Buffer, name = 'users.xlsx') => { const data = new FormData(); data.append('file', new Blob([new Uint8Array(bytes)]), name); return data; };
+    const initialUsers = await db.user.count(), initialBatches = await db.userImportBatch.count();
+    assert.equal((await fetch(base, { method: 'POST', body: form(Buffer.from('invalid')) })).status, 401);
+    assert.equal((await send('', 'POST', actors[2], form(Buffer.from('invalid')))).status, 403);
+    assert.equal((await send('', 'POST', actors[0], form(Buffer.from('invalid')), false)).status, 403);
+    assert.equal((await send('', 'POST', actors[0])).status, 400);
+    assert.equal(await db.userImportBatch.count(), initialBatches);
+    const rows = Array.from({ length: 51 }, (_, index) => [`0${runId}8${index}`, `ทดสอบ ${index}`]);
+    rows.push([employeeIds[3], 'Inactive duplicate'], ['00111', 'Duplicate A'], ['00111', 'Duplicate B'], ['bad-id', 'Invalid']);
+    const uploaded = await send('', 'POST', actors[0], form(await workbook(rows), '../../safe.xlsx'));
+    assert.equal(uploaded.status, 201);
+    const upload = await uploaded.json();
+    const batch = upload.data.batch, id = batch.batch_id as string;
+    assert.equal(batch.status, 'awaiting_confirmation');
+    assert.equal(batch.file_name, 'safe.xlsx');
+    assert.equal(batch.valid_rows, 51); assert.equal(batch.invalid_rows, 4); assert.equal(batch.total_rows, 55);
+    assert.ok(upload.meta.request_id);
+    assert.equal(uploaded.headers.get('cache-control'), 'no-store');
+    const preview = await (await send(`/${id}/preview`)).json();
+    assert.equal(preview.data.rows.length, 50); assert.equal(preview.data.pagination.total_rows, 55); assert.equal(preview.data.duplicate_rows, 3);
+    assert.equal(preview.data.rows[0].employee_id, `0${runId}80`);
+    const next = await (await send(`/${id}/preview?page=2`)).json();
+    assert.equal(next.data.rows.length, 5); assert.equal(next.data.rows[1].status, 'duplicate');
+    const errorResult = await (await send(`/${id}/errors`)).json();
+    assert.equal(errorResult.data.errors.length, 4); assert.equal(errorResult.data.details_expired, false);
+    assert.ok(errorResult.data.errors.some((error: { error_code: string }) => error.error_code === 'DUPLICATE_IN_DB'));
+    assert.equal((await send(`/${id}/cancel`, 'POST', actors[1])).status, 403);
+    const saved = await db.userImportBatch.findUniqueOrThrow({ where: { userImportBatchId: BigInt(id) } });
+    await send(`/${id}`); await send('');
+    assert.equal((await db.userImportBatch.findUniqueOrThrow({ where: { userImportBatchId: BigInt(id) } })).lastActivityAt.toISOString(), saved.lastActivityAt.toISOString());
+    assert.equal((await send(`/${id}/activity`, 'POST', actors[1])).status, 403);
+    assert.equal((await send(`/${id}/activity`, 'POST')).status, 200);
+    const expiredAt = new Date(Date.now() - 31 * 60_000);
+    await db.userImportBatch.update({ where: { userImportBatchId: BigInt(id) }, data: { lastActivityAt: expiredAt } });
+    assert.equal((await send(`/${id}/activity`, 'POST')).status, 409);
+    assert.equal((await db.userImportBatch.findUniqueOrThrow({ where: { userImportBatchId: BigInt(id) } })).lastActivityAt.toISOString(), expiredAt.toISOString());
+    await db.userImportBatch.update({ where: { userImportBatchId: BigInt(id) }, data: { status: 'importing', confirmedAt: new Date(), lastActivityAt: new Date() } });
+    assert.equal((await send(`/${id}/cancel`, 'POST')).status, 409);
+    assert.equal((await send(`/${id}/activity`, 'POST')).status, 409);
+    await db.userImportBatch.update({ where: { userImportBatchId: BigInt(id) }, data: { status: 'awaiting_confirmation', confirmedAt: null } });
+    assert.equal((await send(`/${id}/preview?page=0`)).status, 400);
+    assert.equal((await send('/9223372036854775808')).status, 400);
+    assert.equal((await send('/99999999')).status, 404);
+    const listing = await (await send('')).json(); assert.equal(listing.data.pagination.page_size, 20); assert.ok(listing.data.batches.some((b: { batch_id: string }) => b.batch_id === id));
+    const cancelled = await (await send(`/${id}/cancel`, 'POST')).json();
+    assert.equal(cancelled.data.batch.status, 'cancelled'); assert.deepEqual(await readdir(root), []);
+    assert.equal((await send(`/${id}/activity`, 'POST')).status, 409);
+    assert.equal((await send(`/${id}/preview`)).status, 409);
+    assert.equal((await send(`/${id}/cancel`, 'POST')).status, 200);
+    const rejected = await send('', 'POST', actors[0], form(Buffer.from('not an xlsx')));
+    const invalid = (await rejected.json()).data.batch;
+    assert.equal(invalid.status, 'validation_failed'); assert.ok(invalid.error_summary); assert.deepEqual(await readdir(root), []);
+    assert.ok((await (await send(`/${invalid.batch_id}/errors`)).json()).data.errors.length);
+    assert.equal(await db.user.count(), initialUsers);
+    const failedService = createImportService(repo, { ...storage, write: async () => { throw new Error('private filesystem failure'); } });
+    await assert.rejects(failedService.upload(actors[0].toString(), { bytes: await workbook([['00199', 'Test']]), fileName: 'test.xlsx' }));
+    const failed = await db.userImportBatch.findFirstOrThrow({ where: { uploadedByUserId: actors[0], status: 'failed' } });
+    assert.equal(failed.errorSummary, 'IMPORT_STORAGE_FAILED'); assert.deepEqual(await readdir(root), []);
+    const old = new Date(Date.now() - 91 * 86_400_000);
+    const historical = await db.userImportBatch.create({ data: { uploadedByUserId: actors[0], fileName: 'historical-qa.xlsx', status: 'validation_failed', startedAt: old, lastActivityAt: old, finishedAt: old, totalRows: 1, invalidRows: 1, errorSummary: 'EMPLOYEE_ID_INVALID:1' } });
+    await db.userImportError.create({ data: { userImportBatchId: historical.userImportBatchId, excelRowNumber: 2, errorStage: 'VALIDATE', errorCode: 'EMPLOYEE_ID_INVALID', errorMessageTh: 'ข้อมูลทดสอบ', createdAt: old } });
+    const historicalResult = await (await send(`/${historical.userImportBatchId}/errors`)).json();
+    assert.equal(historicalResult.data.details_expired, true); assert.equal(historicalResult.data.errors.length, 0);
+    assert.equal(historicalResult.data.batch.invalid_rows, 1); assert.equal(historicalResult.data.batch.error_summary, 'EMPLOYEE_ID_INVALID:1');
+    const serialized = JSON.stringify(upload) + JSON.stringify(preview) + JSON.stringify(errorResult);
+    assert.ok(!/password|sha256|manifest|private-user-import|file_hash|snapshot_hash/i.test(serialized));
+  } finally {
+    if (server) await new Promise<void>((done, reject) => server!.close(error => error ? reject(error) : done()));
+    // Runtime deliberately has no DELETE on users/batches. Preserve scoped QA history;
+    // only setup-owner maintenance may remove these fixtures later.
+    if (actors.length) await db.userSession.updateMany({ where: { userId: { in: actors } }, data: { revokedAt: new Date() } });
+    await db.$disconnect(); await rm(root, { recursive: true, force: true });
+  }
+});

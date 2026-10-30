@@ -37,7 +37,11 @@ function checkAcl(path, operation = 'verify', protectedAcl = false) {
     if ((statSync(path).mode & 0o077) !== 0) throw new Error('Private file permissions are unsafe');
     return;
   }
-  const result = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', aclCommand], { windowsHide: true, stdio: 'ignore', timeout: 15_000, env: { ...process.env, CNC_SETUP_PRIVATE_FILE: path, CNC_SETUP_PRIVATE_OPERATION: operation, CNC_SETUP_REQUIRE_PROTECTED: String(protectedAcl) } });
+  const args = ['-NoProfile', '-NonInteractive', '-Command', aclCommand];
+  const options = { windowsHide: true, stdio: 'ignore', timeout: 15_000, env: { ...process.env, CNC_SETUP_PRIVATE_FILE: path, CNC_SETUP_PRIVATE_OPERATION: operation, CNC_SETUP_REQUIRE_PROTECTED: String(protectedAcl) } };
+  let result = spawnSync('pwsh', args, options);
+  // Windows PowerShell remains a valid ACL verifier on machines without PowerShell 7.
+  if (result.error?.code === 'ENOENT') result = spawnSync('powershell.exe', args, options);
   if (result.status !== 0) throw new Error('Private file ACL could not be verified');
 }
 

@@ -16,3 +16,22 @@ it('renders choice vehicle detail from the supplied selected pool',()=>{
  const html=renderToStaticMarkup(<ChoiceChart result={{section:'arm',date:'2026-10-27',model:'M',point_id:'p',count:1,kind:'choice',summary:{ok_count:0,ng_count:1,valid_count:1,ok_percent:0,ng_percent:100},items:[{ordinal:1,rep_top_id:'1',serial:'S1',registered_at_local:'2026-10-27T12:00:00',value:1}]}}/>);
  expect(html).toContain('S1');expect(html).toContain('NG');expect(html).toContain('100.0%');
 });
+
+it('offers a fixed detail region and accessible selection controls',()=>{
+ const html=renderToStaticMarkup(<MeasurementChart items={[item]}/>);
+ expect(html).toContain('รายละเอียดที่เลือก'); expect(html).toContain('เลือกดูรายละเอียด'); expect(html).toContain('aria-pressed="false"');
+});
+it('explains empty choice data without drawing a fake ring',()=>{
+ const html=renderToStaticMarkup(<ChoiceChart result={{section:'arm',date:'2026-10-27',model:'M',point_id:'p',count:0,kind:'choice',summary:{ok_count:0,ng_count:0,valid_count:0,ok_percent:null,ng_percent:null},items:[]}}/>);
+ expect(html).toContain('ไม่มีข้อมูลผลตรวจ'); expect(html).not.toContain('choice-ring');
+});
+it('preserves exact values when coordinates cannot be represented distinctly',()=>{
+ const html=renderToStaticMarkup(<MeasurementChart items={[{...item, actual:'9007199254740992', min:'9007199254740993',max:'9007199254740994',spec_issue:null}]} />);
+ expect(html).toContain('ไม่สามารถแสดงกราฟได้อย่างแม่นยำ'); expect(html).toContain('9007199254740993');
+});
+
+it('keeps nearby axis tick labels distinct and shortens the displayed time', async()=>{
+ const { formatChartTick, chartTimestamp } = await import('./chart-display');
+ expect(formatChartTick(380.004)).not.toBe(formatChartTick(380.005));
+ expect(chartTimestamp('2026-10-27T23:59:59.123456')).toBe('27/10/2569 23:59:59');
+});

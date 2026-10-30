@@ -301,3 +301,19 @@ Owner แชท4 — READY FOR REVIEW; ผู้ประสานงานต�
   sequences/schema/tableACLก่อน–หลังตรงกัน; pg_hbaและฐานอื่นเดิมไม่เปลี่ยน.
 - ค่าจำลองรักษาลักษณะระดับค่า/รูปแบบจากต้นแบบที่ตรวจ แต่ถูกปรับ nominal/
   ผลวัด/เลขรถเพื่อการสาธิต ไม่ใช่ข้อกำหนดทางวิศวกรรมหรือสถิติ production.
+
+## Mock Profile v3 — STAGED (29 ต.ค. 2026)
+
+ผู้ใช้ต้องการข้อมูลจำลองมากกว่า 100 คัน **ต่อ Model/วัน** แล้วเลือก
+**30 คันล่าสุด** หลังกรอง Section/วัน/Model, Dedup และตรวจข้อมูลครบตาม §33.3.
+
+- `fixture-profile-v3.json` และ `scripts/model-v3.mjs` เป็น **STAGED**:
+  CENTER 4 Models × 120 × 5 = **2,400 แถว**;
+  ARM 3 Models × 120 × 5 = **1,800 แถว**, รวม **4,200 แถว**.
+- `checks/mock-profile-v3.test.mjs` ตรวจ v3 แยกจาก Baseline v2.
+- `fixture-profile.json`, `scripts/model.mjs` และ `scripts/manage.mjs` ยังคงเป็น
+  Baseline v2 เพื่อไม่ให้ `verify --with-seed`/Startup เดิมเสียก่อนสลับจริง.
+- การ Apply v3 ต้องมี Archive ที่ Restore Trial ผ่านใน QA DB และ
+  Verified Manifest ตาม Guard ของ `replace-seed`, ทำ Dry-run ก่อน Apply,
+  แล้ว QA แต่ละโมเดลแต่ละวันครบ 30 คัน.
+- ขณะนี้ Project/Mock DB ยังมี 150 แถว/Section (v2); ห้ามอ้างว่า v3 Apply แล้ว.

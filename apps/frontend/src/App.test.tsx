@@ -14,5 +14,5 @@ it('shows leading zeros and the real user fields in management', () => {
   const html = renderToStaticMarkup(<UserManagement users={[{user_id:'1', employee_id:'00001', full_name:'Viewer Test', role:'viewer', is_active:true, last_login:null}]} loading={false} error={null} onAdd={() => {}} onEdit={() => {}} />);
   expect(html).toContain('00001');
   expect(html).toContain('Viewer Test');
-  expect(html).toContain('ยังไม่พร้อม');
+  expect(html).toContain('เพิ่มผู้ใช้หลายคน');
 });

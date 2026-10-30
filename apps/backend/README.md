@@ -91,3 +91,69 @@ or copy its contents into test reports. The DB suite requires an empty users
 table and must use a fresh disposable QA database for each run; browser QA can
 then use the resulting fixtures. The test harness is excluded from production
 build output, and the normal server retains its exact project target guard.
+
+## Bulk user imports: API and worker
+
+The backend `npm test` command runs test files sequentially. Bounded XLSX parser
+tests keep their 10-second safety deadline and need an isolated file-level
+resource budget; concurrent compiler/setup workers can otherwise produce a safe
+`PARSE_TIMEOUT` before the expected format-specific rejection. This scheduling
+choice does not relax parsing limits or test assertions.
+
+Run one API process and one worker process against the same reviewed database,
+under the same restricted OS account and with the same `CNC_IMPORT_DIRECTORY`.
+The default directory is outside Git and static serving; Windows ACLs restrict
+it to the current account. The API validates and stores an immutable XLSX and
+preview snapshot. Confirm returns HTTP 202 with `{data:{batch},meta:{request_id}}`;
+it requires the owner, active admin session, CSRF, unexpired activity and matching
+file integrity. HTTP 409 includes `{data:{batch}}` with the current safe state.
+A missing worker returns `IMPORT_WORKER_UNAVAILABLE` (503) before accepting work.
+
+From the Code root, run `npm run dev:backend` and, in another terminal,
+`npm run worker --workspace=apps/backend`. After building, the worker can also run
+with `npm run worker:production --workspace=apps/backend`. Both read the same
+private `.env.database.local` / `.env.local` or `CNC_ENV_FILE`. PostgreSQL and
+private storage are the queue; there is no Redis or extra job table.
+
+The worker holds a dedicated PostgreSQL connection with a leader advisory lock,
+plus a readiness lock published after startup recovery. Database identity scopes
+these locks. Only one worker is allowed. Each user transaction checks the live
+leader fence, inserts a viewer with its import FK, and commits audit and counters
+together. A username conflict, including an inactive user, is skipped. Shared
+password hashing uses bcrypt cost 12 once per worker process. It never logs the
+password, hashes, raw errors or uploaded data.
+
+Close the popup after confirmation without cancelling the worker. SIGINT/SIGTERM
+lets the current batch finish before stopping. A forced stop or lost database
+connection is recovered by the next worker: inserted users are counted from the
+batch FK, persisted skipped/failed counters are retained, remaining rows become
+unprocessed, and the interrupted batch ends partial/failed. It never resumes that
+batch. API restart holds its own singleton lock and marks interrupted validation
+failed before opening HTTP. Retry an interrupted import by uploading a new file;
+existing usernames remain reserved and will be skipped.
+
+Maintenance runs on startup and every minute: pre-confirm inactivity of 30 minutes
+cancels a batch (GET polls do not renew it; POST `/:id/activity` does), terminal
+private files are removed, and orphan directories older than an hour are swept
+within the checked private root. Error row details older than 90 days are deleted
+only for terminal batches with a persisted summary. Batch counts/summary, users,
+audit and system errors remain. Missing summaries are preserved for investigation.
+No system-error purge is performed. Runtime needs DELETE only on import error
+details, INSERT on system errors plus USAGE on its identity sequence, in addition
+to the previously reviewed user/session/activity/import grants. Apply database
+grants only through a separately approved operation; the scripts never grant them.
+
+For isolated browser QA, set the approved private `CNC_TEST_ENV_FILE` in each
+terminal. Run `npm run dev:qa --workspace=apps/backend` and
+`npm run worker:qa --workspace=apps/backend` as separate processes. API port is
+`CNC_TEST_HTTP_PORT` (default 3000); the worker has no HTTP port. The default QA
+storage root includes a digest of the exact guarded database name; if setting
+`CNC_TEST_IMPORT_DIRECTORY`, set the same absolute private path in both terminals.
+The normal production entrypoints keep their project database guard. Tests in
+`tests/db/user-import-worker.test.ts` write synthetic fixtures only through the
+marker-checked QA runtime role and retain users/batches/audit as required.
+
+
+### Phase05 local activation
+
+The API and worker use the existing local `cnc_web_app` credentials. After explicit approval, `database/scripts/Enable-UserImportPrivileges.sql` (from the Code root) applies only the reviewed import-table, error-detail retention and worker-error privileges. It requires its approval sentinel and checks the exact local database identity and complete effective ACL before/after. It does not create users, change secrets or grant source writes. `Initialize-WebDbLogin.ps1` accepts either the exact Phase03 baseline or the complete Phase05 extension; partial/extra ACLs fail. Setup alone is not proof of the import worker being ready. Start the normal API and worker as separate processes.
