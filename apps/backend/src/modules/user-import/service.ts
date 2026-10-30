@@ -15,6 +15,10 @@ export function importMessage(code: string): string {
   if (code === 'IMPORT_FILE_INTEGRITY_FAILED') return 'ไฟล์นำเข้าไม่ตรงกับพรีวิว กรุณายกเลิกและอัปโหลดใหม่';
   if (code === 'INVALID_REQUEST') return 'คำขอไม่ถูกต้อง';
   if (code === 'INVALID_MULTIPART') return 'กรุณาอัปโหลดไฟล์เพียงหนึ่งไฟล์ในช่อง file';
+  if (code === 'EMPTY_IMPORT') return 'ไฟล์ Excel ยังไม่มีรายชื่อ กรุณากรอก employee_id และ full_name เริ่มตั้งแต่แถวที่ 2 ก่อนอัปโหลด';
+  if (code === 'INVALID_HEADERS') return 'หัวตารางไม่ตรงกับ Template: คอลัมน์ A ต้องเป็น employee_id และ B ต้องเป็น full_name';
+  if (code === 'INVALID_WORKSHEET_COUNT') return 'ไฟล์ต้องมีชีต Users เพียงหนึ่งชีต';
+  if (code === 'FORMULA_NOT_ALLOWED') return 'ไฟล์มีสูตร Excel กรุณากรอกข้อมูลเป็นข้อความหรือค่าปกติเท่านั้น';
   if (code === 'UPLOAD_TIMEOUT') return 'หมดเวลารับไฟล์ กรุณาลองใหม่';
   if (code === 'DUPLICATE_IN_FILE') return 'รหัสพนักงานซ้ำภายในไฟล์ ทุกแถวของรหัสนี้ไม่ผ่าน';
   if (code === 'DUPLICATE_IN_DB' || code === 'DUPLICATE_IN_DATABASE') return 'รหัสพนักงานมีอยู่ในระบบแล้ว รวมบัญชีที่ปิดใช้งาน';

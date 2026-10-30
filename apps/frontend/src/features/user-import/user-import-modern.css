@@ -1,0 +1,41 @@
+/* Private user bulk import — navy / white design */
+.import-dialog{width:min(900px,calc(100% - 28px));padding:clamp(21px,3vw,32px);border-radius:20px;border:1px solid #dbe5f1;box-shadow:0 24px 70px #102c4c40}
+.import-dialog-heading{border-bottom:1px solid #e5edf5;padding:0 0 19px}
+.import-dialog-heading .empty-icon{border-radius:14px;width:52px;height:52px;background:#eaf3fd;color:#1c639c}
+.import-dialog-heading h2{font-size:1.35rem;color:#102b4b;letter-spacing:-.02em}
+.import-dialog-heading .muted{line-height:1.55}
+.import-steps{gap:8px;margin:19px 0 23px}
+.import-steps li{flex:1 1 125px;text-align:center;border:1px solid #e5ebf3;padding:10px 8px;border-radius:10px;background:#f8fafd}
+.import-steps li[data-state=current]{border-color:#abcde8;background:#eaf4ff;color:#1b649f}
+.import-onboarding{display:grid;gap:17px}
+.import-template-card{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;padding:20px;border:1px solid #dfe9f3;border-radius:14px;background:linear-gradient(120deg,#f5f8fe,#fff)}
+.import-template-header{display:flex;align-items:flex-start;gap:13px;min-width:0;flex:1 1 240px}
+.import-template-icon{display:grid;place-items:center;width:43px;height:43px;border-radius:11px;background:#e2effc;color:#1f68a8;flex:none}
+.import-template-header strong{font-weight:750;color:#193857}
+.import-template-header p{font-size:.78rem;color:#71849a;margin:4px 0 0;line-height:1.6}
+.import-template-note{display:flex;gap:8px;padding:11px 13px;border-radius:10px;background:#fff9ea;border:1px solid #f2e5bd;color:#77551b;font-size:.8rem;line-height:1.55}
+.import-template-note svg{flex:none;margin-top:1px}
+.import-upload-zone,.import-dialog label.import-upload-zone{margin:0;display:flex!important;align-items:center;flex-direction:column;justify-content:center;gap:7px;min-height:154px;padding:23px;text-align:center;border:2px dashed #b4cae0;background:#f7fbff;border-radius:15px;cursor:pointer;transition:border-color .15s,background .15s}
+.import-upload-zone:hover,.import-upload-zone:focus-within,.import-upload-zone.is-dragging{border-color:#377eba;background:#eaf5ff}
+.import-upload-zone svg{color:#3379b5}
+.import-upload-zone strong{font-size:.95rem;color:#193f66}
+.import-upload-zone span{font-weight:500;color:#738aa2;font-size:.78rem}
+.import-file-input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;border:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+.import-selected-file{display:flex;align-items:center;gap:13px;min-width:0;padding:13px 15px;border-radius:12px;border:1px solid #cfdfed;background:#fff}
+.import-selected-file svg{flex:none;color:#2a71ae}
+.import-selected-details{flex:1;min-width:0}
+.import-selected-details strong{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.81rem;color:#1d3b5c}
+.import-selected-details small{color:#8293a5;font-size:.73rem}
+.import-onboarding-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap}
+.import-onboarding-actions .button.primary{min-width:200px}
+.import-dialog .import-guidelines{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.import-guideline{padding:12px;background:#f7f9fd;border:1px solid #e6edf5;border-radius:10px}
+.import-guideline strong{color:#2c5d90;font-size:.75rem}
+.import-guideline span{display:block;color:#74879b;font-size:.72rem;line-height:1.6;margin-top:4px}
+.import-dialog .import-table{display:block!important}
+.import-dialog .import-table table{min-width:650px}
+@media(max-width:640px){.import-dialog{padding:18px}.import-dialog .import-guidelines{grid-template-columns:1fr}.import-onboarding-actions .button.primary{width:100%}.import-template-card{padding:15px}}
+
+/* Override the app-wide file input defaults while keeping label keyboard-accessible. */
+.import-upload-zone input.import-file-input{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;opacity:0!important;padding:0!important;margin:-1px!important;overflow:hidden!important;border:0!important;clip-path:inset(50%)!important;white-space:nowrap!important}
+.import-onboarding-actions .muted{display:inline-flex;align-items:center;gap:7px;font-size:.76rem;line-height:1.5}

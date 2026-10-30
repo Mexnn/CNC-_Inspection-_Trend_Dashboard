@@ -6,14 +6,14 @@
 
 | โฟลเดอร์ | พื้นที่ |
 |---|---|
-| `apps/frontend/src/` | Frontend และ UI |
+| [`apps/frontend/src/`](apps/frontend/README.md) | Frontend แยกตาม Feature: `app/`, `features/auth/`, `features/dashboard/`, `features/users/`, `features/user-import/`, `features/system-errors/`, `lib/` และ `styles/` (ดู [โครงสร้างจริง](apps/frontend/README.md)) |
 | `apps/backend/src/`, `apps/backend/prisma/`, `apps/backend/tests/` | Backend, ORM mapping และการทดสอบโมดูล |
-| `packages/contracts/src/` | Shared contracts |
+| `apps/frontend/tests/`, `apps/backend/tests/` | ชุดตรวจสอบแยกจาก Runtime Source ไม่ปะปนกับ Components/Services |
 | `database/app-migrations/`, `database/checks/` | Reviewed website migrations และ schema checks |
-| `scripts/`, `tests/e2e/`, `.github/workflows/` | เครื่องมือ, E2E และ CI |
+| `database/scripts/`, `../Project_Hub/reviews/scripts/` | เครื่องมือจัดการฐาน Mock ที่มี Guard และหลักฐาน QA แบบ Local-only |
 | `../Project_Hub/`, `../data/` | Local-only นอก Code: Hub/กฎ และไฟล์อ้างอิงเดิม ไม่รวม Git |
 
-สถานะ: มี npm workspaces, TypeScript strict และ ESLint ส่วนกลาง พร้อม Backend และ Frontend ขั้นพื้นฐาน; Shared contracts ยังเป็นพื้นที่สำหรับงานขั้นถัดไป
+สถานะ: มี npm workspaces, TypeScript strict และ ESLint ส่วนกลาง โดยจัด Frontend ตาม Feature และแยก Tests ออกจาก Runtime Source แล้ว; โฟลเดอร์ว่างที่เก็บไว้เผื่ออนาคต เช่น `packages/contracts/` และ `tests/e2e/` ถูกลบออก และจะสร้างใหม่เมื่อมีงานจริงเท่านั้น
 
 ใช้ Node.js 24 LTS และ npm 11 จากโฟลเดอร์ `Code/` ติดตั้ง dependencies ตาม lockfile:
 
@@ -31,7 +31,7 @@ npm run dev:backend
 npm run dev:frontend
 ```
 
-Backend ใช้พอร์ต 3000; Frontend ใช้ `http://localhost:5173/` เป็นค่าเริ่มต้น หากพอร์ตไม่ว่างให้ใช้ URL ที่ Vite แสดงในเทอร์มินัล
+Backend รับเฉพาะ local loopback บนพอร์ต 3000 โดยค่าเริ่มต้น; Frontend ใช้พอร์ต 5173 และเปิดจาก IP ปัจจุบันของเครื่องในวง LAN เดียวกันได้ (Vite local-subnet gate) ไม่ต้องฝัง IP เครื่องไว้ใน Source. หากพอร์ตถูกใช้งานอยู่ Vite จะไม่ย้ายพอร์ตอัตโนมัติ (`strictPort`); แก้ Port ด้วย Environment Configuration แล้ว Restart ตามคู่มือที่เกี่ยวข้อง.
 
 ตรวจ Backend liveness โดยเรียก `GET http://localhost:3000/health/live`; เมื่อกระบวนการทำงานจะตอบ HTTP 200 และ JSON `{"status":"ok"}`. ผลนี้ตรวจเฉพาะว่ากระบวนการตอบสนอง ไม่ยืนยันการเชื่อมต่อฐานข้อมูล
 

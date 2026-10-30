@@ -4,7 +4,7 @@ import type { UserImportBatch } from '../../src/generated/prisma/client.js';
 import type { ImportErrorDto, ImportValidationResult } from '../../src/modules/user-import/contracts.js';
 import { InvalidImportWorkbook } from '../../src/modules/user-import/decoder.js';
 import type { ImportRepository } from '../../src/modules/user-import/repository.js';
-import { createImportService } from '../../src/modules/user-import/service.js';
+import { createImportService, importMessage } from '../../src/modules/user-import/service.js';
 import type { ImportStorage } from '../../src/modules/user-import/storage.js';
 
 function fixture() {
@@ -76,4 +76,10 @@ test('confirm returns the current state if a racing worker already cleaned the s
   f.current.status = 'awaiting_confirmation'; f.current.fileSha256 = 'digest';
   const service = createImportService(f.repo, { ...f.storage, read: async () => { f.current.status = 'success'; throw new Error('already cleaned'); } });
   await assert.rejects(service.confirm('1', '7'), (error: unknown) => Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'IMPORT_STATE_CONFLICT' && 'batch' in error && error.batch && typeof error.batch === 'object' && 'status' in error.batch && error.batch.status === 'success'));
+});
+
+test('empty upload has a specific human-readable message without leaking internals',()=>{
+ assert.match(importMessage('EMPTY_IMPORT'),/ไม่มีรายชื่อ/);
+ assert.match(importMessage('INVALID_HEADERS'),/employee_id/);
+ assert.match(importMessage('INVALID_WORKSHEET_COUNT'),/ชีต/);
 });

@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { isLocalSubnetClient } from './dev-lan-access.ts';
+import { isLocalSubnetClient } from './config/dev-lan-access.ts';
 
 // These are listener policies, never the changing IP of a particular workstation.
 // Override with environment settings when moving to another development machine.

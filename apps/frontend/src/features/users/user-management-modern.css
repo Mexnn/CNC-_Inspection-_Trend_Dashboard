@@ -1,0 +1,17 @@
+/* White and navy: account overview cards */
+.counts.user-overview { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:0;border:0;background:transparent;box-shadow:none;margin:24px 0 29px }
+.counts.user-overview .user-overview-card { --tone:#2868ac;--tone-bg:#eaf3fd;display:flex;min-width:0;flex-direction:column;gap:0;position:relative;padding:19px 21px 17px;border:1px solid #dfe8f3;border-radius:15px;background:#fff;box-shadow:0 7px 21px #102d4e09;color:#405673;overflow:hidden;transition:box-shadow .15s,transform .15s }
+.counts.user-overview .user-overview-card:before {content:'';position:absolute;inset:0 auto 0 0;width:3px;background:var(--tone)}
+.counts.user-overview .user-overview-card:hover {box-shadow:0 12px 26px #102d4e14;transform:translateY(-1px)}
+.counts.user-overview .user-overview-card.tone-admin {--tone:#515da8;--tone-bg:#eff0fc}
+.counts.user-overview .user-overview-card.tone-viewer {--tone:#617996;--tone-bg:#eef2f7}
+.counts.user-overview .user-overview-card.tone-active {--tone:#18865a;--tone-bg:#eaf6f0}
+.user-overview-top{display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:700;color:#40546b;font-size:.83rem}
+.user-overview-icon{display:grid;place-items:center;width:39px;height:39px;flex:none;border-radius:11px;background:var(--tone-bg);color:var(--tone)}
+.counts.user-overview .user-overview-card strong{font-size:2.1rem;line-height:1.18;letter-spacing:-.05em;font-weight:800;color:#142e4d;margin:3px 0 6px;font-variant-numeric:tabular-nums}
+.user-overview-helper{font-size:.75rem;color:#8293a9;line-height:1.5}
+@media(max-width:1050px){.counts.user-overview{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}
+@media(max-width:560px){.counts.user-overview{gap:10px}.counts.user-overview .user-overview-card{padding:15px 14px}.counts.user-overview .user-overview-card strong{font-size:1.7rem}.user-overview-icon{width:33px;height:33px}.user-overview-helper{font-size:.69rem}}
+
+
+.counts.user-overview .user-overview-top{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;border:0;padding:0}
