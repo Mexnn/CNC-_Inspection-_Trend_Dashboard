@@ -1,48 +1,132 @@
-# DashBoard_I-Reporter
+# CNC Inspection Trend Dashboard
 
-`Code/` เป็นรากพื้นที่โค้ดและ Git repository เตรียมโฟลเดอร์สำหรับพัฒนาตาม Project Hub §15; ก่อนเริ่มงานให้อ่านบริบทบนเครื่อง Local ที่ `../Project_Hub/AGENTS.md` และค้น Hub ฉบับล่าสุดด้วย Pattern `../Project_Hub/*Project_Hub_v*.md` โดยเทียบเลขชื่อไฟล์/Header รายละเอียดข้อกำหนดและหลักฐานตรวจรับอยู่ใน Hub
+เว็บแดชบอร์ดสำหรับติดตามและวิเคราะห์แนวโน้มผลการตรวจสอบชิ้นงาน CNC โดยแสดงข้อมูลจาก Check Sheet ในรูปแบบกราฟและตาราง เพื่อช่วยให้ค้นหา เปรียบเทียบ และติดตามผลตรวจได้สะดวกขึ้น
 
-`../Project_Hub/` (รวม Hub/AGENTS) และ `../data/` เป็น **Local-only ไม่รวมใน Git** ตามคำสั่งผู้ใช้ ทั้งสองอยู่ข้าง `Code/` และอยู่นอกราก Git; เครื่องใหม่ต้องรับบริบทและข้อมูลผ่านช่องทางแยก ไฟล์ Local เดิมคงอยู่
+> **Project status:** อยู่ระหว่างการพัฒนาและทดสอบด้วยข้อมูลจำลอง (Mock Snapshot) ยังไม่ใช่ระบบ Production และยังไม่มีการเชื่อมข้อมูลสดจาก i-Reporter
 
-| โฟลเดอร์ | พื้นที่ |
+## ความสามารถหลัก
+
+- **Inspection Dashboard:** เลือก Section → วันที่บันทึกข้อมูล → Model → จุดตรวจ เพื่อดูผลตามเงื่อนไข
+- **CENTER / ARM:** รองรับจุดตรวจ CENTER 14 จุด และ ARM 35 จุด ส่วน BOOM ยังเป็นตัวเลือกที่ไม่พร้อมใช้งาน
+- **Measurement Trend:** กราฟแนวโน้มค่าตรวจจริงเทียบกับช่วง MIN/MAX พร้อมตารางผลตรวจและการแสดงค่าที่อยู่นอกเกณฑ์
+- **Choice Summary:** กราฟ Donut สรุปผล OK / NG
+- **Authentication & Roles:** เข้าสู่ระบบและแยกสิทธิ์ระหว่าง Admin กับ Viewer
+- **User Management:** Admin เพิ่ม แก้ไข และจัดการสถานะบัญชีผู้ใช้
+- **Bulk User Import:** นำเข้ารายชื่อผู้ใช้จากไฟล์ Excel ผ่านขั้นตอนดาวน์โหลด Template, ตรวจสอบข้อมูล, Preview, ยืนยัน และดูประวัติ
+- **System Error Logs:** Admin ค้นหาและดูบันทึกข้อผิดพลาดของระบบในรูปแบบอ่านอย่างเดียว
+
+ข้อมูลกราฟใช้รายการตรวจที่มีข้อมูลครบตามเงื่อนไข และแสดงรถล่าสุดสูงสุด **30 คันต่อ Section / Model / วัน** โดยไม่แก้ไขข้อมูลผลตรวจจากหน้าเว็บ
+
+## Technology Stack
+
+| Layer | Technology |
 |---|---|
-| [`apps/frontend/src/`](apps/frontend/README.md) | Frontend แยกตาม Feature: `app/`, `features/auth/`, `features/dashboard/`, `features/users/`, `features/user-import/`, `features/system-errors/`, `lib/` และ `styles/` (ดู [โครงสร้างจริง](apps/frontend/README.md)) |
-| `apps/backend/src/`, `apps/backend/prisma/`, `apps/backend/tests/` | Backend, ORM mapping และการทดสอบโมดูล |
-| `apps/frontend/tests/`, `apps/backend/tests/` | ชุดตรวจสอบแยกจาก Runtime Source ไม่ปะปนกับ Components/Services |
-| `database/app-migrations/`, `database/checks/` | Reviewed website migrations และ schema checks |
-| `database/scripts/`, `../Project_Hub/reviews/scripts/` | เครื่องมือจัดการฐาน Mock ที่มี Guard และหลักฐาน QA แบบ Local-only |
-| `../Project_Hub/`, `../data/` | Local-only นอก Code: Hub/กฎ และไฟล์อ้างอิงเดิม ไม่รวม Git |
+| Frontend | React, TypeScript, Vite, Tailwind CSS, Recharts |
+| Backend API | Node.js, TypeScript, Express, Zod |
+| Database | PostgreSQL, Prisma |
+| Excel processing | ExcelJS และ Background Worker |
+| Testing & tooling | Vitest, Node.js Test Runner, ESLint, TypeScript |
 
-สถานะ: มี npm workspaces, TypeScript strict และ ESLint ส่วนกลาง โดยจัด Frontend ตาม Feature และแยก Tests ออกจาก Runtime Source แล้ว; โฟลเดอร์ว่างที่เก็บไว้เผื่ออนาคต เช่น `packages/contracts/` และ `tests/e2e/` ถูกลบออก และจะสร้างใหม่เมื่อมีงานจริงเท่านั้น
+## ภาพรวมสถาปัตยกรรม
 
-ใช้ Node.js 24 LTS และ npm 11 จากโฟลเดอร์ `Code/` ติดตั้ง dependencies ตาม lockfile:
-
-```sh
-npm ci
+```text
+Browser
+  |
+  v
+React Frontend (Dashboard / Admin UI)
+  |
+  v
+Express REST API (Auth / Dashboard / Users / Imports / Error Logs)
+  |
+  +----> PostgreSQL (Inspection Snapshot + Application Data)
+  |
+  +----> Background Worker (Bulk User Import)
 ```
 
-เปิด Backend และ Frontend ในเทอร์มินัลแยกกัน โดยรันจาก `Code/`:
+Frontend ติดต่อข้อมูลผ่าน API ไม่เชื่อมต่อ PostgreSQL โดยตรง ส่วนการอ่านผลตรวจ CNC ใช้ข้อมูล Snapshot และไม่มีระบบ Live Sync ในเวอร์ชันนี้
 
-```sh
-npm run dev:backend
+## Project Structure
+
+```text
+.
+├── apps/
+│   ├── frontend/
+│   │   ├── config/                 # Vite / Development network configuration
+│   │   ├── src/
+│   │   │   ├── app/                # Application shell และ navigation
+│   │   │   ├── features/
+│   │   │   │   ├── auth/           # Login
+│   │   │   │   ├── dashboard/      # Filters, charts, inspection tables
+│   │   │   │   ├── users/          # User management
+│   │   │   │   ├── user-import/    # Excel import และ history
+│   │   │   │   └── system-errors/  # System error report
+│   │   │   ├── lib/                # Shared frontend services
+│   │   │   └── styles/             # Global styles
+│   │   ├── tests/                  # Frontend tests
+│   │   └── vite.config.ts
+│   └── backend/
+│       ├── prisma/                 # Prisma schema
+│       ├── scripts/                # Backend setup utilities
+│       ├── src/
+│       │   ├── config/             # Runtime configuration
+│       │   ├── modules/            # Auth, dashboard, users, imports, errors
+│       │   ├── server.ts           # API entry point
+│       │   └── worker.ts           # Background worker entry point
+│       └── tests/                  # Backend and database integration tests
+├── database/
+│   ├── app-migrations/             # Reviewed application SQL migrations
+│   ├── checks/                     # Database validation and tests
+│   └── scripts/                    # Database maintenance utilities
+├── package.json                    # npm workspaces และ project scripts
+├── package-lock.json               # Dependency lockfile
+└── README.md
 ```
 
-```sh
-npm run dev:frontend
+## Run Locally
+
+**Prerequisites:** Node.js 24, npm 11 และ PostgreSQL ที่จัดเตรียมฐานข้อมูลและสิทธิ์สำหรับสภาพแวดล้อมทดสอบไว้แล้ว
+
+1. ติดตั้ง Dependencies จากราก Repository:
+
+   ```bash
+   npm ci
+   ```
+
+2. ตั้งค่า Backend Environment ตามรายการคีย์ใน `apps/backend/.env.example` โดยใช้ค่าที่ได้รับอนุญาตสำหรับเครื่องและฐานข้อมูลของตนเอง (ไม่เก็บรหัสผ่านหรือ Secrets ใน Git)
+
+3. เปิด API และ Frontend ใน Terminal คนละหน้าต่าง:
+
+   ```bash
+   npm run dev:backend
+   ```
+
+   ```bash
+   npm run dev:frontend
+   ```
+
+4. เปิดเว็บที่ **http://localhost:5173/** โดย Backend ใช้พอร์ต **3000** เป็นค่าเริ่มต้น
+
+สำหรับการทดสอบฟีเจอร์ Bulk User Import ให้เปิด Worker แยกอีกหนึ่ง Terminal หลังตั้งค่า Backend และ Database สำเร็จ:
+
+```bash
+npm run worker --workspace=apps/backend
 ```
 
-Backend รับเฉพาะ local loopback บนพอร์ต 3000 โดยค่าเริ่มต้น; Frontend ใช้พอร์ต 5173 และเปิดจาก IP ปัจจุบันของเครื่องในวง LAN เดียวกันได้ (Vite local-subnet gate) ไม่ต้องฝัง IP เครื่องไว้ใน Source. หากพอร์ตถูกใช้งานอยู่ Vite จะไม่ย้ายพอร์ตอัตโนมัติ (`strictPort`); แก้ Port ด้วย Environment Configuration แล้ว Restart ตามคู่มือที่เกี่ยวข้อง.
+> การเปิด Frontend อย่างเดียวไม่เพียงพอสำหรับ Login และ Dashboard ที่ต้องใช้ API/Database; การตั้งค่าฐานข้อมูลหรือบัญชีทดสอบต้องดำเนินการเฉพาะสภาพแวดล้อมที่ได้รับอนุญาต
 
-ตรวจ Backend liveness โดยเรียก `GET http://localhost:3000/health/live`; เมื่อกระบวนการทำงานจะตอบ HTTP 200 และ JSON `{"status":"ok"}`. ผลนี้ตรวจเฉพาะว่ากระบวนการตอบสนอง ไม่ยืนยันการเชื่อมต่อฐานข้อมูล
+## Quality Checks
 
-Vite ส่งคำขอที่ขึ้นต้นด้วย `/api` ไป Backend โดยคง prefix เดิม; **`/api/health/live` ไม่ใช่ endpoint ปัจจุบัน** และตอบ 404. Endpoint ตรวจ liveness ปัจจุบันคือ `/health/live` บน Backend โดยตรง
+รันจากราก Repository:
 
-| คำสั่ง | การใช้งาน |
-|---|---|
-| `npm run dev:frontend` / `npm run dev:backend` | เริ่ม Frontend / Backend สำหรับพัฒนา |
-| `npm run lint` | ตรวจ JavaScript/TypeScript ด้วย ESLint ส่วนกลาง |
-| `npm run typecheck` | รัน `typecheck` ของทุก workspace |
-| `npm test` | รัน `test` ของทุก workspace |
-| `npm run build` | รัน `build` ของทุก workspace |
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
 
-Backend และ Frontend มี workspace manifests และสคริปต์สำหรับคำสั่งเหล่านี้แล้ว; การไม่มี workspace หรือสคริปต์ที่จำเป็นเป็นข้อผิดพลาด ไม่ถือว่า Test/Build ผ่าน
+คำสั่งเหล่านี้ใช้ตรวจ Source Code และ Build; การทดสอบที่ต้องต่อฐานข้อมูลต้องใช้ฐาน QA ที่แยกและเตรียมไว้สำหรับการทดสอบโดยเฉพาะ
+
+---
+
+**CNC Inspection Trend Dashboard** — Dashboard สำหรับการวิเคราะห์แนวโน้มคุณภาพงาน CNC
