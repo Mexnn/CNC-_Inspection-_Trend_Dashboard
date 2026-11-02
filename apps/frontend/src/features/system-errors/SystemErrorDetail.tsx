@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { ClipboardCopy, ShieldCheck } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import { ClipboardCopy, Eye, ShieldCheck } from 'lucide-react';
+import { SystemErrorDebugModal } from './SystemErrorDebugModal';
 import type { SystemErrorRecord } from './system-error-service';
 import { diagnoseSystemError, diagnosticContext, formatErrorDebugInfo } from './system-error-diagnostics';
 
@@ -11,6 +12,8 @@ export function SystemErrorDetail({ record, onClose }: {
   record: SystemErrorRecord | null; onClose: () => void;
 }) {
   const [copied, setCopied] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  const closeExpanded = useCallback(() => setExpanded(false), []);
   const diagnosis = record ? diagnoseSystemError(record) : null;
   const context = record ? diagnosticContext(record) : [];
 
@@ -35,7 +38,8 @@ export function SystemErrorDetail({ record, onClose }: {
     setCopied(success ? 'คัดลอกข้อมูลสำหรับตรวจสอบแล้ว' : 'ไม่สามารถคัดลอกอัตโนมัติได้');
   }
 
-  return <section className="system-error-detail" role="dialog" aria-modal="true" aria-label="รายละเอียดข้อผิดพลาด">
+  return <>
+    <section className="system-error-detail" role="dialog" aria-modal={!expanded} aria-hidden={expanded} aria-label="รายละเอียดข้อผิดพลาด">
     <div className="system-errors-panel-title">
       <strong>รายละเอียดเหตุการณ์</strong>
       <button className="button secondary" onClick={onClose} type="button">ปิด</button>
@@ -45,9 +49,14 @@ export function SystemErrorDetail({ record, onClose }: {
         <span className="system-error-evidence-label">ERROR CODE · บันทึกจาก PostgreSQL</span>
         <pre aria-label="รหัสข้อผิดพลาด"><code>{record.error_code ?? 'ไม่มีรหัสข้อผิดพลาดในเหตุการณ์นี้'}</code></pre>
         <p>{diagnosis?.meaning}</p>
-        <button className="button secondary system-error-copy" type="button" onClick={() => { void copyDebug(); }}>
-          <ClipboardCopy size={15} aria-hidden="true"/> คัดลอกข้อมูลสำหรับ Debug
-        </button>
+        <div className="system-error-evidence-actions">
+          <button className="button secondary system-error-view" type="button" onClick={() => setExpanded(true)}>
+            <Eye size={15} aria-hidden="true"/> ดูข้อมูลเพิ่มเติม
+          </button>
+          <button className="button secondary system-error-copy" type="button" onClick={() => { void copyDebug(); }}>
+            <ClipboardCopy size={15} aria-hidden="true"/> คัดลอกข้อมูลสำหรับ Debug
+          </button>
+        </div>
         {copied && <small role="status">{copied}</small>}
       </div>
       <div className="system-error-guidance">
@@ -70,5 +79,8 @@ export function SystemErrorDetail({ record, onClose }: {
         {context.map(({label,value}) => <div key={label}><dt>{label}</dt><dd><code>{value}</code></dd></div>)}
       </dl>
     </>}
-  </section>;
+    </section>
+    {expanded && record && <SystemErrorDebugModal record={record} onClose={closeExpanded}
+      onCopy={() => { void copyDebug(); }} copied={copied}/>}
+  </>;
 }

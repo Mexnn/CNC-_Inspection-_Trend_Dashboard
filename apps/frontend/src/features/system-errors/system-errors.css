@@ -44,3 +44,29 @@
 .system-error-detail .system-error-metadata dd{margin:0;font-size:.82rem;font-weight:650;min-width:0}
 .system-error-metadata code{font-size:.79rem;overflow-wrap:anywhere}
 @media(max-width:480px){.system-error-detail .system-error-metadata>div{grid-template-columns:1fr;gap:4px}}
+
+/* Persisted incident report: modal sits above the existing detail drawer. */
+.system-error-evidence-actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+.system-error-evidence-actions .button{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:.79rem;min-height:40px}
+.system-error-debug-shade{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;background:#081a2bbd;padding:24px}
+.system-error-debug-dialog{width:min(760px,100%);max-height:min(90dvh,920px);display:flex;flex-direction:column;min-height:0;overflow:hidden;border-radius:18px;background:#fff;box-shadow:0 20px 80px #07152370;border:1px solid #cddae6}
+.system-error-debug-header{padding:23px 27px 18px;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:1px solid #e3ebf3}
+.system-error-debug-header h2{font-size:1.2rem;font-weight:800;color:#163650;margin:6px 0 4px}
+.system-error-debug-header p{color:#62778a;font-size:.8rem;margin:0;line-height:1.6}
+.system-error-debug-header .button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.system-error-debug-content{overflow-y:auto;padding:22px 27px;flex:1;min-height:0}
+.system-error-debug-summary{background:#f3f7fc;border:1px solid #dce8f1;border-radius:12px;padding:14px 17px}
+.system-error-debug-code{display:block;color:#c13854;font-size:.92rem;font-weight:800;margin:9px 0;overflow-wrap:anywhere}
+.system-error-debug-summary p,.system-error-debug-guide p{color:#4b657b;font-size:.83rem;margin:8px 0;line-height:1.7}
+.system-error-debug-guide{padding:16px 0 5px}
+.system-error-debug-guide h3,.system-error-debug-report-title{font-size:.86rem;font-weight:800;color:#1d3a55;margin:0 0 6px}
+.system-error-debug-guide code{font-size:.78rem;overflow-wrap:anywhere;color:#265d91}
+.system-error-debug-report{white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:auto;margin:10px 0;padding:18px 19px;border-radius:11px;background:#132d48;color:#dceeff;line-height:1.8;font-size:.78rem}
+.system-error-debug-report code{color:inherit;font-size:inherit;user-select:text}
+.system-error-debug-note{display:flex;gap:9px;align-items:flex-start;font-size:.77rem;color:#5b7084;line-height:1.7;padding:12px 14px;background:#f2f6fa;border-radius:9px;margin:14px 0 0}
+.system-error-debug-note svg{flex:0 0 auto;margin-top:3px}
+.system-error-debug-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px 27px;border-top:1px solid #e3ebf3;background:#fbfdff}
+.system-error-debug-actions .button{display:inline-flex;align-items:center;gap:7px}
+.system-error-debug-actions span{color:#376d57;font-size:.78rem}
+@media(max-width:650px){.system-error-debug-shade{padding:10px}.system-error-debug-dialog{max-height:94dvh;border-radius:14px}.system-error-debug-header,.system-error-debug-content,.system-error-debug-actions{padding:15px}.system-error-debug-header h2{font-size:1rem}.system-error-debug-header .button{padding:8px 10px}}
+@media(prefers-reduced-motion:reduce){.system-error-debug-dialog{animation:none}}

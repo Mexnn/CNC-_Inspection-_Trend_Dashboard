@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { SystemErrorDetail } from '../../src/features/system-errors/SystemErrorDetail';
+import { SystemErrorDebugReport } from '../../src/features/system-errors/SystemErrorDebugModal';
 import { diagnoseSystemError, diagnosticContext, formatErrorDebugInfo } from '../../src/features/system-errors/system-error-diagnostics';
 import type { SystemErrorRecord } from '../../src/features/system-errors/system-error-service';
 
@@ -15,6 +16,7 @@ it('shows the persisted error code before any context and never shows raw JSON',
   const html = renderToStaticMarkup(<SystemErrorDetail record={incident} onClose={() => {}} />);
   expect(html).toContain('CLIENT_API_FAILURE');
   expect(html).toContain('คัดลอกข้อมูลสำหรับ Debug');
+  expect(html).toContain('ดูข้อมูลเพิ่มเติม');
   expect(html).toContain('system_errors');
   expect(html).toContain('ไม่ได้เก็บ Exception Stack');
   expect(html).not.toContain('&#x27;component&#x27;');
@@ -33,14 +35,25 @@ it('labels known event emitters as investigation starting points, not proven fai
   expect(diagnoseSystemError(unknown).emitter).toBeNull();
   expect(diagnosticContext(unknown)).toEqual([]);
 });
+it('the on-screen debug report uses the same persisted, sanitized content as Copy', () => {
+  const html = renderToStaticMarkup(<SystemErrorDebugReport record={incident} />);
+  expect(html).toContain('ข้อมูล Debug ที่บันทึกได้');
+  expect(html).toContain('CLIENT_API_FAILURE');
+  expect(html).toContain('req_9');
+  expect(html).toContain('apps/frontend/src/lib/client-telemetry.ts');
+  expect(html).toContain('not recorded (cannot reconstruct)');
+  expect(html).not.toContain('Error: QA controlled');
+});
 it('never prints arbitrary raw context or secret values in debug export or UI', () => {
   const malicious = {...incident,safe_context:{component:'system_errors',password:'secret_value',
     operation:'normal',sql:'select * from users',retryable:false,request_body:'token=secret'}};
   const text = formatErrorDebugInfo(malicious);
   const html = renderToStaticMarkup(<SystemErrorDetail record={malicious} onClose={() => {}}/>);
+  const reportHtml = renderToStaticMarkup(<SystemErrorDebugReport record={malicious} />);
   for (const value of ['secret_value','select *','token=secret','password','request_body']) {
     expect(text).not.toContain(value);
     expect(html).not.toContain(value);
+    expect(reportHtml).not.toContain(value);
   }
   expect(text).toContain('ลองซ้ำได้: false');
 });
