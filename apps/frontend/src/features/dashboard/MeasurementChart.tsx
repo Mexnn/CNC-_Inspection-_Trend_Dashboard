@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import type { MeasurementItem } from './dashboard-types';
 import { canPlotPrecisely } from './chart-precision';
 import { chartTimestamp, formatChartTick } from './chart-display';
 import { TablePagination, paginateRows } from './TablePagination';
 import { presentationOutliers } from './presentation-outliers';
+import { buildOutlierRuns } from './outlier-segments';
+import { useChartMotion } from './use-chart-motion';
 import './charts.css';
 
 const outcome = (item: MeasurementItem) => item.spec_issue ? 'ขอบเขตไม่ถูกต้อง' : item.outlier === null ? 'ไม่สามารถตัดสิน' : item.outlier ? 'Outlier' : 'อยู่ในขอบเขต';
@@ -14,7 +16,8 @@ export function MeasurementChart({ items }: { items: MeasurementItem[] }) {
  const [selectedId, setSelectedId] = useState<string | null>(null);
  const [page,setPage] = useState(1);
  const [showDemoOutliers,setShowDemoOutliers] = useState(false);
- const displayed = showDemoOutliers ? presentationOutliers(items) : items;
+ const animate = useChartMotion();
+ const displayed = useMemo(() => showDemoOutliers ? presentationOutliers(items) : items, [items, showDemoOutliers]);
  const paged = paginateRows(displayed,page);
  function selectItem(id:string){
    setSelectedId(id);
@@ -22,18 +25,26 @@ export function MeasurementChart({ items }: { items: MeasurementItem[] }) {
    if(index>=0)setPage(Math.floor(index/15)+1);
  }
  const selected = displayed.find(item => item.rep_top_id === selectedId);
- const data = displayed.map(item => ({ ...item, actualPlot: Number(item.actual), minPlot: item.spec_issue ? null : Number(item.min), maxPlot: item.spec_issue ? null : Number(item.max) }));
+ const outlierRuns = useMemo(() => buildOutlierRuns(displayed), [displayed]);
+ const data = useMemo(() => displayed.map((item, index) => ({
+   ...item, actualPlot: Number(item.actual),
+   minPlot: item.spec_issue ? null : Number(item.min),
+   maxPlot: item.spec_issue ? null : Number(item.max),
+   ...Object.fromEntries(outlierRuns.map(run => [run.dataKey, run.values[index]])),
+ })), [displayed, outlierRuns]);
  const canPlot = canPlotPrecisely(displayed.flatMap(item => [item.actual, item.min, item.max]));
  return <section className="chart-view measurement-view">
   <header className="chart-heading"><div><span className="chart-eyebrow">MEASUREMENT ANALYSIS</span><h2>Measurement Trend</h2><p>ค่าผลตรวจและขอบเขตของรถแต่ละคัน · STD แสดงเป็นข้อความ</p></div><span className="chart-context">{items.length} คัน</span></header>
   {import.meta.env.DEV && <div className="measurement-demo-toolbar"><button type="button" aria-pressed={showDemoOutliers} className="button secondary" onClick={()=>{setShowDemoOutliers(v=>!v);setSelectedId(null);setPage(1);}}>{showDemoOutliers?'ปิดตัวอย่าง Outlier':'แสดงตัวอย่าง Outlier สำหรับนำเสนอ'}</button>{showDemoOutliers && <p role="status">ตัวอย่าง Outlier นี้ปรับค่าบางคันเฉพาะในหน้าจอ ไม่ได้เปลี่ยนข้อมูลใน PostgreSQL</p>}</div>}
   {items.some(item => item.spec_issue) && <p role="status" className="chart-notice">บางคันมีขอบเขตไม่ถูกต้อง (INVALID_BOUNDS) จึงไม่ตัดสินผล</p>}
-  <div className="chart-legend" aria-label="คำอธิบายกราฟ"><span><i className="chart-key actual" />Actual</span><span><i className="chart-key min" />MIN</span><span><i className="chart-key max" />MAX</span><span><i className="chart-key outlier" />Outlier</span></div>
+  <div className="chart-legend" aria-label="คำอธิบายกราฟ"><span><i className="chart-key actual" />Actual</span><span><i className="chart-key min" />MIN</span><span><i className="chart-key max" />MAX</span><span><i className="chart-key outlier" />Outlier</span><span><i className="chart-key outlier-line" />ช่วงเส้นที่เชื่อม Outlier</span></div>
   <div className="measurement-layout"><div className="measurement-plot">
    {items.length === 0 ? <p className="chart-empty">ไม่มีข้อมูลผลตรวจ</p> : canPlot ? <><p className="plot-caption">ค่าผลตรวจ <span>· ตัวเลขบนแกนแสดงแบบย่อ ดูค่าจริงในรายละเอียด</span></p><div className="measurement-canvas" aria-label="กราฟค่าผลตรวจและขอบเขตตามลำดับรถ">
     <ResponsiveContainer width="100%" height="100%"><LineChart data={data} margin={{top:18,right:20,left:8,bottom:5}}><CartesianGrid stroke="#e7eef5" vertical={false}/><XAxis dataKey="ordinal" tickLine={false} axisLine={{stroke:'#cbd8e5'}} tick={{fill:'#63778b',fontSize:12}} allowDecimals={false} /><YAxis width={110} tickCount={5} tickFormatter={formatChartTick} tickLine={false} axisLine={false} tick={{fill:'#63778b',fontSize:12}} domain={['auto','auto']}/>
-     <Line type="linear" dataKey="minPlot" stroke="#8195ba" strokeWidth={1.8} strokeDasharray="7 5" dot={{r:2.5,fill:'#8195ba',strokeWidth:0}} activeDot={false} connectNulls={false} isAnimationActive={false}/><Line type="linear" dataKey="maxPlot" stroke="#b28248" strokeWidth={1.8} strokeDasharray="3 4" dot={{r:2.5,fill:'#b28248',strokeWidth:0}} activeDot={false} connectNulls={false} isAnimationActive={false}/>
-     <Line type="linear" dataKey="actualPlot" stroke="#1763c7" strokeWidth={3} isAnimationActive={false} activeDot={false} dot={(props: PointProps) => { const {cx,cy,payload}=props; if (typeof cx !== 'number' || typeof cy !== 'number' || !Number.isFinite(cx) || !Number.isFinite(cy) || !payload) return <g/>; const isOutlier=payload.outlier === true && !payload.spec_issue; return <g key={payload.rep_top_id} role="button" tabIndex={0} aria-pressed={selectedId === payload.rep_top_id} aria-label={`เลือกดูรายละเอียด ${payload.serial} ${outcome(payload)}`} onClick={() => selectItem(payload.rep_top_id)} onKeyDown={(event) => { if(event.key === 'Enter' || event.key === ' ') {event.preventDefault(); selectItem(payload.rep_top_id);} }} className="chart-point">{isOutlier ? <path d={`M ${cx} ${cy-7} L ${cx+7} ${cy} L ${cx} ${cy+7} L ${cx-7} ${cy} Z`} fill="#c53e50" stroke="white" strokeWidth="2"/> : <circle cx={cx} cy={cy} r="5" fill="#1763c7" stroke="white" strokeWidth="2"/>}<circle cx={cx} cy={cy} r="12" fill="transparent"/></g>; }}/>
+     <Line type="linear" dataKey="minPlot" stroke="#8195ba" strokeWidth={1.8} strokeDasharray="7 5" dot={{r:2.5,fill:'#8195ba',strokeWidth:0}} activeDot={false} connectNulls={false} isAnimationActive={animate} animationDuration={650}/><Line type="linear" dataKey="maxPlot" stroke="#b28248" strokeWidth={1.8} strokeDasharray="3 4" dot={{r:2.5,fill:'#b28248',strokeWidth:0}} activeDot={false} connectNulls={false} isAnimationActive={animate} animationDuration={650}/>
+     <Line type="linear" dataKey="actualPlot" stroke="#1763c7" strokeWidth={3} dot={false} activeDot={false} isAnimationActive={animate} animationDuration={750}/>
+     {outlierRuns.map(run => <Line key={run.dataKey} type="linear" dataKey={run.dataKey} stroke="#c53e50" strokeWidth={4} strokeLinecap="round" dot={false} activeDot={false} connectNulls={false} isAnimationActive={animate} animationDuration={750}/>)}
+     <Line type="linear" dataKey="actualPlot" stroke="transparent" strokeWidth={0} isAnimationActive={false} activeDot={false} dot={(props: PointProps) => { const {cx,cy,payload}=props; if (typeof cx !== 'number' || typeof cy !== 'number' || !Number.isFinite(cx) || !Number.isFinite(cy) || !payload) return <g/>; const isOutlier=payload.outlier === true && !payload.spec_issue; return <g key={payload.rep_top_id} role="button" tabIndex={0} aria-pressed={selectedId === payload.rep_top_id} aria-label={`เลือกดูรายละเอียด ${payload.serial} ${outcome(payload)}`} onClick={() => selectItem(payload.rep_top_id)} onKeyDown={(event) => { if(event.key === 'Enter' || event.key === ' ') {event.preventDefault(); selectItem(payload.rep_top_id);} }} className="chart-point">{isOutlier ? <path d={`M ${cx} ${cy-7} L ${cx+7} ${cy} L ${cx} ${cy+7} L ${cx-7} ${cy} Z`} fill="#c53e50" stroke="white" strokeWidth="2"/> : <circle cx={cx} cy={cy} r="5" fill="#1763c7" stroke="white" strokeWidth="2"/>}<circle cx={cx} cy={cy} r="12" fill="transparent"/></g>; }}/>
     </LineChart></ResponsiveContainer></div><p className="axis-caption">ลำดับรถ</p></> : <p role="status" className="chart-notice">ไม่สามารถแสดงกราฟได้อย่างแม่นยำ โปรดดูค่าต้นฉบับในตาราง</p>}
    </div><aside className="chart-detail" aria-live="polite"><span className="chart-eyebrow">SELECTED VEHICLE</span><h3>รายละเอียดที่เลือก</h3>{selected ? <><strong className="detail-serial">{selected.serial}</strong><p className="detail-time">ลำดับ {selected.ordinal} · {chartTimestamp(selected.registered_at_local)}</p><span className={`chart-status ${selected.spec_issue || selected.outlier === null ? 'neutral' : selected.outlier ? 'negative' : ''}`}>{outcome(selected)}</span><dl><div><dt>Actual</dt><dd>{selected.actual}</dd></div><div><dt>STD</dt><dd>{selected.std_text}</dd></div><div><dt>MIN</dt><dd>{selected.min}</dd></div><div><dt>MAX</dt><dd>{selected.max}</dd></div></dl></> : <p className="detail-placeholder">เลือกจุดบนกราฟหรือแถวในตารางเพื่อดูรายละเอียด</p>}</aside></div>
   <div className="chart-table-heading"><div><h3>รายละเอียดผลตรวจ</h3><p>เลือกแถวเพื่อดูข้อมูลรถ</p></div><span>{items.length} รายการ</span></div><div className="chart-table-wrap" tabIndex={0} aria-label="ตารางรายละเอียดผลตรวจ เลื่อนแนวนอนเพื่อดูข้อมูลเพิ่มเติม"><table><thead><tr><th>ลำดับ</th><th>Serial</th><th>เวลาลงทะเบียน</th><th>Actual</th><th>STD</th><th>MIN</th><th>MAX</th><th>ผล</th></tr></thead><tbody>{paged.items.map(item => <tr key={item.rep_top_id} className={selectedId === item.rep_top_id ? 'selected' : ''}><td>{item.ordinal}</td><td><button type="button" className="chart-row-button" aria-pressed={selectedId === item.rep_top_id} onClick={() => selectItem(item.rep_top_id)} aria-label={`เลือกดูรายละเอียด ${item.serial}`}>{item.serial}</button></td><td><time dateTime={item.registered_at_local} title={item.registered_at_local}>{chartTimestamp(item.registered_at_local)}</time></td><td>{item.actual}</td><td>{item.std_text}</td><td>{item.min}</td><td>{item.max}</td><td><span className={`chart-status ${item.spec_issue || item.outlier === null ? 'neutral' : item.outlier ? 'negative' : ''}`}>{outcome(item)}</span></td></tr>)}</tbody></table></div>

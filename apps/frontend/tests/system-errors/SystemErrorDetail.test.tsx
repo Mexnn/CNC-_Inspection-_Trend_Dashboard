@@ -1,0 +1,46 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it } from 'vitest';
+import { SystemErrorDetail } from '../../src/features/system-errors/SystemErrorDetail';
+import { diagnoseSystemError, diagnosticContext, formatErrorDebugInfo } from '../../src/features/system-errors/system-error-diagnostics';
+import type { SystemErrorRecord } from '../../src/features/system-errors/system-error-service';
+
+const incident: SystemErrorRecord = {
+  error_log_id: '9', occurred_at: '2026-11-02T03:00:00.000Z', severity: 'error',
+  source: 'frontend', error_code: 'CLIENT_API_FAILURE', request_id: 'req_9',
+  http_status: null, page_path: '/system-errors',
+  message_th: 'พบข้อผิดพลาดในระบบ',
+  safe_context: { component: 'system_errors' },
+};
+it('shows the persisted error code before any context and never shows raw JSON', () => {
+  const html = renderToStaticMarkup(<SystemErrorDetail record={incident} onClose={() => {}} />);
+  expect(html).toContain('CLIENT_API_FAILURE');
+  expect(html).toContain('คัดลอกข้อมูลสำหรับ Debug');
+  expect(html).toContain('system_errors');
+  expect(html).toContain('ไม่ได้เก็บ Exception Stack');
+  expect(html).not.toContain('&#x27;component&#x27;');
+  expect(html).not.toContain('{&quot;component&quot;');
+});
+it('labels known event emitters as investigation starting points, not proven failing lines', () => {
+  const view = diagnoseSystemError(incident);
+  expect(view.emitter).toBe('apps/frontend/src/lib/client-telemetry.ts');
+  expect(view.componentFile).toBe('apps/frontend/src/features/system-errors/');
+  expect(formatErrorDebugInfo(incident)).toContain('Request ID: req_9');
+});it('keeps unknown codes and missing evidence truthful', () => {
+  const unknown = {...incident,error_code:null,request_id:null,safe_context:null};
+  const text = formatErrorDebugInfo(unknown);
+  expect(text).toContain('ไม่มีรหัส');
+  expect(text).toContain('not recorded');
+  expect(diagnoseSystemError(unknown).emitter).toBeNull();
+  expect(diagnosticContext(unknown)).toEqual([]);
+});
+it('never prints arbitrary raw context or secret values in debug export or UI', () => {
+  const malicious = {...incident,safe_context:{component:'system_errors',password:'secret_value',
+    operation:'normal',sql:'select * from users',retryable:false,request_body:'token=secret'}};
+  const text = formatErrorDebugInfo(malicious);
+  const html = renderToStaticMarkup(<SystemErrorDetail record={malicious} onClose={() => {}}/>);
+  for (const value of ['secret_value','select *','token=secret','password','request_body']) {
+    expect(text).not.toContain(value);
+    expect(html).not.toContain(value);
+  }
+  expect(text).toContain('ลองซ้ำได้: false');
+});

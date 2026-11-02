@@ -21,3 +21,26 @@
 .system-errors-table .text-button{white-space:nowrap}
 @media(max-width:1240px){.system-errors-filters{grid-template-columns:repeat(3,minmax(0,1fr))}.system-errors-filters .button{width:auto;justify-self:start}}
 @media(max-width:650px){.system-errors-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.system-errors-filters label:nth-child(3){grid-column:1/-1}.system-errors-filters .button{grid-column:auto;justify-self:stretch}.system-errors-table td,.system-errors-table th{padding:11px 8px}}
+
+/* Admin-only incident evidence: explicit recorded codes, not synthetic stack traces. */
+.system-error-evidence{padding:17px;border:1px solid #dce7f1;border-radius:13px;background:#f6f9fd}
+.system-error-evidence-label{display:block;color:#58738a;font-size:.69rem;font-weight:800;letter-spacing:.08em}
+.system-error-evidence pre{margin:10px 0;padding:15px;overflow-x:auto;border-radius:10px;background:#132d48;color:#ffb2bb;white-space:pre-wrap;overflow-wrap:anywhere}
+.system-error-evidence pre code{font-size:.93rem;font-weight:750;line-height:1.5}
+.system-error-evidence p{font-size:.83rem;color:#38566d;line-height:1.65;margin:12px 0}
+.system-error-copy{display:inline-flex;align-items:center;gap:8px;font-size:.8rem}
+.system-error-evidence small{display:block;margin-top:8px;color:#356d56}
+.system-error-guidance{border-left:3px solid #397aaf;margin:22px 0;padding:2px 0 2px 14px}
+.system-error-guidance h3,.system-error-metadata-title{color:#173a54;font-size:.91rem;margin:0 0 8px}
+.system-error-guidance p{color:#425c71;font-size:.83rem;line-height:1.7;margin:7px 0}
+.system-error-guidance div{margin:12px 0}
+.system-error-guidance div span{display:block;font-size:.72rem;color:#72869b;margin-bottom:5px}
+.system-error-guidance div code{display:block;font-size:.77rem;font-weight:600;color:#275781;overflow-wrap:anywhere}
+.system-error-guidance .system-error-limit{display:flex;align-items:flex-start;gap:7px;padding:10px;background:#edf4fa;border-radius:8px;font-size:.74rem;color:#53697d}
+.system-error-guidance .system-error-limit svg{flex-shrink:0;margin-top:2px}
+.system-error-detail .system-error-metadata{margin:8px 0 25px}
+.system-error-detail .system-error-metadata>div{display:grid;grid-template-columns:115px minmax(0,1fr);gap:10px;align-items:start;padding:10px 0}
+.system-error-detail .system-error-metadata dt{font-size:.76rem}
+.system-error-detail .system-error-metadata dd{margin:0;font-size:.82rem;font-weight:650;min-width:0}
+.system-error-metadata code{font-size:.79rem;overflow-wrap:anywhere}
+@media(max-width:480px){.system-error-detail .system-error-metadata>div{grid-template-columns:1fr;gap:4px}}

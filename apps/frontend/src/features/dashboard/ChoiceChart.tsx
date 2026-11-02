@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import type { DashboardResult } from './dashboard-types';
 import { chartTimestamp } from './chart-display';
 import { TablePagination, paginateRows } from './TablePagination';
@@ -40,8 +40,8 @@ export function ChoiceChart({ result }: { result: Choice }) {
         <div className="choice-ring">
           <svg viewBox="0 0 240 240" role="group" aria-label={`ผลตรวจทั้งหมด ${valid_count} คัน OK ${ok_count} คัน NG ${ng_count} คัน`}>
             <circle cx="120" cy="120" r={radius} stroke="#e7edf6" strokeWidth="23" fill="none"/>
-            {ok_count > 0 && <circle className={`donut-segment donut-ok ${selection === 'NG' ? 'dimmed' : ''}`} cx="120" cy="120" r={radius} fill="none" stroke="#18865a" strokeWidth="23" strokeDasharray={`${okLength} ${circumference - okLength}`} transform="rotate(-90 120 120)" role="button" tabIndex={0} aria-pressed={selection === 'OK'} aria-label={`เลือกดู OK ${ok_count} คัน`} onClick={() => select('OK')} onKeyDown={event => onRingKey(event,'OK')}/>}
-            {ng_count > 0 && <circle className={`donut-segment donut-ng ${selection === 'OK' ? 'dimmed' : ''}`} cx="120" cy="120" r={radius} fill="none" stroke="#c43b50" strokeWidth="23" strokeDasharray={`${ngLength} ${circumference - ngLength}`} strokeDashoffset={-okLength} transform="rotate(-90 120 120)" role="button" tabIndex={0} aria-pressed={selection === 'NG'} aria-label={`เลือกดู NG ${ng_count} คัน`} onClick={() => select('NG')} onKeyDown={event => onRingKey(event,'NG')}/>}
+            {ok_count > 0 && <circle className={`donut-segment donut-ok ${selection === 'NG' ? 'dimmed' : ''}`} style={{'--arc-length':`${okLength}px`, '--arc-gap':`${circumference-okLength}px`, '--arc-total':`${circumference}px`} as CSSProperties} cx="120" cy="120" r={radius} fill="none" stroke="#18865a" strokeWidth="23" strokeDasharray={`${okLength} ${circumference - okLength}`} transform="rotate(-90 120 120)" role="button" tabIndex={0} aria-pressed={selection === 'OK'} aria-label={`เลือกดู OK ${ok_count} คัน`} onClick={() => select('OK')} onKeyDown={event => onRingKey(event,'OK')}/>}
+            {ng_count > 0 && <circle className={`donut-segment donut-ng ${selection === 'OK' ? 'dimmed' : ''}`} style={{'--arc-length':`${ngLength}px`, '--arc-gap':`${circumference-ngLength}px`, '--arc-total':`${circumference}px`} as CSSProperties} cx="120" cy="120" r={radius} fill="none" stroke="#c43b50" strokeWidth="23" strokeDasharray={`${ngLength} ${circumference - ngLength}`} strokeDashoffset={-okLength} transform="rotate(-90 120 120)" role="button" tabIndex={0} aria-pressed={selection === 'NG'} aria-label={`เลือกดู NG ${ng_count} คัน`} onClick={() => select('NG')} onKeyDown={event => onRingKey(event,'NG')}/>}
           </svg>
           <div className="ring-center" aria-hidden="true"><span>ตรวจทั้งหมด</span><strong>{valid_count}</strong><small>คัน</small></div>
         </div>

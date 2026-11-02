@@ -2,6 +2,7 @@ import { useEffect,useState } from 'react';
 import { AlertCircle,ArrowRight,ChevronLeft,ChevronRight,RefreshCw,ShieldAlert } from 'lucide-react';
 import { ApiError } from '../../lib/account-service';
 import { systemErrorService,type SystemErrorRecord,type ErrorFilters } from './system-error-service';
+import { SystemErrorDetail } from './SystemErrorDetail';
 import './system-errors.css';
 const thaiTime=(value:string)=>new Intl.DateTimeFormat('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'medium',timeStyle:'short'}).format(new Date(value));
 const defaults:ErrorFilters={};
@@ -36,6 +37,6 @@ export function SystemErrorsPage({onExpired}:{onExpired:()=>void}){
    {busy?<div className="system-errors-state" role="status">กำลังดึงข้อมูล…</div>:!items.length?<div className="system-errors-state"><AlertCircle size={24}/><p>ไม่มีรายการตามเงื่อนไขที่เลือก</p></div>:<div className="table-wrap system-errors-table-wrap"><table className="system-errors-table"><thead><tr><th>วันที่และเวลา</th><th>ระดับ</th><th>แหล่งที่มา</th><th>รหัสเหตุการณ์</th><th>Request ID</th><th>รายละเอียด</th></tr></thead><tbody>{items.map(item=><tr key={item.error_log_id}><td>{thaiTime(item.occurred_at)}</td><td><span className={'system-severity '+item.severity}>{item.severity}</span></td><td>{item.source}</td><td><code>{item.error_code??'—'}</code></td><td><code>{item.request_id??'—'}</code></td><td><button className="text-button" onClick={()=>setSelected(item.error_log_id)} type="button">เปิดดู <ChevronRight size={15}/></button></td></tr>)}</tbody></table></div>}
    <div className="system-errors-pages"><button type="button" className="button secondary" onClick={previousPage} disabled={!history.length||busy}><ChevronLeft size={15}/> ก่อนหน้า</button><span>หน้า {history.length+1}</span><button type="button" className="button secondary" onClick={nextPage} disabled={!next||busy}>ถัดไป <ChevronRight size={15}/></button></div>
   </section>
-  {selected&&<div className="system-error-detail-shade" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null);}}><section className="system-error-detail" role="dialog" aria-modal="true" aria-label="รายละเอียดข้อผิดพลาด"><div className="system-errors-panel-title"><strong>รายละเอียดเหตุการณ์</strong><button className="button secondary" onClick={()=>setSelected(null)} type="button">ปิด</button></div>{detail?<dl>{Object.entries({เลขอ้างอิง:detail.error_log_id,เวลา:thaiTime(detail.occurred_at),ระดับ:detail.severity,แหล่งที่มา:detail.source,'Error Code':detail.error_code??'—','Request ID':detail.request_id??'—',เส้นทาง:detail.page_path??'—','HTTP Status':detail.http_status?.toString()??'—',คำอธิบาย:detail.message_th}).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>:<p>กำลังโหลดรายละเอียด…</p>}{detail?.safe_context&&<pre>{JSON.stringify(detail.safe_context,null,2)}</pre>}</section></div>}
+  {selected&&<div className="system-error-detail-shade" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null);}}><SystemErrorDetail key={selected} record={detail?.error_log_id===selected?detail:null} onClose={()=>setSelected(null)}/></div>}
  </main>;
 }
