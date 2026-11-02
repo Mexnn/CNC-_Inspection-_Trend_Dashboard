@@ -49,3 +49,25 @@ it('returns signed out after the absolute session is rejected without retrying i
   expect(await createAccountService(fetcher).currentSession()).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
+
+it('shows the actual server retry window for HTTP 429 without another login attempt', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(json({csrfToken:'csrf'}))
+    .mockResolvedValueOnce(new Response(JSON.stringify({error:{code:'RATE_LIMITED'}}),{
+      status:429,headers:{'Content-Type':'application/json','Retry-After':'95'},
+    }));
+  const service = createAccountService(fetcher);
+  await expect(service.login('00001','wrong')).rejects.toMatchObject({
+    status:429,code:'RATE_LIMITED',retryAfterSeconds:95,
+    message:'คำขอเข้าสู่ระบบมากเกินไป กรุณารอประมาณ 2 นาที',
+  });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+it('parses safe Retry-After seconds and HTTP-date without assuming missing values', async () => {
+  const {parseRetryAfter} = await import('../../src/lib/account-service');
+  expect(parseRetryAfter('120')).toBe(120);
+  expect(parseRetryAfter('Wed, 21 Oct 2015 07:28:00 GMT',Date.parse('2015-10-21T07:27:00Z'))).toBe(60);
+  expect(parseRetryAfter(null)).toBeNull();
+  expect(parseRetryAfter('garbage')).toBeNull();
+  expect(parseRetryAfter('-5')).toBeNull();
+});

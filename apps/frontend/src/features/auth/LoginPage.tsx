@@ -1,17 +1,24 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Activity, ArrowRight, Eye, EyeOff, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { containsThaiScript } from './password-language';
 import './login.css';
 
-type Props = { busy: boolean; error: string | null; onLogin: (employeeId: string, password: string) => void };
-export function LoginPage({ busy, error, onLogin }: Props) {
+type Props = { busy: boolean; error: string | null; retryUntil?: number | null; onLogin: (employeeId: string, password: string) => void };
+export function LoginPage({ busy, error, retryUntil = null, onLogin }: Props) {
   const [employeeId, setEmployeeId] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    if (!retryUntil || retryUntil <= Date.now()) return;
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [retryUntil]);
+  const waitingSeconds = retryUntil ? Math.max(0, Math.ceil((retryUntil - clock) / 1000)) : 0;
   const thaiKeyboardHint = containsThaiScript(password);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (/^[0-9]+$/.test(employeeId.trim()) && password) onLogin(employeeId.trim(), password);
+    if (!busy && waitingSeconds === 0 && /^[0-9]+$/.test(employeeId.trim()) && password) onLogin(employeeId.trim(), password);
   }
   return <main className="login-layout">
     <section className="brand-panel" aria-label="CNC Inspection Trend Dashboard">
@@ -27,7 +34,8 @@ export function LoginPage({ busy, error, onLogin }: Props) {
         <div className="password-field"><input id="password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} aria-describedby={thaiKeyboardHint ? 'password-language-warning' : undefined} required /><button className="password-toggle" type="button" aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{showPassword ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}</button></div>
         {thaiKeyboardHint && <p id="password-language-warning" className="login-language-warning" role="status"><AlertTriangle size={17} aria-hidden="true" />พบอักษรภาษาไทยในรหัสผ่าน โปรดตรวจสอบภาษาแป้นพิมพ์ (TH/EN) ก่อนเข้าสู่ระบบ</p>}
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="button primary login-button" type="submit" disabled={busy}>{busy ? 'กำลังเข้าสู่ระบบ…' : <>เข้าสู่ระบบ <ArrowRight size={18} aria-hidden="true" /></>}</button>
+        {waitingSeconds > 0 && <p className="login-rate-limit" role="status">ลองเข้าสู่ระบบได้อีกครั้งใน {Math.floor(waitingSeconds / 60)} นาที {waitingSeconds % 60} วินาที</p>}
+        <button className="button primary login-button" type="submit" disabled={busy || waitingSeconds > 0}>{busy ? 'กำลังเข้าสู่ระบบ…' : <>เข้าสู่ระบบ <ArrowRight size={18} aria-hidden="true" /></>}</button>
       </form>
     </div></section>
   </main>;

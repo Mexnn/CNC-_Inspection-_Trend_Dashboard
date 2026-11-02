@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { loginSchema } from '../users/validation.js';
 import { csrfProtection } from './csrf.js';
 import { requireSession, type AuthenticatedUser, type SessionLookup } from './authorization.js';
@@ -44,11 +44,10 @@ export function authRouter(config: AuthConfig, store: AuthStore) {
     return typeof refresh === 'string' ? refresh.split('.')[0] || 'anonymous' : 'anonymous';
   }));
   const limitHandler = (_request: Request, response: Response) => { response.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many requests' } }); };
-  const ipLimiter = rateLimit({ windowMs: 900_000, limit: 50, standardHeaders: 'draft-8', legacyHeaders: false, handler: limitHandler });
-  const loginLimiter = rateLimit({ windowMs: 900_000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false,
-    handler: limitHandler,
-    keyGenerator: (request) => `${ipKeyGenerator(request.ip ?? '127.0.0.1')}:${loginSchema.safeParse(request.body).success ? String(request.body.employee_id).trim() : 'invalid'}` });
-  router.post('/api/v1/auth/login', ipLimiter, loginLimiter, async (request, response) => {
+  const ipLimiter = rateLimit({ windowMs: 900_000, limit: 50, skipSuccessfulRequests: true, standardHeaders: 'draft-8', legacyHeaders: false, handler: limitHandler });
+  // Login does not lock out employees after repeated incorrect passwords (approved UX requirement).
+  // Keep CSRF/origin checks, schema validation and the separate refresh limiter intact.
+  router.post('/api/v1/auth/login', async (request, response) => {
     const data = loginSchema.safeParse(request.body);
     if (!data.success) { response.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'Invalid request' } }); return; }
     const session = await store.login(data.data.employee_id, data.data.password);

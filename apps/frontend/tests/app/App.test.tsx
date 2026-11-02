@@ -16,3 +16,9 @@ it('shows leading zeros and the real user fields in management', () => {
   expect(html).toContain('Viewer Test');
   expect(html).toContain('เพิ่มผู้ใช้หลายคน');
 });
+
+it('disables submitting while the server-specified rate limit cooldown counts down', () => {
+  const html = renderToStaticMarkup(<LoginPage busy={false} error="คำขอเข้าสู่ระบบมากเกินไป" retryUntil={Date.now() + 125_000} onLogin={() => {}} />);
+  expect(html).toContain('ลองเข้าสู่ระบบได้อีกครั้งใน');
+  expect(html).toContain('disabled=""');
+});

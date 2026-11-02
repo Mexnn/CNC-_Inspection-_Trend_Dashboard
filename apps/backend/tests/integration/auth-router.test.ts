@@ -29,10 +29,9 @@ it('rejects a login without CSRF and returns a generic error for bad credentials
     const result = await fetch(`${base}/api/v1/auth/login`, { method: 'POST', headers: { ...headers, cookie, 'x-csrf-token': token }, body });
     assert.equal(result.status, 401);
     assert.deepEqual(await result.json(), { error: { code: 'INVALID_CREDENTIALS', message: 'Invalid credentials' } });
-    for (let attempt = 0; attempt < 4; attempt++) {
+    for (let attempt = 0; attempt < 12; attempt++) {
       assert.equal((await fetch(`${base}/api/v1/auth/login`, { method: 'POST', headers: { ...headers, cookie, 'x-csrf-token': token }, body })).status, 401);
     }
-    assert.equal((await fetch(`${base}/api/v1/auth/login`, { method: 'POST', headers: { ...headers, cookie, 'x-csrf-token': token }, body })).status, 429);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
@@ -95,5 +94,46 @@ it('passes the current access session to logout even without a refresh cookie', 
     assert.equal(revoked, true);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+it('does not lock employees after repeated successful or incorrect logins', async () => {
+  const user = { userId: '2', employeeId: '00001', fullName: 'Viewer', role: 'viewer' as const, isActive: true };
+  let passwordCorrect = true;
+  const store: AuthStore = {
+    login: async () => passwordCorrect
+      ? { user, sessionId: 'session-qa', refreshToken: 'refresh-qa', expiresAt: new Date(Date.now() + 900_000) }
+      : null,
+    refresh: async () => null,
+    logout: async () => {},
+    lookup: async () => user,
+  };
+  const app = express();
+  app.use(express.json());
+  app.use(authRouter({ origin: 'http://localhost:5173', csrfSecret: 'b'.repeat(64),
+    secure: false, accessSecret: 'a'.repeat(64), issuer: 'issuer', audience: 'audience' }, store));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const csrf = await fetch(`${base}/api/v1/auth/csrf`);
+    const token = (await csrf.json() as {csrfToken: string}).csrfToken;
+    const cookie = csrf.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(cookie);
+    const headers = { origin: 'http://localhost:5173', cookie,
+      'content-type': 'application/json', 'x-csrf-token': token };
+    const body = JSON.stringify({employee_id:'00001',password:'password'});
+    for (let i = 0; i < 7; i++) {
+      const response = await fetch(`${base}/api/v1/auth/login`, {method:'POST',headers,body});
+      assert.equal(response.status,200,'Successful logins should not exhaust the failure limit');
+    }
+    passwordCorrect = false;
+    for (let i = 0; i < 55; i++) {
+      const response = await fetch(`${base}/api/v1/auth/login`, {method:'POST',headers,body});
+      assert.equal(response.status,401,'Wrong passwords must be rejected without employee lockout');
+      assert.equal(response.headers.get('retry-after'),null);
+    }
+  } finally {
+    await new Promise<void>((resolve,reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });

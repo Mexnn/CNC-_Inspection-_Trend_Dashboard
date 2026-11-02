@@ -5,3 +5,17 @@ it('rejects different decimal values that collapse to the same floating point co
  expect(canPlotPrecisely(['1.0','1.00','0','-0.0','2.5'])).toBe(true);
  expect(canPlotPrecisely(['not-a-number'])).toBe(false);
 });
+
+it('fixes measurement display to exactly four places without modifying raw values', async()=>{
+ const {formatMeasurementValue, formatChartTick}=await import('../../src/features/dashboard/chart-display');
+ expect(formatMeasurementValue('1')).toBe('1.0000');
+ expect(formatMeasurementValue('12.34000000')).toBe('12.3400');
+ expect(formatMeasurementValue('0.0000000000')).toBe('0.0000');
+ expect(formatMeasurementValue('')).toBe('');
+ expect(formatMeasurementValue('not recorded')).toBe('not recorded');
+ expect(formatMeasurementValue('1.23495')).toBe('1.2350');
+ expect(formatMeasurementValue('1.99995')).toBe('2.0000');
+ expect(formatMeasurementValue('-0.00006')).toBe('-0.0001');
+ expect(formatChartTick(380.004)).toBe('380.0040');
+ expect(formatChartTick(380.005)).toBe('380.0050');
+});

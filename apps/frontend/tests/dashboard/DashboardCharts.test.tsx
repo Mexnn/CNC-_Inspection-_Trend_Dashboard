@@ -4,9 +4,9 @@ import { MeasurementChart } from '../../src/features/dashboard/MeasurementChart'
 import { ChoiceChart } from '../../src/features/dashboard/ChoiceChart';
 import type { MeasurementItem } from '../../src/features/dashboard/dashboard-types';
 const item:MeasurementItem={ordinal:1,rep_top_id:'1',serial:'S1',registered_at_local:'2026-10-27T23:59:59',actual:'0.0000000000',min:'1.0000000000',max:'0.0000000000',std_text:'STD (0,+0.1)',outlier:null,spec_issue:'INVALID_BOUNDS'};
-it('shows exact decimal strings and does not classify invalid bounds',()=>{
+it('shows four displayed decimal places without changing raw invalid-bounds provenance',()=>{
  const html=renderToStaticMarkup(<MeasurementChart items={[item]}/>);
- expect(html).toContain('0.0000000000');expect(html).toContain('STD (0,+0.1)');expect(html).toContain('ขอบเขตไม่ถูกต้อง');expect(html).not.toContain('อยู่ในขอบเขต');
+ expect(html).toContain('title="0.0000000000">0.0000</td>');expect(html).toContain('STD (0,+0.1)');expect(html).toContain('ขอบเขตไม่ถูกต้อง');expect(html).not.toContain('อยู่ในขอบเขต');
 });
 it('shows a text outcome for outliers',()=>{
  const html=renderToStaticMarkup(<MeasurementChart items={[{...item,min:'0',max:'1',actual:'2',outlier:true,spec_issue:null}]}/>);
@@ -56,4 +56,11 @@ it('renders 15 choice records per page without a focused Recharts selection rect
  expect(html).toContain('aria-label="เลือกดู OK 20 คัน"');
  expect(html).toContain('aria-label="เลือกดู NG 10 คัน"');
  expect(html).not.toContain('recharts-wrapper');
+});
+it('formats Actual, MIN and MAX at exactly four decimals in the measurement table', () => {
+ const html=renderToStaticMarkup(<MeasurementChart items={[{...item,actual:'12.340056',min:'12.33',max:'12.35',spec_issue:null,outlier:false}]} />);
+ expect(html).toContain('title="12.340056">12.3401</td>');
+ expect(html).toContain('title="12.33">12.3300</td>');
+ expect(html).toContain('title="12.35">12.3500</td>');
+ expect(html).toContain('STD (0,+0.1)');
 });

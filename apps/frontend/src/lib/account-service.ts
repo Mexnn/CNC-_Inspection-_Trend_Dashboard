@@ -11,9 +11,14 @@ export interface AccountService {
   createUser(user: UserInput): Promise<void>;
   updateUser(id: string, user: UserInput): Promise<void>;
 }
+export function parseRetryAfter(value: string | null, now = Date.now()): number | null {
+  if (!value) return null;
+  const seconds = /^\d+$/.test(value.trim()) ? Number(value.trim()) : Math.ceil((Date.parse(value) - now) / 1000);
+  return Number.isFinite(seconds) && seconds > 0 && seconds <= 86_400 ? Math.ceil(seconds) : null;
+}
 export class ApiError extends Error {
-  constructor(public readonly status: number, public readonly code: string) {
-    super(code === 'INVALID_CREDENTIALS' ? 'รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง' : code === 'EMPLOYEE_ID_DUPLICATE' ? 'รหัสพนักงานนี้มีอยู่แล้ว' : code === 'LAST_ACTIVE_ADMIN' ? 'ไม่สามารถระงับหรือเปลี่ยนสิทธิ์ Admin คนสุดท้ายได้' : status === 401 ? 'Session หมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง' : status === 403 ? 'คุณไม่มีสิทธิ์ดำเนินการ หรือคำขอหมดอายุ กรุณาลองอีกครั้ง' : status === 429 ? 'มีคำขอมากเกินไป กรุณารอสักครู่แล้วลองใหม่' : 'ไม่สามารถดำเนินการได้ กรุณาลองอีกครั้ง');
+  constructor(public readonly status: number, public readonly code: string, public readonly retryAfterSeconds: number | null = null) {
+    super(code === 'INVALID_CREDENTIALS' ? 'รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง' : code === 'EMPLOYEE_ID_DUPLICATE' ? 'รหัสพนักงานนี้มีอยู่แล้ว' : code === 'LAST_ACTIVE_ADMIN' ? 'ไม่สามารถระงับหรือเปลี่ยนสิทธิ์ Admin คนสุดท้ายได้' : status === 401 ? 'Session หมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง' : status === 403 ? 'คุณไม่มีสิทธิ์ดำเนินการ หรือคำขอหมดอายุ กรุณาลองอีกครั้ง' : status === 429 ? (retryAfterSeconds ? `คำขอเข้าสู่ระบบมากเกินไป กรุณารอประมาณ ${Math.ceil(retryAfterSeconds / 60)} นาที` : 'คำขอมากเกินไป กรุณารอแล้วลองใหม่') : 'ไม่สามารถดำเนินการได้ กรุณาลองอีกครั้ง');
   }
 }
 type Fetcher = typeof fetch;
@@ -27,7 +32,7 @@ export function createAccountService(fetcher: Fetcher = fetch): AccountService {
       const body: unknown = await response.json().catch(() => null);
       const error = body && typeof body === 'object' && 'error' in body ? body.error : null;
       const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : 'UNKNOWN';
-      throw new ApiError(response.status, code);
+      throw new ApiError(response.status, code, response.status === 429 ? parseRetryAfter(response.headers.get('retry-after')) : null);
     }
     return response.status === 204 ? undefined as T : await response.json() as T;
   }
