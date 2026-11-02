@@ -3,9 +3,9 @@ import type { ImportBatchDto, ImportErrorDto, ImportStatus, ImportValidationResu
 import { ImportProblem } from './contracts.js';
 import { IMPORT_READY_LOCK, lockImportBatch } from './reconcile.js';
 
-export function importBatchDto(batch: UserImportBatch): ImportBatchDto {
+export function importBatchDto(batch: UserImportBatch & { uploadedBy?: { username: string } }): ImportBatchDto {
   return {
-    batch_id: batch.userImportBatchId.toString(), uploaded_by_user_id: batch.uploadedByUserId.toString(), file_name: batch.fileName, status: batch.status as ImportStatus,
+    batch_id: batch.userImportBatchId.toString(), uploaded_by_user_id: batch.uploadedByUserId.toString(), uploaded_by_employee_id: batch.uploadedBy?.username ?? null, file_name: batch.fileName, status: batch.status as ImportStatus,
     started_at: batch.startedAt.toISOString(), preview_ready_at: batch.previewReadyAt?.toISOString() ?? null, last_activity_at: batch.lastActivityAt.toISOString(),
     confirmed_at: batch.confirmedAt?.toISOString() ?? null, finished_at: batch.finishedAt?.toISOString() ?? null, cancel_reason: batch.cancelReason,
     total_rows: batch.totalRows, valid_rows: batch.validRows, invalid_rows: batch.invalidRows, inserted_count: batch.insertedCount, skipped_count: batch.skippedCount, failed_count: batch.failedCount, unprocessed_count: batch.unprocessedCount, error_summary: batch.errorSummary,
@@ -13,7 +13,7 @@ export function importBatchDto(batch: UserImportBatch): ImportBatchDto {
 }
 
 export function createImportRepository(db: PrismaClient) {
-  const get = (id: string) => db.userImportBatch.findUnique({ where: { userImportBatchId: BigInt(id) } });
+  const get = (id: string) => db.userImportBatch.findUnique({ where: { userImportBatchId: BigInt(id) }, include: { uploadedBy: { select: { username: true } } } });
   return {
     get,
     async confirm(id: string, actor: string, fileHash: string, now = new Date()) {
@@ -78,7 +78,7 @@ export function createImportRepository(db: PrismaClient) {
       return batch;
     },
     async list(page: number) {
-      const [total, batches] = await db.$transaction([db.userImportBatch.count(), db.userImportBatch.findMany({ orderBy: { userImportBatchId: 'desc' }, skip: (page - 1) * 20, take: 20 })]);
+      const [total, batches] = await db.$transaction([db.userImportBatch.count(), db.userImportBatch.findMany({ include: { uploadedBy: { select: { username: true } } }, orderBy: { userImportBatchId: 'asc' }, skip: (page - 1) * 20, take: 20 })]);
       return { total, batches };
     },
     async errors(id: string, page: number) {

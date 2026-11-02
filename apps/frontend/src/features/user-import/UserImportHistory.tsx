@@ -1,13 +1,58 @@
 import { useEffect, useState } from 'react';
+import { ArrowLeft, History, LoaderCircle } from 'lucide-react';
 import { ApiError } from '../../lib/account-service';
 import { importErrorMessage, importService } from './user-import-service';
-import type { Batch, Pagination } from './user-import-types';
-import { statusLabels } from './user-import-types';
+import { formatImportDate } from './user-import-date';
+import { statusLabels, type Batch, type Pagination } from './user-import-types';
 import { PaginationControls } from './UserImportCommon';
-import { ArrowLeft, History, LoaderCircle } from 'lucide-react';
+import './user-import-history.css';
+
 type Props={onOpen:(id:string)=>void;onBack:()=>void;onExpired:()=>void};
+
 export function UserImportHistory({onOpen,onBack,onExpired}:Props){
- const [page,setPage]=useState(1),[batches,setBatches]=useState<Batch[]>([]),[pagination,setPagination]=useState<Pagination|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[retry,setRetry]=useState(0);
- useEffect(()=>{let active=true;setLoading(true);setError('');importService.history(page).then(result=>{if(active){setBatches(result.batches);setPagination(result.pagination);}}).catch(e=>{if(active){if(e instanceof ApiError&&e.status===401)onExpired();else setError(importErrorMessage(e));}}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[page,retry,onExpired]);
- return <main className="content"><div className="page-heading"><div><p className="eyebrow">ADMIN / USER IMPORT AUDIT</p><h1>ประวัติการเพิ่มผู้ใช้</h1><p className="muted">ติดตามสถานะและตรวจสอบผลการนำเข้ารายชื่อผู้ใช้</p></div><button type="button" className="button secondary" onClick={onBack}><ArrowLeft size={16} aria-hidden="true"/>กลับไปจัดการผู้ใช้</button></div>{loading?<div className="empty loading-state" role="status"><LoaderCircle className="spinning" size={26} aria-hidden="true"/><p>กำลังโหลดประวัติ…</p></div>:error?<div role="alert" className="error">{error} <button type="button" className="button secondary" onClick={()=>setRetry(n=>n+1)}>ลองอีกครั้ง</button></div>:batches.length===0?<div className="empty dashboard-empty"><span className="empty-icon"><History size={28} aria-hidden="true"/></span><h2>ยังไม่มีประวัติการเพิ่มผู้ใช้</h2><p>เมื่อเพิ่มรายชื่อผ่านไฟล์ Excel คุณจะติดตามสถานะและดูผลลัพธ์ได้ที่นี่</p></div>:<><div className="table-wrap import-table" tabIndex={0} aria-label="ตารางประวัติการเพิ่มผู้ใช้ เลื่อนแนวนอน"><table><thead><tr><th>Batch</th><th>ไฟล์</th><th>วันที่</th><th>ผู้นำเข้า</th><th>สถานะ</th><th>สร้างแล้ว / ทั้งหมด</th><th>รายละเอียด</th></tr></thead><tbody>{batches.map(batch=><tr key={batch.batch_id}><td>{batch.batch_id}</td><td>{batch.file_name}</td><td>{batch.started_at}</td><td>{batch.uploaded_by_user_id}</td><td><span className="batch-status" data-status={batch.status}>{statusLabels[batch.status]}</span></td><td>{batch.inserted_count} / {batch.total_rows}</td><td><button type="button" className="text-button" onClick={()=>onOpen(batch.batch_id)} aria-label={`ดูรายละเอียด batch ${batch.batch_id}`}>ดูรายละเอียด</button></td></tr>)}</tbody></table></div>{pagination&&<PaginationControls pagination={pagination} onPage={setPage}/>}</>}</main>;
+ const [page,setPage]=useState(1);
+ const [batches,setBatches]=useState<Batch[]>([]);
+ const [pagination,setPagination]=useState<Pagination|null>(null);
+ const [error,setError]=useState('');
+ const [loading,setLoading]=useState(true);
+ const [retry,setRetry]=useState(0);
+ useEffect(()=>{
+  let active=true;
+  setLoading(true);setError('');
+  importService.history(page)
+   .then(result=>{if(active){setBatches(result.batches);setPagination(result.pagination);}})
+   .catch(e=>{if(active){if(e instanceof ApiError&&e.status===401)onExpired();else setError(importErrorMessage(e));}})
+   .finally(()=>{if(active)setLoading(false);});
+  return()=>{active=false;};
+ },[page,retry,onExpired]);
+ return <main className="content">
+  <div className="page-heading">
+   <div>
+    <p className="eyebrow">ADMIN / USER IMPORT AUDIT</p>
+    <h1>ประวัติการเพิ่มผู้ใช้</h1>
+    <p className="muted">ติดตามผลการนำเข้ารายชื่อผู้ใช้ · เรียงจาก Batch 1 ไปจนถึง Batch ล่าสุด</p>
+   </div>
+   <button type="button" className="button secondary" onClick={onBack}><ArrowLeft size={16} aria-hidden="true"/>กลับไปจัดการผู้ใช้</button>
+  </div>
+  {loading?<div className="empty loading-state" role="status"><LoaderCircle className="spinning" size={26} aria-hidden="true"/><p>กำลังโหลดประวัติ…</p></div>
+   :error?<div role="alert" className="error">{error} <button type="button" className="button secondary" onClick={()=>setRetry(n=>n+1)}>ลองอีกครั้ง</button></div>
+   :batches.length===0?<div className="empty dashboard-empty"><span className="empty-icon"><History size={28} aria-hidden="true"/></span><h2>ยังไม่มีประวัติการเพิ่มผู้ใช้</h2><p>เมื่อเพิ่มรายชื่อผ่านไฟล์ Excel คุณจะติดตามสถานะและดูผลลัพธ์ได้ที่นี่</p></div>
+   :<>
+    <div className="table-wrap import-table import-history-table" tabIndex={0} aria-label="ตารางประวัติการเพิ่มผู้ใช้ เลื่อนแนวนอน">
+     <table>
+      <thead><tr><th>Batch</th><th>ไฟล์</th><th>วันที่และเวลา</th><th>รหัสพนักงานผู้นำเข้า</th><th>สถานะ</th><th>สร้างแล้ว / ทั้งหมด</th><th>รายละเอียด</th></tr></thead>
+      <tbody>{batches.map(batch=><tr key={batch.batch_id}>
+       <td><strong>{batch.batch_id}</strong></td>
+       <td>{batch.file_name}</td>
+       <td><time dateTime={batch.started_at}>{formatImportDate(batch.started_at)}</time></td>
+       <td><span className="import-history-employee-code">{batch.uploaded_by_employee_id??'—'}</span></td>
+       <td><span className="batch-status" data-status={batch.status}>{statusLabels[batch.status]}</span></td>
+       <td>{batch.inserted_count} / {batch.total_rows}</td>
+       <td><button type="button" className="text-button" onClick={()=>onOpen(batch.batch_id)} aria-label={`ดูรายละเอียด batch ${batch.batch_id}`}>ดูรายละเอียด</button></td>
+      </tr>)}</tbody>
+     </table>
+    </div>
+    {pagination&&<PaginationControls pagination={pagination} onPage={setPage}/>}
+   </>}
+ </main>;
 }

@@ -42,6 +42,7 @@ test('logger records allowlisted fields only and safely handles database failure
  await createSystemErrorLogger(db as never)({source:'backend',severity:'error',errorCode:'DB_ERROR',requestId:'req_1',pagePath:'/api/v1/dashboard?password=secret',httpStatus:500,component:'dashboard'});
  assert.ok(received);const safe=JSON.stringify(received);assert.ok(!safe.includes('secret'));
  assert.ok(safe.includes('DB_ERROR'));
+ assert.deepEqual((received as {select:unknown}).select,{errorLogId:true},'Prisma INSERT must RETURN only the explicitly granted error_log_id, never sensitive columns');
  await createSystemErrorLogger({systemErrorLog:{create:async()=>{throw new Error('secret connection');}}} as never)({source:'database',severity:'critical',errorCode:'DB_UNAVAILABLE'});
 });
 test('500 error handler emits only a safe correlated incident, not original exception text', async () => {

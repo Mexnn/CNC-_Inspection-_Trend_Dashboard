@@ -1,0 +1,13 @@
+.import-history-table table{min-width:880px}
+.import-history-table th,.import-history-table td{vertical-align:middle;padding:13px 15px}
+.import-history-table th:nth-child(1){width:7%}
+.import-history-table th:nth-child(2){width:25%}
+.import-history-table th:nth-child(3){width:20%}
+.import-history-table th:nth-child(4){width:14%}
+.import-history-table th:nth-child(5){width:12%}
+.import-history-table th:nth-child(6){width:13%}
+.import-history-table th:nth-child(7){width:9%}
+.import-history-table td:nth-child(2){overflow-wrap:anywhere}
+.import-history-table time{white-space:nowrap;color:#37546d;font-variant-numeric:tabular-nums}
+.import-history-employee-code{display:inline-block;background:#eaf2fc;color:#225889;border:1px solid #d7e6f4;border-radius:7px;font-weight:750;font-variant-numeric:tabular-nums;padding:5px 10px;letter-spacing:.025em}
+@media(max-width:900px){.import-history-table table{min-width:860px}}

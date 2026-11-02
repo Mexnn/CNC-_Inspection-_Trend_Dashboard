@@ -11,7 +11,7 @@ test('client telemetry requires session, origin, CSRF and accepts only safe fiel
  const config={accessSecret:'a'.repeat(64),issuer:'qa',audience:'qa',origin:'http://localhost:5173',csrfSecret:'b'.repeat(64),secure:false};
  let active=true;
  const events:SafeIncident[]=[];
- const router=clientTelemetryRouter(config,async()=>active?{userId:'1',employeeId:'001',fullName:'Test',role:'viewer',isActive:true}:null,async event=>{events.push(event);});
+ const router=clientTelemetryRouter(config,async()=>active?{userId:'1',employeeId:'001',fullName:'Test',role:'viewer',isActive:true}:null,async event=>{events.push(event);return true;});
  const server=createApp([router]).listen(0,'127.0.0.1');
  await once(server,'listening');
  const endpoint='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/api/v1/telemetry/client-errors';
@@ -42,5 +42,22 @@ test('client telemetry requires session, origin, CSRF and accepts only safe fiel
   for(let i=1;i<18;i++)assert.equal((await send(goodHeaders,payload)).status,202);
   assert.equal((await send(goodHeaders,payload)).status,429);
   assert.equal(events.length,18);
+ }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+});
+
+test('telemetry does not claim 202 accepted when the database writer cannot persist the incident',async()=>{
+ const config={accessSecret:'a'.repeat(64),issuer:'qa',audience:'qa',origin:'http://localhost:5173',csrfSecret:'b'.repeat(64),secure:false};
+ const route=clientTelemetryRouter(config,async()=>({userId:'1',employeeId:'001',fullName:'Test',role:'admin',isActive:true}),async()=>false);
+ const server=createApp([route]).listen(0,'127.0.0.1');
+ await once(server,'listening');
+ const nonce='z'.repeat(43),token=createAccessToken('1','sid',config);
+ const target='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/api/v1/telemetry/client-errors';
+ try{
+  const response=await fetch(target,{method:'POST',headers:{origin:config.origin,'content-type':'application/json',cookie:'access_token='+token+'; csrf_nonce='+nonce,'x-csrf-token':createCsrfToken(nonce,'sid',config.csrfSecret)},body:JSON.stringify({code:'CLIENT_API_FAILURE',route:'/',component:'system_errors'})});
+  assert.equal(response.status,503);
+  const body=await response.json() as {error:{code:string};request_id:string};
+  assert.equal(body.error.code,'TELEMETRY_STORAGE_UNAVAILABLE');
+  assert.equal(body.request_id,response.headers.get('x-request-id'));
+  assert.equal(JSON.stringify(body).includes('password'),false);
  }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
 });

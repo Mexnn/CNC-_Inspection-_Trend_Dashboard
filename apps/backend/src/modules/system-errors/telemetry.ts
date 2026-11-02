@@ -14,7 +14,7 @@ const payloadSchema = z.strictObject({
   route: z.string().regex(/^\/[a-z/-]{0,100}$/),
   component: z.enum(['app', 'dashboard', 'auth', 'users', 'user_import', 'system_errors']).optional(),
 });
-export function clientTelemetryRouter(config: AuthConfig, lookup: SessionLookup, report: (incident: SafeIncident) => Promise<void>) {
+export function clientTelemetryRouter(config: AuthConfig, lookup: SessionLookup, report: (incident: SafeIncident) => Promise<boolean>) {
   const router = Router();
   router.use(endpoint, (_request, response, next) => {
     response.locals.requestId = randomUUID();
@@ -32,8 +32,12 @@ export function clientTelemetryRouter(config: AuthConfig, lookup: SessionLookup,
       response.status(400).json({ error: { code: 'INVALID_REQUEST', message_th: 'รูปแบบข้อมูลเหตุการณ์ไม่ถูกต้อง' }, request_id: response.locals.requestId });
       return;
     }
-    await report({ source: 'frontend', severity: 'error', errorCode: parsed.data.code,
+    const persisted = await report({ source: 'frontend', severity: 'error', errorCode: parsed.data.code,
       requestId: response.locals.requestId as string, pagePath: parsed.data.route, component: parsed.data.component });
+    if (!persisted) {
+      response.status(503).json({ error: { code: 'TELEMETRY_STORAGE_UNAVAILABLE', message_th: 'ไม่สามารถบันทึกข้อผิดพลาดได้ในขณะนี้' }, request_id: response.locals.requestId });
+      return;
+    }
     response.status(202).json({ data: { accepted: true }, meta: { request_id: response.locals.requestId } });
   });
   return router;

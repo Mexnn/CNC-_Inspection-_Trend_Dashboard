@@ -41,7 +41,7 @@ export interface ImportValidationResult {
 
 export type ImportStatus = 'validating' | 'awaiting_confirmation' | 'importing' | 'success' | 'partial' | 'validation_failed' | 'failed' | 'cancelled';
 export interface ImportBatchDto {
-  batch_id: string; uploaded_by_user_id: string; file_name: string; status: ImportStatus;
+  batch_id: string; uploaded_by_user_id: string; uploaded_by_employee_id: string | null; file_name: string; status: ImportStatus;
   started_at: string; preview_ready_at: string | null; last_activity_at: string;
   confirmed_at: string | null; finished_at: string | null; cancel_reason: string | null;
   total_rows: number; valid_rows: number; invalid_rows: number;
