@@ -1,18 +1,22 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { loadEnvFile } from 'node:process';
+import { readFileSync } from 'node:fs';
 import { hash } from 'bcrypt';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { assertProjectTarget, validateConfig } from '../config/config.js';
+import { validateConfig } from '../config/config.js';
+import { loadCentralEnv } from '../config/load-env.js';
 import { PrismaClient } from '../generated/prisma/client.js';
 
 async function main() {
-  const databaseFile = resolve(process.cwd(), '.env.database.local');
-  if (existsSync(databaseFile)) loadEnvFile(databaseFile);
-  const envFile = process.env.CNC_ENV_FILE ?? resolve(process.cwd(), '.env.local');
-  if (existsSync(envFile)) loadEnvFile(envFile);
+  loadCentralEnv();
   const config = validateConfig(process.env);
-  assertProjectTarget(config.databaseUrl);
+  // This command creates ONLY local test users in the original isolated Mock.
+  const target = new URL(config.databaseUrl);
+  if (process.env.NODE_ENV === 'production' ||
+      !['localhost','127.0.0.1'].includes(target.hostname) ||
+      target.port !== '55438' ||
+      decodeURIComponent(target.pathname.slice(1)) !== 'CNC-_Inspection-_Trend_Dashboard' ||
+      decodeURIComponent(target.username) !== 'cnc_web_app') {
+    throw new Error('Bootstrap test users may run only in the isolated local Mock');
+  }
   const secret = readFileSync(config.passwordFile, 'utf8');
   if (!secret || Buffer.byteLength(secret, 'utf8') > 72) throw new Error('Invalid password configuration');
   const adminHash = await hash(secret, 12);

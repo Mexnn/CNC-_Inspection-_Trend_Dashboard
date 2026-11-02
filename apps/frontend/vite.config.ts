@@ -1,4 +1,7 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig } from 'vite';
+import { readFileSync, existsSync } from 'node:fs';
+import { parseEnv } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { isLocalSubnetClient } from './config/dev-lan-access.ts';
@@ -13,15 +16,20 @@ const port = (value: string | undefined, fallback: number, name: string) => {
   return Number(actual);
 };
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
+export default defineConfig(() => {
+  // root configuration now supersedes separate app-level .env files
+  const configFile = process.env.CNC_ENV_FILE ?? fileURLToPath(new URL('../../.env', import.meta.url));
+  if (!existsSync(configFile)) throw new Error('Missing central Code/.env configuration');
+  const all = parseEnv(readFileSync(configFile, 'utf8'));
+  const env = Object.fromEntries(['WEB_BIND_HOST','WEB_PORT','API_PROXY_HOST','PORT']
+    .filter(key => all[key] !== undefined).map(key => [key, all[key]]));
   const get = (key: string) => process.env[key] ?? env[key];
   const webHost = get('WEB_BIND_HOST') ?? '0.0.0.0';
   if (!['0.0.0.0', '127.0.0.1', 'localhost'].includes(webHost)) throw new Error('Invalid WEB_BIND_HOST');
   const webPort = port(get('WEB_PORT'), 5173, 'WEB_PORT');
   const apiHost = get('API_PROXY_HOST') ?? '127.0.0.1';
   if (!['127.0.0.1', 'localhost'].includes(apiHost)) throw new Error('API proxy must target this PC');
-  const apiPort = port(get('API_PROXY_PORT'), 3000, 'API_PROXY_PORT');
+  const apiPort = port(get('PORT'), 3000, 'PORT');
 
   return {
     plugins: [react(), tailwindcss(), {

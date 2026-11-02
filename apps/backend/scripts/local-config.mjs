@@ -82,12 +82,24 @@ const localSchema = z.object({
   PUBLIC_APP_ORIGIN: z.string().url(), COOKIE_SECURE: z.literal('false'),
   SHARED_LOGIN_PASSWORD_FILE: z.string().min(1), NODE_ENV: z.literal('development'),
   PORT: z.coerce.number().int().min(1024).max(65535),
-}).strict();
+}).passthrough();
 
 function validatePassword(path) {
   assertPrivateFile(path);
   const password = readFileSync(path, 'utf8');
   if (!password || Buffer.byteLength(password, 'utf8') > 72) throw new Error('Existing shared password file is invalid');
+}
+
+function buildAppConfig(passwordFile) {
+  const normalizedPath = passwordFile.replaceAll('\\', '/');
+  if (/[\r\n"]/.test(normalizedPath)) throw new Error('Unsupported private password-file path');
+  return [
+    `JWT_ACCESS_SECRET=${randomBytes(32).toString('hex')}`,
+    `CSRF_SIGNING_SECRET=${randomBytes(32).toString('hex')}`,
+    'JWT_ISSUER=cnc-dashboard', 'JWT_AUDIENCE=cnc-dashboard-browser',
+    'PUBLIC_APP_ORIGIN=http://localhost:5173', 'COOKIE_SECURE=false',
+    `SHARED_LOGIN_PASSWORD_FILE="${normalizedPath}"`, 'NODE_ENV=development', 'PORT=3000',
+  ].join('\n') + '\n';
 }
 
 export function ensureLocalConfig({ output, passwordFile, dryRun = false }) {
@@ -97,7 +109,15 @@ export function ensureLocalConfig({ output, passwordFile, dryRun = false }) {
     const text = readFileSync(output, 'utf8');
     const names = text.split(/\r?\n/).filter((line) => line && !line.trim().startsWith('#')).map((line) => /^([A-Z_]+)=/.exec(line)?.[1]);
     if (names.some((name) => !name) || new Set(names).size !== names.length) throw new Error('Existing local configuration is invalid');
-    const parsed = localSchema.safeParse(parseEnv(text));
+    const existing = parseEnv(text);
+    if (Object.keys(existing).length === 1 && existing.DATABASE_URL) {
+      if (!['postgres:', 'postgresql:'].includes(new URL(existing.DATABASE_URL).protocol)) throw new Error('Invalid database-only configuration');
+      if (dryRun) return 'database-only';
+      writeFileSync(output, text.trimEnd() + '\n' + buildAppConfig(passwordFile));
+      assertPrivateFile(output, true);
+      return 'completed';
+    }
+    const parsed = localSchema.safeParse(existing);
     if (!parsed.success) throw new Error('Existing local configuration is invalid');
     const env = parsed.data;
     const origin = new URL(env.PUBLIC_APP_ORIGIN);
@@ -106,15 +126,7 @@ export function ensureLocalConfig({ output, passwordFile, dryRun = false }) {
     return 'reused';
   }
   if (dryRun) return 'missing';
-  const normalizedPath = passwordFile.replaceAll('\\', '/');
-  if (/[\r\n"]/.test(normalizedPath)) throw new Error('Unsupported private password-file path');
-  const contents = [
-    `JWT_ACCESS_SECRET=${randomBytes(32).toString('hex')}`,
-    `CSRF_SIGNING_SECRET=${randomBytes(32).toString('hex')}`,
-    'JWT_ISSUER=cnc-dashboard', 'JWT_AUDIENCE=cnc-dashboard-browser',
-    'PUBLIC_APP_ORIGIN=http://localhost:5173', 'COOKIE_SECURE=false',
-    `SHARED_LOGIN_PASSWORD_FILE="${normalizedPath}"`, 'NODE_ENV=development', 'PORT=3000',
-  ].join('\n') + '\n';
+  const contents = buildAppConfig(passwordFile);
   writePrivateFile(output, contents);
   return 'created';
 }

@@ -1,45 +1,52 @@
-# Frontend folder structure — React / Vite
+# Frontend — React / Vite
 
-The Frontend follows **feature-first ownership**. Runtime code, test code, and Vite configuration are separated to keep the source tree easy to navigate.
+The Frontend follows feature-first ownership. All runtime files live under
+`src/`; all `*.test.*` files live under `tests/`, not beside runtime code.
 
 ```text
 apps/frontend/
-├── config/
-│   └── dev-lan-access.ts              # Local LAN request policy, used by Vite
-├── src/
-│   ├── main.tsx                       # Only direct source entrypoint
-│   ├── app/                           # App shell / navigation
-│   ├── features/
-│   │   ├── auth/                      # Login UI
-│   │   ├── dashboard/                 # Filters, charts, dashboard API, demo overlay
-│   │   ├── users/                     # User management, profile cards
-│   │   ├── user-import/               # XLSX template, upload, preview, history
-│   │   └── system-errors/             # Admin read-only system error UI
-│   ├── lib/                           # Shared session client / telemetry
-│   └── styles/                        # Global CSS
-├── tests/                             # Tests are kept OUTSIDE runtime src/
-│   ├── app/
-│   ├── config/
-│   ├── dashboard/
-│   ├── lib/
-│   ├── user-import/
-│   └── users/
-├── public/                            # Runtime static assets
-├── .env.example                       # Public configuration keys only
-├── index.html
-├── vite.config.ts
-├── tsconfig.json
-└── package.json
+  config/             Vite LAN access policy
+  src/
+    main.tsx          app entry
+    app/              navigation and shell
+    features/
+      auth/            login
+      dashboard/       charts, filters and inspection records
+      users/           user admin
+      user-import/     Excel import/history/detail
+      system-errors/   real persisted admin incident report
+    lib/               session and shared clients
+    styles/            globals
+  tests/              app/config/dashboard/lib/user-import/users
+  public/             static assets
+  vite.config.ts      Development listener and same-origin API proxy
 ```
 
-## File ownership rules
+## Configuration
 
-- Place React components, scoped styles, API adapters and helpers inside the appropriate `src/features/<owner>/` folder. Shared, cross-feature code belongs in `src/lib/` only when needed.
-- Place all new Frontend `*.test.ts` and `*.test.tsx` files under `tests/<owner>/`; **do not mix test files into `src/`**. Backend tests remain separately under `apps/backend/tests/`.
-- Keep Vite-only LAN configuration code in `config/`. Maintain `src/main.tsx` as the only file at the source root. Do not create empty Placeholder folders or `.gitkeep` files.
-- `node_modules/` and `dist/` are generated/ignored directories. They are not source-code clutter and are automatically recreated by `npm ci` and `npm run build`.
-- Backend owners live in `apps/backend/src/modules/`, guarded Mock/DDL code in `database/`. The real i-Reporter SQL backups and private credentials must remain outside the Git repository.
-- Changes to folder paths must update every relative Import/CSS URL, test, configuration, and documentation link. Verify `npm run typecheck`, `npm test`, `npm run lint`, `npm run build` before accepting them.
-- The local-development presentation Outlier toggle does not change PostgreSQL data and must not be mistaken for verified factory records.
+**There is no Frontend-specific .env.** The single
+`Code/.env` file is the source of configuration for both Backend and
+Frontend development. `vite.config.ts` reads only an allowlist of
+`WEB_PORT`, `WEB_BIND_HOST`, `API_PROXY_HOST` and `PORT` (Backend).
+It does **not** expose `DATABASE_URL`, authentication keys or private
+passwords to the browser. See `Code/.env.example` for the contract.
 
-The current Project Hub is the canonical requirements source. This file describes the **actual** directory layout.
+Production serves the compiled `apps/frontend/dist` via HTTPS reverse
+proxy and forwards `/api` to a privately bound Backend. Vite dev server
+is only for development/LAN demos, not Production.
+
+## Code ownership and QA
+
+- Place components, services, scoped CSS and helpers under the relevant
+  `src/features/<owner>/` folder; keep common code in `src/lib/` only if
+  multiple features need it.
+- Add new Frontend tests only under `tests/<owner>/`.
+- Do not create placeholder-only folders or .gitkeep files.
+- `node_modules/` and `dist/` are generated, ignored files.
+- Protect SQL Backup/source inspection data and any login credentials
+  outside Git; use only approved Center Section SQL Backup for real
+  inspection-model/serial provenance.
+- Run `npm run typecheck`, `npm run lint`, `npm test` and
+  `npm run build` before accepting changes.
+
+The canonical Project Hub in `../../Project_Hub/` governs business rules.

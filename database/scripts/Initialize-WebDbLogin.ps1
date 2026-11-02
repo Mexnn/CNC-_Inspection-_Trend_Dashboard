@@ -11,8 +11,8 @@ if(-not $ConnectionFile){
 $connection=Import-Clixml -LiteralPath $ConnectionFile
 if ($connection.HostAddress -cne '127.0.0.1' -or $connection.Database -cne 'CNC-_Inspection-_Trend_Dashboard' -or $connection.SetupUser -cne 'cnc_mock_setup' -or $connection.Port -lt 1024 -or $connection.Port -gt 65535) { throw 'Unsafe target metadata.' }
 $codeRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$envFile=Join-Path $codeRoot 'apps/backend/.env.database.local'
-$envRelative='apps/backend/.env.database.local'
+$envFile=Join-Path $codeRoot '.env'
+$envRelative='.env'
 $gitOutput=& git -C $codeRoot check-ignore --quiet --no-index -- $envRelative 2>&1
 if($LASTEXITCODE -ne 0){throw 'Runtime env path is not gitignored; no secrets were created.'}
 $gitOutput=& git -C $codeRoot ls-files --error-unmatch -- $envRelative 2>&1

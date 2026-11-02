@@ -1,48 +1,57 @@
 # DashBoard_I-Reporter
 
-`Code/` เป็นรากพื้นที่โค้ดและ Git repository เตรียมโฟลเดอร์สำหรับพัฒนาตาม Project Hub §15; ก่อนเริ่มงานให้อ่านบริบทบนเครื่อง Local ที่ `../Project_Hub/AGENTS.md` และค้น Hub ฉบับล่าสุดด้วย Pattern `../Project_Hub/*Project_Hub_v*.md` โดยเทียบเลขชื่อไฟล์/Header รายละเอียดข้อกำหนดและหลักฐานตรวจรับอยู่ใน Hub
+Dashboard สำหรับการตรวจ CNC โดยใช้ React/Vite, Node.js/TypeScript, Prisma
+และ PostgreSQL พัฒนาจาก **Codebase ชุดเดียวกัน** สำหรับ Development และ Production
+(Production ต้องผ่าน Deployment/UAT ก่อนใช้งานจริง)
 
-`../Project_Hub/` (รวม Hub/AGENTS) และ `../data/` เป็น **Local-only ไม่รวมใน Git** ตามคำสั่งผู้ใช้ ทั้งสองอยู่ข้าง `Code/` และอยู่นอกราก Git; เครื่องใหม่ต้องรับบริบทและข้อมูลผ่านช่องทางแยก ไฟล์ Local เดิมคงอยู่
+## โครงสร้างไฟล์
 
-| โฟลเดอร์ | พื้นที่ |
-|---|---|
-| [`apps/frontend/src/`](apps/frontend/README.md) | Frontend แยกตาม Feature: `app/`, `features/auth/`, `features/dashboard/`, `features/users/`, `features/user-import/`, `features/system-errors/`, `lib/` และ `styles/` (ดู [โครงสร้างจริง](apps/frontend/README.md)) |
-| `apps/backend/src/`, `apps/backend/prisma/`, `apps/backend/tests/` | Backend, ORM mapping และการทดสอบโมดูล |
-| `apps/frontend/tests/`, `apps/backend/tests/` | ชุดตรวจสอบแยกจาก Runtime Source ไม่ปะปนกับ Components/Services |
-| `database/app-migrations/`, `database/checks/` | Reviewed website migrations และ schema checks |
-| `database/scripts/`, `../Project_Hub/reviews/scripts/` | เครื่องมือจัดการฐาน Mock ที่มี Guard และหลักฐาน QA แบบ Local-only |
-| `../Project_Hub/`, `../data/` | Local-only นอก Code: Hub/กฎ และไฟล์อ้างอิงเดิม ไม่รวม Git |
+- `apps/frontend/` — React Dashboard / User Admin / System Errors และ Tests
+- `apps/backend/` — Backend API, Worker, Auth, Import, DB ORM และ Tests
+- `database/` — Mapping, Schema และสคริปต์ฐานข้อมูลที่มี Guard
+- `.env.example` — รายการค่าที่ต้องตั้ง โดยไม่มีรหัสผ่าน
+- `.env` — **ไฟล์ตั้งค่าหลักเพียงไฟล์เดียว** สำหรับ Backend/Worker และ Vite Development
+- `DEPLOYMENT.md` — แนวทางติดตั้งแบบ Production/HTTPS/Reverse Proxy
+- `../Project_Hub/` — Project Hub / AGENTS / QA หลักฐาน (ไม่อยู่ใน Git)
+- `../system_Launcher/` — Windows BAT สำหรับรันเฉพาะเครื่อง (ไม่อยู่ใน Git)
+- `../data/` — ข้อมูลต้นฉบับและ SQL Backup ที่อนุญาต (ไม่อยู่ใน Git)
 
-สถานะ: มี npm workspaces, TypeScript strict และ ESLint ส่วนกลาง โดยจัด Frontend ตาม Feature และแยก Tests ออกจาก Runtime Source แล้ว; โฟลเดอร์ว่างที่เก็บไว้เผื่ออนาคต เช่น `packages/contracts/` และ `tests/e2e/` ถูกลบออก และจะสร้างใหม่เมื่อมีงานจริงเท่านั้น
+ไม่สร้างโฟลเดอร์เปล่าหรือวาง Test ปะปนกับ Runtime Source
 
-ใช้ Node.js 24 LTS และ npm 11 จากโฟลเดอร์ `Code/` ติดตั้ง dependencies ตาม lockfile:
+## การติดตั้งและรันเครื่องพัฒนา
 
-```sh
+จาก Code/:
+
+```powershell
 npm ci
-```
-
-เปิด Backend และ Frontend ในเทอร์มินัลแยกกัน โดยรันจาก `Code/`:
-
-```sh
 npm run dev:backend
-```
-
-```sh
 npm run dev:frontend
 ```
 
-Backend รับเฉพาะ local loopback บนพอร์ต 3000 โดยค่าเริ่มต้น; Frontend ใช้พอร์ต 5173 และเปิดจาก IP ปัจจุบันของเครื่องในวง LAN เดียวกันได้ (Vite local-subnet gate) ไม่ต้องฝัง IP เครื่องไว้ใน Source. หากพอร์ตถูกใช้งานอยู่ Vite จะไม่ย้ายพอร์ตอัตโนมัติ (`strictPort`); แก้ Port ด้วย Environment Configuration แล้ว Restart ตามคู่มือที่เกี่ยวข้อง.
+ตั้งค่า `Code/.env` จาก `Code/.env.example` ก่อนเริ่ม (ไฟล์จริงเก็บเป็น Private
+และถูก Git Ignore) PostgreSQL ที่ได้รับอนุมัติต้องพร้อมเชื่อมต่อแล้ว
+Backend ใช้ `PORT` และ `API_BIND_HOST` จากไฟล์กลาง
+Frontend ใช้ `WEB_PORT`, `WEB_BIND_HOST` และ Proxy ไปที่ Backend บนเครื่องเดียวกัน
+**ไม่ต้องใส่ IP Wi-Fi แบบ Hardcode**; ส่งลิงก์ LAN ปัจจุบันตามที่ Launcher แสดง
 
-ตรวจ Backend liveness โดยเรียก `GET http://localhost:3000/health/live`; เมื่อกระบวนการทำงานจะตอบ HTTP 200 และ JSON `{"status":"ok"}`. ผลนี้ตรวจเฉพาะว่ากระบวนการตอบสนอง ไม่ยืนยันการเชื่อมต่อฐานข้อมูล
+ระบบยังคง Login/RBAC, Origin/CSRF และการตรวจสิทธิ์ฐานข้อมูล
+ไฟล์ `.env` ไม่ถูกส่งไปยัง Browser และห้าม Commit รหัสผ่าน
 
-Vite ส่งคำขอที่ขึ้นต้นด้วย `/api` ไป Backend โดยคง prefix เดิม; **`/api/health/live` ไม่ใช่ endpoint ปัจจุบัน** และตอบ 404. Endpoint ตรวจ liveness ปัจจุบันคือ `/health/live` บน Backend โดยตรง
+## ตรวจสอบก่อนส่งงาน
 
-| คำสั่ง | การใช้งาน |
-|---|---|
-| `npm run dev:frontend` / `npm run dev:backend` | เริ่ม Frontend / Backend สำหรับพัฒนา |
-| `npm run lint` | ตรวจ JavaScript/TypeScript ด้วย ESLint ส่วนกลาง |
-| `npm run typecheck` | รัน `typecheck` ของทุก workspace |
-| `npm test` | รัน `test` ของทุก workspace |
-| `npm run build` | รัน `build` ของทุก workspace |
+```powershell
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
 
-Backend และ Frontend มี workspace manifests และสคริปต์สำหรับคำสั่งเหล่านี้แล้ว; การไม่มี workspace หรือสคริปต์ที่จำเป็นเป็นข้อผิดพลาด ไม่ถือว่า Test/Build ผ่าน
+การตรวจสอบ Schema/Seed ของฐาน Mock ใช้สคริปต์ Guard เฉพาะฐานแยกเท่านั้น
+ไม่ใช้แทนการย้ายฐาน Production และไม่เปลี่ยน SQL Backup ต้นฉบับ
+
+## การขึ้น Production
+
+อ่าน [DEPLOYMENT.md](DEPLOYMENT.md): Build Frontend ให้เป็น Static Site,
+รัน Backend/Worker เป็น Service และใช้ HTTPS Reverse Proxy จากเครือข่ายภายใน
+เปลี่ยนเฉพาะ `.env` และ Infrastructure ตามเครื่องใหม่ ไม่แก้ Business Logic
+การติดตั้ง Production จริงยังต้องได้รับอนุมัติและตรวจสอบกับระบบโรงงาน

@@ -14,8 +14,8 @@ let stage = 'preflight';
 try {
   if (process.platform !== 'win32' || process.argv.length !== 2) throw new Error('Windows local setup only');
   const files = defaultPrivateFiles();
-  const localFile = resolve(backendRoot, '.env.local');
-  const databaseFile = resolve(backendRoot, '.env.database.local');
+  const localFile = resolve(codeRoot, '.env');
+  const databaseFile = resolve(codeRoot, '.env');
   assertIgnoredDestination(codeRoot, localFile);
   assertIgnoredDestination(codeRoot, databaseFile);
   assertPrivateFile(files.connectionFile);
@@ -36,7 +36,7 @@ try {
   const status = ensureLocalConfig({ output: localFile, passwordFile: files.passwordFile });
   assertPrivateFile(databaseFile, true);
   const databaseEnv = parseEnv(readFileSync(databaseFile, 'utf8'));
-  if (Object.keys(databaseEnv).length !== 1 || !databaseEnv.DATABASE_URL) throw new Error('Unexpected database configuration');
+  if (!databaseEnv.DATABASE_URL) throw new Error('Database URL missing from single central configuration');
   stage = 'runtime connection verification';
   await verifySetupDatabase(databaseEnv.DATABASE_URL, projectTarget);
   process.stdout.write(`Local backend setup ready; private application configuration ${status}; database login verified.\n`);

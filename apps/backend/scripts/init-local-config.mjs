@@ -6,7 +6,7 @@ import { assertIgnoredDestination, defaultPrivateFiles, ensureLocalConfig } from
 try {
   if (process.argv.length > 3) throw new Error('Unexpected arguments');
   const backendRoot = fileURLToPath(new URL('..', import.meta.url));
-  const output = resolve(backendRoot, '.env.local');
+  const output = resolve(backendRoot, '../../.env');
   const passwordFile = process.argv[2] ?? defaultPrivateFiles().passwordFile;
   assertIgnoredDestination(resolve(backendRoot, '../..'), output);
   const result = ensureLocalConfig({ output, passwordFile });

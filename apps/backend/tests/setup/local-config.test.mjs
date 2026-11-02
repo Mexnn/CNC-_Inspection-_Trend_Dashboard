@@ -74,3 +74,16 @@ test('runtime guard rejects effective source MAINTAIN privilege', () => {
   assert.doesNotThrow(() => assertRuntimeIdentity(row, expected));
   assert.throws(() => assertRuntimeIdentity({ ...row, source_maintain: true }, expected));
 });
+
+test('database-only Code/.env is completed in place without touching its Database URL',()=>{
+ const f=fixture();
+ const dbUrl='postgresql://web_role:unchanged-secret@127.0.0.1:5432/plant_dashboard';
+ writePrivateFile(f.output,'DATABASE_URL='+dbUrl+'\n');
+ assert.equal(ensureLocalConfig({output:f.output,passwordFile:f.passwordFile,dryRun:true}),'database-only');
+ assert.equal(ensureLocalConfig({output:f.output,passwordFile:f.passwordFile}),'completed');
+ const combined=parseEnv(readFileSync(f.output,'utf8'));
+ assert.equal(combined.DATABASE_URL,dbUrl);
+ assert.equal(combined.NODE_ENV,'development');
+ assert.notEqual(combined.JWT_ACCESS_SECRET,combined.CSRF_SIGNING_SECRET);
+ assert.equal(ensureLocalConfig({output:f.output,passwordFile:f.passwordFile}),'reused');
+});
