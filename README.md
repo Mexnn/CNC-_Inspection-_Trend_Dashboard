@@ -1,57 +1,136 @@
-# DashBoard_I-Reporter
+# CNC Inspection Trend Dashboard
 
-Dashboard สำหรับการตรวจ CNC โดยใช้ React/Vite, Node.js/TypeScript, Prisma
-และ PostgreSQL พัฒนาจาก **Codebase ชุดเดียวกัน** สำหรับ Development และ Production
-(Production ต้องผ่าน Deployment/UAT ก่อนใช้งานจริง)
+เว็บแดชบอร์ดสำหรับติดตามและวิเคราะห์แนวโน้มผลการตรวจสอบชิ้นงาน CNC โดยแสดงข้อมูลจาก Check Sheet ในรูปแบบกราฟและตาราง เพื่อช่วยให้ค้นหา เปรียบเทียบ และติดตามผลตรวจได้สะดวกขึ้น
 
-## โครงสร้างไฟล์
+> **Project status:** อยู่ระหว่างการพัฒนาและทดสอบด้วยข้อมูลจำลอง (Mock Snapshot) ยังไม่ใช่ระบบ Production และยังไม่มีการเชื่อมข้อมูลสดจาก i-Reporter
 
-- `apps/frontend/` — React Dashboard / User Admin / System Errors และ Tests
-- `apps/backend/` — Backend API, Worker, Auth, Import, DB ORM และ Tests
-- `database/` — Mapping, Schema และสคริปต์ฐานข้อมูลที่มี Guard
-- `.env.example` — รายการค่าที่ต้องตั้ง โดยไม่มีรหัสผ่าน
-- `.env` — **ไฟล์ตั้งค่าหลักเพียงไฟล์เดียว** สำหรับ Backend/Worker และ Vite Development
-- `DEPLOYMENT.md` — แนวทางติดตั้งแบบ Production/HTTPS/Reverse Proxy
-- `../Project_Hub/` — Project Hub / AGENTS / QA หลักฐาน (ไม่อยู่ใน Git)
-- `../system_Launcher/` — Windows BAT สำหรับรันเฉพาะเครื่อง (ไม่อยู่ใน Git)
-- `../data/` — ข้อมูลต้นฉบับและ SQL Backup ที่อนุญาต (ไม่อยู่ใน Git)
+## ความสามารถหลัก
 
-ไม่สร้างโฟลเดอร์เปล่าหรือวาง Test ปะปนกับ Runtime Source
+- **Inspection Dashboard:** เลือก Section → วันที่บันทึกข้อมูล → Model → จุดตรวจ เพื่อดูผลตามเงื่อนไข
+- **CENTER / ARM:** รองรับจุดตรวจ CENTER 14 จุด และ ARM 35 จุด ส่วน BOOM ยังเป็นตัวเลือกที่ไม่พร้อมใช้งาน
+- **Measurement Trend:** กราฟแนวโน้มค่าตรวจจริงเทียบกับช่วง MIN/MAX พร้อมตารางผลตรวจและการแสดงค่าที่อยู่นอกเกณฑ์
+- **Choice Summary:** กราฟ Donut สรุปผล OK / NG
+- **Authentication & Roles:** เข้าสู่ระบบและแยกสิทธิ์ระหว่าง Admin กับ Viewer
+- **User Management:** Admin เพิ่ม แก้ไข และจัดการสถานะบัญชีผู้ใช้
+- **Bulk User Import:** นำเข้ารายชื่อผู้ใช้จากไฟล์ Excel ผ่านขั้นตอนดาวน์โหลด Template, ตรวจสอบข้อมูล, Preview, ยืนยัน และดูประวัติ
+- **System Error Logs:** Admin ค้นหาและดูบันทึกข้อผิดพลาดของระบบในรูปแบบอ่านอย่างเดียว
 
-## การติดตั้งและรันเครื่องพัฒนา
+ข้อมูลกราฟใช้รายการตรวจที่มีข้อมูลครบตามเงื่อนไข และแสดงรถล่าสุดสูงสุด **30 คันต่อ Section / Model / วัน** โดยไม่แก้ไขข้อมูลผลตรวจจากหน้าเว็บ
 
-จาก Code/:
+## Technology Stack
 
-```powershell
-npm ci
-npm run dev:backend
-npm run dev:frontend
+| Layer | Technology |
+|---|---|
+| Frontend | React, TypeScript, Vite, Tailwind CSS, Recharts |
+| Backend API | Node.js, TypeScript, Express, Zod |
+| Database | PostgreSQL, Prisma |
+| Excel processing | ExcelJS และ Background Worker |
+| Testing & tooling | Vitest, Node.js Test Runner, ESLint, TypeScript |
+
+## ภาพรวมสถาปัตยกรรม
+
+```text
+Browser
+  |
+  v
+React Frontend (Dashboard / Admin UI)
+  |
+  v
+Express REST API (Auth / Dashboard / Users / Imports / Error Logs)
+  |
+  +----> PostgreSQL (Inspection Snapshot + Application Data)
+  |
+  +----> Background Worker (Bulk User Import)
 ```
 
-ตั้งค่า `Code/.env` จาก `Code/.env.example` ก่อนเริ่ม (ไฟล์จริงเก็บเป็น Private
-และถูก Git Ignore) PostgreSQL ที่ได้รับอนุมัติต้องพร้อมเชื่อมต่อแล้ว
-Backend ใช้ `PORT` และ `API_BIND_HOST` จากไฟล์กลาง
-Frontend ใช้ `WEB_PORT`, `WEB_BIND_HOST` และ Proxy ไปที่ Backend บนเครื่องเดียวกัน
-**ไม่ต้องใส่ IP Wi-Fi แบบ Hardcode**; ส่งลิงก์ LAN ปัจจุบันตามที่ Launcher แสดง
+Frontend ติดต่อข้อมูลผ่าน API ไม่เชื่อมต่อ PostgreSQL โดยตรง ส่วนการอ่านผลตรวจ CNC ใช้ข้อมูล Snapshot และไม่มีระบบ Live Sync ในเวอร์ชันนี้
 
-ระบบยังคง Login/RBAC, Origin/CSRF และการตรวจสิทธิ์ฐานข้อมูล
-ไฟล์ `.env` ไม่ถูกส่งไปยัง Browser และห้าม Commit รหัสผ่าน
+## Project Structure
 
-## ตรวจสอบก่อนส่งงาน
+```text
+.
+├── apps/
+│   ├── frontend/
+│   │   ├── config/                 # Vite / Development network configuration
+│   │   ├── src/
+│   │   │   ├── app/                # Application shell และ navigation
+│   │   │   ├── features/
+│   │   │   │   ├── auth/           # Login
+│   │   │   │   ├── dashboard/      # Filters, charts, inspection tables
+│   │   │   │   ├── users/          # User management
+│   │   │   │   ├── user-import/    # Excel import และ history
+│   │   │   │   └── system-errors/  # System error report
+│   │   │   ├── lib/                # Shared frontend services
+│   │   │   └── styles/             # Global styles
+│   │   ├── tests/                  # Frontend tests
+│   │   └── vite.config.ts
+│   └── backend/
+│       ├── prisma/                 # Prisma schema
+│       ├── scripts/                # Backend setup utilities
+│       ├── src/
+│       │   ├── config/             # Runtime configuration
+│       │   ├── modules/            # Auth, dashboard, users, imports, errors
+│       │   ├── server.ts           # API entry point
+│       │   └── worker.ts           # Background worker entry point
+│       └── tests/                  # Backend and database integration tests
+├── database/
+│   ├── app-migrations/             # Reviewed application SQL migrations
+│   ├── checks/                     # Database validation and tests
+│   └── scripts/                    # Database maintenance utilities
+├── package.json                    # npm workspaces และ project scripts
+├── package-lock.json               # Dependency lockfile
+└── README.md
+```
 
-```powershell
-npm run typecheck
+## Run Locally
+
+**Prerequisites:** Node.js 24, npm 11 และ PostgreSQL ที่จัดเตรียมฐานข้อมูลและสิทธิ์สำหรับสภาพแวดล้อมทดสอบไว้แล้ว
+
+1. ติดตั้ง Dependencies จากราก Repository:
+
+   ```bash
+   npm ci
+   ```
+
+2. คัดลอก `.env.example` ที่ราก Repository เป็น `.env` เพื่อตั้งค่า Backend, Worker และ Frontend Development Proxy จาก **ไฟล์เดียว** โดยใช้ค่า PostgreSQL/Secrets ที่ได้รับอนุญาตเท่านั้น (`.env` เป็นไฟล์ส่วนตัวและไม่ส่งขึ้น Git)
+
+3. เปิด API และ Frontend ใน Terminal คนละหน้าต่าง:
+
+   ```bash
+   npm run dev:backend
+   ```
+
+   ```bash
+   npm run dev:frontend
+   ```
+
+4. เปิดเว็บที่ **http://localhost:5173/** โดย Backend ใช้พอร์ต **3000** เป็นค่าเริ่มต้น
+
+สำหรับการทดสอบฟีเจอร์ Bulk User Import ให้เปิด Worker แยกอีกหนึ่ง Terminal หลังตั้งค่า Backend และ Database สำเร็จ:
+
+```bash
+npm run worker --workspace=apps/backend
+```
+
+> การเปิด Frontend อย่างเดียวไม่เพียงพอสำหรับ Login และ Dashboard ที่ต้องใช้ API/Database; การตั้งค่าฐานข้อมูลหรือบัญชีทดสอบต้องดำเนินการเฉพาะสภาพแวดล้อมที่ได้รับอนุญาต
+
+## Deployment
+
+ใช้ Source Code ชุดเดียวสำหรับ Development และ Production โดยเปลี่ยน Configuration/Infrastructure ไม่ Hardcode IP หรือชื่อฐานข้อมูล ทดลองอ่านแนวทาง HTTPS Reverse Proxy, Backend/Worker Service, สิทธิ์ฐานข้อมูล และข้อกำหนด UAT ใน [DEPLOYMENT.md](DEPLOYMENT.md) ก่อนติดตั้งจริง
+
+## Quality Checks
+
+รันจากราก Repository:
+
+```bash
 npm run lint
+npm run typecheck
 npm test
 npm run build
 ```
 
-การตรวจสอบ Schema/Seed ของฐาน Mock ใช้สคริปต์ Guard เฉพาะฐานแยกเท่านั้น
-ไม่ใช้แทนการย้ายฐาน Production และไม่เปลี่ยน SQL Backup ต้นฉบับ
+คำสั่งเหล่านี้ใช้ตรวจ Source Code และ Build; การทดสอบที่ต้องต่อฐานข้อมูลต้องใช้ฐาน QA ที่แยกและเตรียมไว้สำหรับการทดสอบโดยเฉพาะ
 
-## การขึ้น Production
+---
 
-อ่าน [DEPLOYMENT.md](DEPLOYMENT.md): Build Frontend ให้เป็น Static Site,
-รัน Backend/Worker เป็น Service และใช้ HTTPS Reverse Proxy จากเครือข่ายภายใน
-เปลี่ยนเฉพาะ `.env` และ Infrastructure ตามเครื่องใหม่ ไม่แก้ Business Logic
-การติดตั้ง Production จริงยังต้องได้รับอนุมัติและตรวจสอบกับระบบโรงงาน
+**CNC Inspection Trend Dashboard** — Dashboard สำหรับการวิเคราะห์แนวโน้มคุณภาพงาน CNC
