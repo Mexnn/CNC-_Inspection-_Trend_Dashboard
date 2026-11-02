@@ -20,13 +20,12 @@ export function DashboardPage({onSessionExpired}:{onSessionExpired:()=>void}) {
    setLoading(true);setError(null);
    try {
     const nextSections=await dashboardService.sections(controller.signal);if(!active)return;setSections(nextSections);
-    if(!section){const first=nextSections.find(s=>s.available);if(first)setSection(first.id);return;}
+    if(!section)return;
     const [nextDates,nextPoints]=await Promise.all([dashboardService.dates(section,controller.signal),dashboardService.points(section,controller.signal)]);
     if(!active)return;setDates(nextDates);setPoints(nextPoints);
-    if(!date){if(nextDates.length)setDate([...nextDates].sort().at(-1) ?? '');return;}
+    if(!date)return;
     const nextModels=await dashboardService.models(section,date,controller.signal);if(!active)return;setModels(nextModels);
-    if(!model){if(nextModels.length)setModel(nextModels[0]);return;}
-    if(!point){const recommended=nextPoints.find(p=>p.kind==='measurement') ?? nextPoints[0];if(recommended)setPoint(recommended.point_id);return;}
+    if(!model || !point)return;
     const next=await dashboardService.result(section,date,model,point,controller.signal);
     if(active)setResult(next);
    } catch(e) {
@@ -49,10 +48,10 @@ export function DashboardPage({onSessionExpired}:{onSessionExpired:()=>void}) {
    <DashboardFilters sections={sections} section={section} dates={dates} date={date} models={models} model={model} points={points} point={point} onSection={selectSection} onDate={value=>{setDate(value);setModel('');setPoint('');setModels([]);setResult(null);}} onModel={value=>{setModel(value);setPoint('');setResult(null);}} onPoint={value=>{setPoint(value);setResult(null);}}/>
   </section>
   <section className="dashboard-analysis" aria-label="ผลการวิเคราะห์">
-   <div className="workspace-intro analysis-intro"><div><span className="section-kicker">02 <span>/</span> ผลการตรวจ</span><h2>{selectedPoint?.label ?? 'แนวโน้มการตรวจ CNC'}</h2><p>{hasSelection ? <>{section.toUpperCase()} <span aria-hidden="true">•</span> {model} <span aria-hidden="true">•</span> {thaiDate(date)}</> : 'กำลังเตรียมข้อมูลตามเงื่อนไขที่เลือก'}</p></div><div className="analysis-meta"><span className="analysis-meta-label">LATEST VALID VEHICLES</span><strong>{result?.count ?? '—'} <small>/ 30 คัน</small></strong></div></div>
-   {loading ? <div className="empty loading-state" role="status"><LoaderCircle className="spinning" size={28} aria-hidden="true"/><p>กำลังโหลดและตรวจความครบของข้อมูล…</p></div>
-    : error ? <div className="empty" role="alert"><p>ไม่สามารถโหลดข้อมูล Dashboard ได้</p><p>{error.message}</p>{error instanceof DashboardError && <p>รหัส: {error.code}{error.requestId ? ` · Request ID: ${error.requestId}` : ''}</p>}<button className="button primary" type="button" onClick={()=>setRetry(x=>x+1)}>ลองอีกครั้ง</button></div>
-    : !hasSelection ? <div className="empty dashboard-empty"><span className="empty-icon"><ListFilter size={30} aria-hidden="true"/></span><h2>ยังไม่พบข้อมูลสำหรับการวิเคราะห์</h2><p>เลือก Section, วันที่, Model และจุดตรวจเพื่อดูผล</p></div>
+   <div className="workspace-intro analysis-intro"><div><span className="section-kicker">02 <span>/</span> ผลการตรวจ</span><h2>{selectedPoint?.label ?? 'แนวโน้มการตรวจ CNC'}</h2><p>{hasSelection ? <>{section.toUpperCase()} <span aria-hidden="true">•</span> {model} <span aria-hidden="true">•</span> {thaiDate(date)}</> : 'เลือกเงื่อนไขให้ครบก่อนแสดงผลการตรวจ'}</p></div><div className="analysis-meta"><span className="analysis-meta-label">LATEST VALID VEHICLES</span><strong>{result?.count ?? '—'} <small>/ 30 คัน</small></strong></div></div>
+   {error ? <div className="empty" role="alert"><p>ไม่สามารถโหลดข้อมูล Dashboard ได้</p><p>{error.message}</p>{error instanceof DashboardError && <p>รหัส: {error.code}{error.requestId ? ` · Request ID: ${error.requestId}` : ''}</p>}<button className="button primary" type="button" onClick={()=>setRetry(x=>x+1)}>ลองอีกครั้ง</button></div>
+    : !hasSelection ? <div className="empty dashboard-empty" role="status"><span className="empty-icon"><ListFilter size={30} aria-hidden="true"/></span><h2>กรุณาเลือกเงื่อนไขก่อนแสดงผล</h2><p>เลือก Section → วันที่ → Model → จุดตรวจ ให้ครบเพื่อดูกราฟและตารางผลตรวจ</p></div>
+    : loading ? <div className="empty loading-state" role="status"><LoaderCircle className="spinning" size={28} aria-hidden="true"/><p>กำลังโหลดและตรวจความครบของข้อมูล…</p></div>
     : !result || result.count===0 ? <div className="empty dashboard-empty"><ChartNoAxesCombined size={32} aria-hidden="true"/><h2>ไม่พบรถที่มีข้อมูลครบตามเงื่อนไข</h2><p>ลองเลือกวันที่ รุ่น หรือจุดตรวจอื่นจากตัวกรองด้านบน</p></div>
     : <div className="dashboard-result"><Suspense fallback={<p role="status">กำลังโหลดกราฟ…</p>}>{result.kind==='measurement'?<MeasurementChart key={`${section}:${date}:${model}:${point}`} items={result.items}/>:<ChoiceChart key={`${section}:${date}:${model}:${point}`} result={result}/>}</Suspense></div>}
   </section>
