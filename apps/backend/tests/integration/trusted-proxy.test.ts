@@ -106,3 +106,31 @@ it('rejects auto-mode requests from untrusted peers and disallows HTTP in HTTPS-
   }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
  }
 });
+
+it('accepts localhost, numeric loopback and internal LAN browser origins automatically in Development without changing the static Production fallback', async () => {
+ const config=validateConfig({...baseConfig,NODE_ENV:'development',ALLOW_HTTP_PRODUCTION:'false'});
+ assert.equal(config.autoPublicOrigin,true);
+ assert.equal(config.allowProxyHttp,true,'Development can use HTTP without opting Production into HTTP');
+ assert.equal(config.secure,false);
+ const app=createApp([authRouter(config,store)],{autoPublicOrigin:config.autoPublicOrigin,trustedProxyIps:config.trustedProxyIps});
+ const server=app.listen(0,'127.0.0.1');await once(server,'listening');
+ const base='http://127.0.0.1:'+(server.address() as AddressInfo).port;
+ try {
+  for(const host of ['localhost:5173','127.0.0.1:5173','192.168.10.20:5173']){
+   const headers=browserHeaders(host,'http');
+   const csrf=await fetch(base+'/api/v1/auth/csrf',{headers});
+   assert.equal(csrf.status,200);
+   const cookie=csrf.headers.getSetCookie().find(x=>x.startsWith('csrf_nonce='));
+   assert.ok(cookie);
+   assert.doesNotMatch(cookie,/; Secure(?:;|$)/i);
+   const {csrfToken}=(await csrf.json()) as {csrfToken:string};
+   const browser={...headers,origin:'http://'+host,'x-csrf-token':csrfToken,cookie:cookie.split(';')[0],'content-type':'application/json'};
+   const invalid=await fetch(base+'/api/v1/auth/login',{method:'POST',headers:browser,body:'{}'});
+   assert.equal(invalid.status,400,'Valid same-origin request should reach payload validation');
+   const spoofed=await fetch(base+'/api/v1/auth/login',{method:'POST',headers:{...browser,origin:'http://outsider.invalid'},body:'{}'});
+   assert.equal(spoofed.status,403,'Cross-origin request must still be rejected');
+   const missingToken=await fetch(base+'/api/v1/auth/login',{method:'POST',headers:{...browser,'x-csrf-token':''},body:'{}'});
+   assert.equal(missingToken.status,403);
+  }
+ }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+});

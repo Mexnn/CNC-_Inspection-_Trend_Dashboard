@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { it } from 'node:test';
+import type { AddressInfo } from 'node:net';
+import { liveSql, createLiveRepository } from '../../src/modules/dashboard/live-repository.js';
+import { registry } from '../../src/modules/dashboard/point-registry.js';
+import { dashboardRouter } from '../../src/modules/dashboard/router.js';
+import { createApp } from '../../src/app.js';
+import { createAccessToken } from '../../src/modules/auth/security.js';
+
+it('builds read-only live SQL for both real source tables, latest per Serial, all points and all Models', () => {
+  for (const section of ['center','arm'] as const) {
+    const sql = liveSql(section);
+    assert.match(sql,/^WITH ranked AS/);
+    assert.ok(sql.includes(registry[section].table));
+    assert.match(sql,/ROW_NUMBER\(\) OVER/);
+    assert.match(sql,/PARTITION BY BTRIM/);
+    assert.match(sql,/WHERE rn=1 AND/);
+    assert.match(sql,/LIMIT 30/);
+    assert.match(sql,/ORDER BY sys_regist_time,rep_top_id/);
+    assert.ok(!sql.includes('$1'), 'Live view must not require Model/Date filters');
+    assert.ok(!/\b(UPDATE|DELETE|INSERT|ALTER|DROP)\b/.test(sql));
+    for (const point of registry[section].points) {
+      assert.ok(sql.includes(point.actual), 'All-point completeness must include every mapped point');
+      if (point.kind === 'measurement') {
+        assert.ok(sql.includes(point.min));
+        assert.ok(sql.includes(point.max));
+        assert.ok(sql.includes(point.std));
+      }
+    }
+  }
+  assert.match(liveSql('arm'),/IN \('0','1'\)/);
+  assert.match(liveSql('center'),/IN \(0,1\)/);
+  assert.match(liveSql('arm'),/= '1'/);
+  assert.match(liveSql('center'),/= 1/);
+});
+
+it('counts NG by vehicle and point without merging CENTER with ARM', async () => {
+  let called = 0;
+  const db = { query: async <T extends object>(sql: string, values: unknown[]): Promise<T[]> => {
+    assert.deepEqual(values,[]);
+    assert.match(sql,/LIMIT 30/);
+    called++;
+    return [
+      {rep_top_id:'1',serial:'S001',model:'Model A',registered_at_local:'2026-11-03T08:00:00.000000',ng_point_ids:[],invalid_bounds:false},
+      {rep_top_id:'2',serial:'S002',model:'Model B',registered_at_local:'2026-11-03T08:01:00.000000',ng_point_ids:sql.includes('report_1597')?['a1_lh_x']:['c1','c2'],invalid_bounds:false},
+      {rep_top_id:'3',serial:'S003',model:'Model C',registered_at_local:'2026-11-03T08:02:00.000000',ng_point_ids:[],invalid_bounds:true},
+    ] as T[];
+  }};
+  const repo = createLiveRepository(db);
+  const center = await repo.snapshot('center');
+  const arm = await repo.snapshot('arm');
+  assert.equal(called,2);
+  assert.deepEqual([center.count,center.ok_count,center.ng_count,center.unknown_count],[3,1,1,1]);
+  assert.equal(center.top_defects.length,2);
+  assert.ok(center.top_defects.some(p=>p.point_id==='c1'));
+  assert.equal(center.latest_registered_at_local,'2026-11-03T08:02:00.000000');
+  assert.equal(center.vehicles[1].defects.length,2);
+  assert.deepEqual([arm.count,arm.ok_count,arm.ng_count,arm.unknown_count],[3,1,1,1]);
+  assert.deepEqual(arm.top_defects.map(p=>p.point_id),['a1_lh_x']);
+});
+
+it('protects /live for Viewer and enforces validated section without changing Detailed Analysis gates', async () => {
+  const config = {accessSecret:'a'.repeat(64),issuer:'test',audience:'test'};
+  let active = true;
+  const queries: string[] = [];
+  const server = createApp([dashboardRouter(config,async()=>active?{userId:'1',employeeId:'00001',fullName:'Test',role:'viewer',isActive:true}:null,{
+    query:async <T extends object>(sql:string):Promise<T[]>=>{queries.push(sql);return [];}
+  })]).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/dashboard`;
+  const headers={cookie:`access_token=${createAccessToken('1','sid',config)}`};
+  try {
+    assert.equal((await fetch(`${base}/live?section=center`)).status,401);
+    assert.equal((await fetch(`${base}/live`,{headers})).status,400);
+    assert.equal((await fetch(`${base}/live?section=boom`,{headers})).status,400);
+    assert.equal((await fetch(`${base}/live?section=center&date=2026-11-03`,{headers})).status,400);
+    for(const section of ['center','arm'] as const){
+      const r=await fetch(`${base}/live?section=${section}`,{headers});
+      assert.equal(r.status,200);
+      assert.equal(r.headers.get('cache-control'),'no-store');
+      const body=await r.json() as {data:{section:string;count:number;vehicles:unknown[]}};
+      assert.equal(body.data.section,section);
+      assert.equal(body.data.count,0);
+      assert.deepEqual(body.data.vehicles,[]);
+    }
+    assert.equal(queries.length,2);
+    const details=await fetch(`${base}/result?section=center&date=2026-11-03&model=A`,{headers});
+    assert.equal(details.status,400,'Detailed Analysis still requires manual point selection');
+    active=false;
+    assert.equal((await fetch(`${base}/live?section=center`,{headers})).status,401);
+  } finally { await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve())); }
+});

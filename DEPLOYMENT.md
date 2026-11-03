@@ -8,6 +8,19 @@ Development and Production. Moving to a new server changes the deployment's
 The Production environment has not been deployed or UAT-approved in this
 Project, so this is an operator checklist, not a claim of Production readiness.
 
+## Development browser Origin (automatic)
+
+Keep `PUBLIC_APP_ORIGIN=auto` and `COOKIE_SECURE=auto` together in the single
+private `Code/.env`. Vite's same-origin `/api` proxy supplies the browser-facing
+`X-Forwarded-Host` and `X-Forwarded-Proto` from the active request, so authorized
+`localhost`, `127.0.0.1` and actual LAN IPv4 URLs work without editing an IP
+or domain in Source Code or restarting for a workstation IP change. The Backend
+trusts these headers only from an explicitly trusted ingress peer and still
+requires Origin and CSRF token checks. The API proxy's loopback address is only
+the internal Backend hop, not a fixed public URL. These Development settings do
+not make Vite a Production server; factory ingress must enforce Host allowlisting
+and overwrite untrusted forwarded headers.
+
 ## One active configuration
 
 - Copy `Code/.env.example` to a new private `Code/.env` on that server.
