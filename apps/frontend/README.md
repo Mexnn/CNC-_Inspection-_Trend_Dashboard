@@ -31,8 +31,8 @@ Frontend development. `vite.config.ts` reads only an allowlist of
 It does **not** expose `DATABASE_URL`, authentication keys or private
 passwords to the browser. See `Code/.env.example` for the contract.
 
-Production serves the compiled `apps/frontend/dist` via HTTPS reverse
-proxy and forwards `/api` to a privately bound Backend. Vite dev server
+Production serves the compiled `apps/frontend/dist` via an approved internal reverse
+proxy (HTTPS preferred; factory-authorized HTTP/HTTPS auto-detection via `PUBLIC_APP_ORIGIN=auto` and trusted forwarded headers) and forwards `/api` to a privately bound Backend. Vite dev server
 is only for development/LAN demos, not Production.
 
 ## Code ownership and QA
@@ -49,4 +49,4 @@ is only for development/LAN demos, not Production.
 - Run `npm run typecheck`, `npm run lint`, `npm test` and
   `npm run build` before accepting changes.
 
-The canonical Project Hub in `../../Project_Hub/` governs business rules.
+The Business Rules are controlled by separately maintained internal project documentation; do not publish private project notes as part of the frontend build.

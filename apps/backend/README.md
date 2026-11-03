@@ -43,12 +43,12 @@ identity checks; this does not make them Production tooling.
 
 ## Production requirements
 
-- `NODE_ENV=production`, HTTPS `PUBLIC_APP_ORIGIN`, `COOKIE_SECURE=true`,
-  and a real `DB_EXPECTED_OWNER` in the **single** private `Code/.env`.
+- Production can use a fixed HTTPS Origin, or dynamic Trusted Proxy mode with `PUBLIC_APP_ORIGIN=auto`, `COOKIE_SECURE=auto`, `ALLOW_HTTP_PRODUCTION=true` (factory-approved HTTP/HTTPS) and optional `TRUSTED_PROXY_IPS` (defaults to loopback). `API_BIND_HOST=auto` selects loopback for same-server ingress or the sole available private IPv4 interface for remote trusted ingress; multi-NIC servers require explicit private-interface configuration. Do not expose the Backend directly. The proxy must overwrite forwarded host/proto headers; never trust arbitrary client-supplied values.
+- Set a real `DB_EXPECTED_OWNER` in the **single** private `Code/.env`.
 - Install dependencies and build with `npm ci` and `npm run build`. Run
   `node apps/backend/dist/server.js` and
   `node apps/backend/dist/worker.js` as supervised services when required.
-- Use an approved HTTPS reverse proxy on the internal network to serve the
+- Use an approved HTTP/HTTPS reverse proxy on the internal network to serve the
   built `apps/frontend/dist/` and forward `/api` to private Backend.
   **Do not use Vite's development server for Production.**
 - Keep Login, Admin/Viewer, Origin/CSRF, cookie protection and DB role

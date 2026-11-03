@@ -6,6 +6,7 @@ import { PrismaClient } from './generated/prisma/client.js';
 import { createImportStorage } from './modules/user-import/storage.js';
 import { runImportWorker } from './modules/user-import/run-worker.js';
 import { createSystemErrorLogger } from './modules/system-errors/logger.js';
+import { settleWorkerOperation } from './worker-failure.js';
 
 async function main() {
   loadCentralEnv();
@@ -16,8 +17,10 @@ async function main() {
     assertRuntimeDatabaseIdentity(identity, config);
     await runImportWorker(db, config.databaseUrl, await createImportStorage(process.env.CNC_IMPORT_DIRECTORY), readFileSync(config.passwordFile, 'utf8'));
   } catch {
-    await createSystemErrorLogger(db)({ source: 'worker', severity: 'critical', errorCode: 'WORKER_RUNTIME_FAILED', component: 'user_import' });
+    // If PostgreSQL is down, incident persistence itself may reject or never resolve.
+    // A failed incident must not suppress the original fatal Worker error.
+    await settleWorkerOperation(() => createSystemErrorLogger(db)({ source: 'worker', severity: 'critical', errorCode: 'WORKER_RUNTIME_FAILED', component: 'user_import' }));
     throw new Error('Worker stopped');
-  } finally { await db.$disconnect(); }
+  } finally { await settleWorkerOperation(() => db.$disconnect()); }
 }
-main().catch(() => { process.stderr.write('User import worker stopped; check private configuration and safe worker logs.\n'); process.exitCode = 1; });
+main().catch(() => { process.stderr.write('User import worker stopped; check private configuration and safe worker logs.\n'); process.exit(1); });

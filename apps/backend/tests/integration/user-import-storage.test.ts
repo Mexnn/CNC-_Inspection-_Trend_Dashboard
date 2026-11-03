@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -35,4 +35,25 @@ test('private immutable snapshot verifies XLSX and snapshot hashes and cleans on
     await store.remove('1');
     assert.deepEqual(await readdir(root), []);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('rejects substituted batch directories and never follows directory junctions or symlinks', async (t) => {
+ const scratch=await mkdtemp(join(tmpdir(),'cnc-storage-adversarial-'));
+ const root=join(scratch,'store');
+ const external=join(scratch,'external');
+ try {
+  const {mkdir, lstat}=await import('node:fs/promises');
+  await mkdir(external);
+  const storage=await createImportStorage(root);
+  await writeFile(join(external,'important.txt'),'do not delete this');
+  try {await symlink(external,join(root,'1'),process.platform==='win32'?'junction':'dir');}
+  catch(error) {
+   if (['EPERM','EACCES','ENOTSUP'].includes((error as NodeJS.ErrnoException).code??'')){t.skip('OS denied creation of test-only symlink');return;}
+   throw error;
+  }
+  assert.equal((await lstat(join(root,'1'))).isSymbolicLink(),true);
+  await assert.rejects(storage.read('1','0'.repeat(64)),/Unsafe batch directory/);
+  await assert.rejects(storage.remove('1'),/Unsafe batch directory/);
+  assert.equal((await readFile(join(external,'important.txt'),'utf8')),'do not delete this');
+ } finally {await rm(scratch,{recursive:true,force:true});}
 });

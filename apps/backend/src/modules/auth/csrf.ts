@@ -4,8 +4,9 @@ import { isIP } from 'node:net';
 import cookieParser from 'cookie-parser';
 import { Router, type Request } from 'express';
 import { createCsrfToken, verifyCsrfToken } from './security.js';
+import { resolvePublicRequest, type PublicRequestConfig } from './public-request.js';
 
-interface CsrfConfig { origin: string; secret: string; secure: boolean; allowLanOrigins?: boolean }
+interface CsrfConfig extends PublicRequestConfig { secret: string; allowLanOrigins?: boolean }
 
 function privateIpv4(host: string): boolean {
   if (isIP(host) !== 4) return false;
@@ -29,8 +30,10 @@ function permittedOrigin(request: Request, config: CsrfConfig): boolean {
     if (!referer) return false;
     try { claimedOrigin = new URL(referer).origin; } catch { return false; }
   }
-  if (claimedOrigin === config.origin) return true;
-  if (!config.allowLanOrigins || config.secure) return false;
+  const publicRequest = resolvePublicRequest(request, config);
+  if (!publicRequest) return false;
+  if (claimedOrigin === publicRequest.origin) return true;
+  if (config.autoPublicOrigin || !config.allowLanOrigins || config.secure) return false;
   try {
     const expected = new URL(config.origin);
     const claimed = new URL(claimedOrigin);
@@ -51,9 +54,11 @@ export function csrfProtection(config: CsrfConfig, sessionBinding: (request: Req
   const router = Router();
   router.use(cookieParser());
   router.get('/api/v1/auth/csrf', (request, response) => {
+    const publicRequest = resolvePublicRequest(request, config);
+    if (!publicRequest) { response.status(403).json({ error: { code: 'UNTRUSTED_PROXY', message: 'Request rejected' } }); return; }
     const existing: unknown = request.cookies?.csrf_nonce;
     const nonce = typeof existing === 'string' && /^[A-Za-z0-9_-]{43}$/.test(existing) ? existing : randomBytes(32).toString('base64url');
-    response.cookie('csrf_nonce', nonce, { httpOnly: true, secure: config.secure, sameSite: 'lax', path: '/api/v1' });
+    response.cookie('csrf_nonce', nonce, { httpOnly: true, secure: publicRequest.secure, sameSite: 'lax', path: '/api/v1' });
     response.set('Cache-Control', 'no-store').json({ csrfToken: createCsrfToken(nonce, sessionBinding(request), config.secret) });
   });
   router.use((request, response, next) => {

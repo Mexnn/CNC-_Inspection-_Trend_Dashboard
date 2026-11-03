@@ -236,7 +236,7 @@ Guard ตรวจ effective `MAINTAIN` ของ PostgreSQL 18 ด้วย แ
 แล้ว rollback โดยไม่ GRANT สิทธิ์จริง:
 
 ```powershell
-pwsh -NoProfile -NonInteractive -File database/checks/Test-WebDbPrivilegeGuard.ps1 -ConnectionFile 'C:/Users/trainee_IT/AppData/Local/cnc-dashboard-mock-20261027-ready/connection.private.xml'
+pwsh -NoProfile -NonInteractive -File database/checks/Test-WebDbPrivilegeGuard.ps1 -ConnectionFile 'C:/private/mock/connection.private.xml'
 ```
 
 เครื่องอื่นยังไม่ได้ทดสอบจริง. ก่อน provision ต้องมี PostgreSQL และ provisioner
@@ -251,7 +251,7 @@ setup ไม่มี password. ไม่เปลี่ยนข้อยกเ
 หลังเริ่ม Windows ใหม่ ให้เปิดคลัสเตอร์เดิมด้วยคำสั่งต่อไปนี้จาก Code:
 
 ```powershell
-./database/scripts/Start-MockDatabase.ps1 -ConnectionFile 'C:/Users/trainee_IT/AppData/Local/cnc-dashboard-mock-20261027-ready/connection.private.xml'
+./database/scripts/Start-MockDatabase.ps1 -ConnectionFile 'C:/private/mock/connection.private.xml'
 ```
 
 สคริปต์เช็ก pg_ctl status; ถ้าเปิดอยู่จะไม่ stop/restart. ถ้าปิดจึงตรวจ port ว่าง

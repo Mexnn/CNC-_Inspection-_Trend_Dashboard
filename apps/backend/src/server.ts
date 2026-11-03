@@ -46,7 +46,7 @@ async function main() {
   const imports = createImportService(createImportRepository(db), await createImportStorage(process.env.CNC_IMPORT_DIRECTORY));
   apiLock.assertAlive();
   const incidentWriter = createSystemErrorLogger(db);
-  const app = createApp([userImportRouter(config, auth.lookup, imports), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, {query: (sql,values)=>db.$queryRawUnsafe(sql,...values)}), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, createSystemErrorRepository(db)), clientTelemetryRouter(config, auth.lookup, incidentWriter)]);
+  const app = createApp([userImportRouter(config, auth.lookup, imports), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, {query: (sql,values)=>db.$queryRawUnsafe(sql,...values)}), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, createSystemErrorRepository(db)), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, trustedProxyIps: config.trustedProxyIps });
   app.locals.systemIncidentWriter = incidentWriter;
   startupStep = 'http-listener';
   // Backend is private; LAN browsers access it through the Frontend's same-origin /api proxy.

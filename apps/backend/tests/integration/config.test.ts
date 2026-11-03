@@ -16,9 +16,10 @@ const base = {
   NODE_ENV: 'development',
 };
 
-it('validates private Backend binding and production HTTPS without hardcoding a particular LAN IP', () => {
+it('validates private Backend binding and guarded Production HTTP/HTTPS modes', () => {
   assert.equal(validateConfig(base).secure, false);
   assert.equal(validateConfig(base).apiBindHost, '127.0.0.1');
+  assert.equal(validateConfig({...base,API_BIND_HOST:'auto'}).apiBindHost,'127.0.0.1');
   assert.equal(validateConfig({...base, API_BIND_HOST:'localhost'}).apiBindHost, 'localhost');
   assert.throws(() => validateConfig({...base, API_BIND_HOST:'0.0.0.0'}), /public API binding/);
   assert.equal(validateConfig(base).allowLanOrigins, true);
@@ -26,6 +27,15 @@ it('validates private Backend binding and production HTTPS without hardcoding a 
   assert.equal(validateConfig({...base,NODE_ENV:'production',COOKIE_SECURE:'true',PUBLIC_APP_ORIGIN:'https://plant.intranet.example'}).allowLanOrigins, false);
   assert.throws(() => validateConfig({...base,NODE_ENV:'production',DB_EXPECTED_OWNER:undefined,COOKIE_SECURE:'true',PUBLIC_APP_ORIGIN:'https://plant.intranet.example'}));
   assert.throws(() => validateConfig({...base,NODE_ENV:'production'}));
+  const httpFactory={...base,NODE_ENV:'production',PUBLIC_APP_ORIGIN:'http://inspection.factory.example',COOKIE_SECURE:'false',ALLOW_HTTP_PRODUCTION:'true'};
+  assert.equal(validateConfig(httpFactory).httpProductionApproved,true);
+  assert.equal(validateConfig(httpFactory).secure,false);
+  assert.throws(() => validateConfig({...httpFactory,ALLOW_HTTP_PRODUCTION:'false'}), /HTTP production/);
+  assert.throws(() => validateConfig({...httpFactory,COOKIE_SECURE:'true'}), /HTTP production/);
+  assert.throws(() => validateConfig({...httpFactory,DB_EXPECTED_OWNER:undefined}), /owner/);
+  assert.throws(() => validateConfig({...httpFactory,PUBLIC_APP_ORIGIN:'https://inspection.factory.example',COOKIE_SECURE:'false'}), /HTTPS production/);
+  assert.throws(() => validateConfig({...httpFactory,PUBLIC_APP_ORIGIN:'https://inspection.factory.example',COOKIE_SECURE:'true'}), /HTTPS production/);
+  assert.equal(validateConfig({...httpFactory,PUBLIC_APP_ORIGIN:'https://inspection.factory.example',COOKIE_SECURE:'true',ALLOW_HTTP_PRODUCTION:'false'}).secure,true);
   assert.throws(() => validateConfig({...base,JWT_ACCESS_SECRET:'short'}));
   assert.throws(() => validateConfig({...base,CSRF_SIGNING_SECRET:base.JWT_ACCESS_SECRET}));
   assert.throws(() => validateConfig({...base,PUBLIC_APP_ORIGIN:'http://untrusted.example/path'}));
@@ -44,4 +54,24 @@ it('checks actual runtime DB identity and refuses privileged roles without a fix
   {...record,db:'inspection_prod',username:'web_runtime',owner:'production_owner',marker:null},
   validateConfig({...base,DATABASE_URL:'postgresql://web_runtime@10.20.3.6:5432/inspection_prod',DB_EXPECTED_OWNER:'production_owner',DB_EXPECTED_MARKER:undefined,NODE_ENV:'production',COOKIE_SECURE:'true',PUBLIC_APP_ORIGIN:'https://inspection.company.example'})
  ));
+});
+
+it('permits automatic Host/Protocol mode only with paired cookie auto and trusted proxy IPs', () => {
+ const auto={...base,NODE_ENV:'production',PUBLIC_APP_ORIGIN:'auto',COOKIE_SECURE:'auto',ALLOW_HTTP_PRODUCTION:'true'};
+ const runtime=validateConfig(auto);
+ assert.equal(runtime.autoPublicOrigin,true);
+ assert.equal(runtime.allowProxyHttp,true);
+ assert.equal(runtime.secure,false);
+ assert.deepEqual(runtime.trustedProxyIps,['127.0.0.1','::1']);
+ assert.equal(validateConfig({...auto,ALLOW_HTTP_PRODUCTION:'false'}).allowProxyHttp,false);
+ assert.throws(()=>validateConfig({...auto,COOKIE_SECURE:'true'}),/Auto proxy mode/);
+ assert.throws(()=>validateConfig({...auto,PUBLIC_APP_ORIGIN:'http://plant.example'}),/Auto proxy mode/);
+ assert.equal(validateConfig({...auto,API_BIND_HOST:'auto'}).apiBindHost,'127.0.0.1');
+ assert.equal(validateConfig({...auto,API_BIND_HOST:'10.20.3.7'}).apiBindHost,'10.20.3.7');
+ assert.throws(()=>validateConfig({...auto,API_BIND_HOST:'0.0.0.0'}),/private Backend/);
+ assert.throws(()=>validateConfig({...auto,API_BIND_HOST:'8.8.8.8'}),/private Backend/);
+ assert.throws(()=>validateConfig({...auto,API_BIND_HOST:'factory.example'}),/Invalid API_BIND_HOST/);
+ assert.throws(()=>validateConfig({...auto,TRUSTED_PROXY_IPS:'0.0.0.0'}),/trusted proxy/);
+ assert.throws(()=>validateConfig({...auto,TRUSTED_PROXY_IPS:'any'}),/trusted proxy/);
+ assert.deepEqual(validateConfig({...auto,TRUSTED_PROXY_IPS:'10.20.0.5,::1'}).trustedProxyIps,['10.20.0.5','::1']);
 });

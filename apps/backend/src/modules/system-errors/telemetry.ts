@@ -20,7 +20,7 @@ export function clientTelemetryRouter(config: AuthConfig, lookup: SessionLookup,
     response.locals.requestId = randomUUID();
     response.set('Cache-Control', 'no-store').set('X-Request-ID', response.locals.requestId as string);
     next();
-  }, requireSession(config, lookup), csrfProtection({ origin: config.origin, secret: config.csrfSecret, secure: config.secure, allowLanOrigins: config.allowLanOrigins }, request => {
+  }, requireSession(config, lookup), csrfProtection({ ...config, secret: config.csrfSecret }, request => {
     const token: unknown = request.cookies?.access_token;
     return typeof token === 'string' ? verifyAccessToken(token, config)?.sessionId ?? 'anonymous' : 'anonymous';
   }));
@@ -32,8 +32,14 @@ export function clientTelemetryRouter(config: AuthConfig, lookup: SessionLookup,
       response.status(400).json({ error: { code: 'INVALID_REQUEST', message_th: 'รูปแบบข้อมูลเหตุการณ์ไม่ถูกต้อง' }, request_id: response.locals.requestId });
       return;
     }
-    const persisted = await report({ source: 'frontend', severity: 'error', errorCode: parsed.data.code,
-      requestId: response.locals.requestId as string, pagePath: parsed.data.route, component: parsed.data.component });
+    let persisted: boolean;
+    try {
+      persisted = await report({ source: 'frontend', severity: 'error', errorCode: parsed.data.code,
+        requestId: response.locals.requestId as string, pagePath: parsed.data.route, component: parsed.data.component });
+    } catch {
+      // A rejected DB writer must never masquerade as a successfully persisted incident.
+      persisted = false;
+    }
     if (!persisted) {
       response.status(503).json({ error: { code: 'TELEMETRY_STORAGE_UNAVAILABLE', message_th: 'ไม่สามารถบันทึกข้อผิดพลาดได้ในขณะนี้' }, request_id: response.locals.requestId });
       return;

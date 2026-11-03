@@ -61,3 +61,19 @@ test('telemetry does not claim 202 accepted when the database writer cannot pers
   assert.equal(JSON.stringify(body).includes('password'),false);
  }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
 });
+
+test('telemetry returns 503 rather than 202 or 500 when the database writer rejects',async()=>{
+ const config={accessSecret:'a'.repeat(64),issuer:'qa',audience:'qa',origin:'http://localhost:5173',csrfSecret:'b'.repeat(64),secure:false};
+ const route=clientTelemetryRouter(config,async()=>({userId:'1',employeeId:'001',fullName:'Test',role:'admin',isActive:true}),async()=>{throw new Error('private simulated database failure');});
+ const server=createApp([route]).listen(0,'127.0.0.1');await once(server,'listening');
+ const nonce='q'.repeat(43),token=createAccessToken('1','sid',config);
+ const url='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/api/v1/telemetry/client-errors';
+ try {
+  const result=await fetch(url,{method:'POST',headers:{origin:config.origin,'content-type':'application/json',cookie:'access_token='+token+'; csrf_nonce='+nonce,'x-csrf-token':createCsrfToken(nonce,'sid',config.csrfSecret)},body:JSON.stringify({code:'CLIENT_API_FAILURE',route:'/',component:'dashboard'})});
+  assert.equal(result.status,503);
+  const body=await result.json() as {error:{code:string};request_id:string};
+  assert.equal(body.error.code,'TELEMETRY_STORAGE_UNAVAILABLE');
+  assert.equal(body.request_id,result.headers.get('x-request-id'));
+  assert.ok(!JSON.stringify(body).includes('private simulated database'));
+ } finally {await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+});

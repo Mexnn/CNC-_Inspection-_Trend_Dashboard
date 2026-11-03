@@ -141,3 +141,29 @@ it('does not lock employees after repeated successful or incorrect logins', asyn
     await new Promise<void>((resolve,reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
+
+it('limits repeated failed refresh requests with 429 while keeping Login unthrottled and CSRF-protected',async()=>{
+ const store:AuthStore={login:async()=>null,refresh:async()=>null,logout:async()=>{},lookup:async()=>null};
+ const app=express();app.use(express.json());
+ const config={origin:'http://localhost:5173',csrfSecret:'b'.repeat(64),secure:false,accessSecret:'a'.repeat(64),issuer:'issuer',audience:'audience'};
+ app.use(authRouter(config,store));
+ const server=app.listen(0,'127.0.0.1');await once(server,'listening');
+ const base='http://127.0.0.1:'+(server.address() as AddressInfo).port;
+ try{
+  const pre=await fetch(base+'/api/v1/auth/refresh',{method:'POST',headers:{origin:config.origin}});
+  assert.equal(pre.status,403);
+  const nonce=await fetch(base+'/api/v1/auth/csrf');
+  const token=(await nonce.json() as {csrfToken:string}).csrfToken;
+  const cookie=nonce.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie);
+  const headers={origin:config.origin,cookie,'x-csrf-token':token};
+  for(let n=0;n<50;n++){
+   assert.equal((await fetch(base+'/api/v1/auth/refresh',{method:'POST',headers})).status,401);
+  }
+  const limited=await fetch(base+'/api/v1/auth/refresh',{method:'POST',headers});
+  assert.equal(limited.status,429);
+  assert.ok(Number(limited.headers.get('retry-after'))>0);
+  const login=await fetch(base+'/api/v1/auth/login',{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({employee_id:'00001',password:'incorrect'})});
+  assert.equal(login.status,401,'The refresh limiter must not cause Login lockout');
+ } finally {await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+});

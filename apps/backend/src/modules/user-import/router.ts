@@ -32,7 +32,7 @@ export function userImportRouter(config: AuthConfig, lookup: SessionLookup, serv
       return json(body);
     };
     next();
-  }, requireSession(config, lookup), requireAdmin, csrfProtection({ origin: config.origin, secret: config.csrfSecret, secure: config.secure, allowLanOrigins: config.allowLanOrigins }, request => {
+  }, requireSession(config, lookup), requireAdmin, csrfProtection({ ...config, secret: config.csrfSecret }, request => {
     const token: unknown = request.cookies?.access_token;
     return typeof token === 'string' ? verifyAccessToken(token, config)?.sessionId ?? 'anonymous' : 'anonymous';
   }));
