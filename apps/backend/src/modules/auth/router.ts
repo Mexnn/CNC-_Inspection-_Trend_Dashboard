@@ -4,6 +4,7 @@ import { loginSchema } from '../users/validation.js';
 import { csrfProtection } from './csrf.js';
 import { resolvePublicRequest, type PublicRequestConfig } from './public-request.js';
 import { createLoginFailureMonitor } from './login-monitor.js';
+import { createLoginCooldown } from './login-cooldown.js';
 import { requireSession, type AuthenticatedUser, type SessionLookup } from './authorization.js';
 import { createAccessToken, verifyAccessToken, type AccessConfig } from './security.js';
 
@@ -42,6 +43,7 @@ function clearCookies(request: Request, response: Response, config: AuthConfig) 
 export function authRouter(config: AuthConfig, store: AuthStore) {
   const router = Router();
   const failureMonitor = createLoginFailureMonitor(config.csrfSecret);
+  const loginCooldown = createLoginCooldown(config.csrfSecret);
   router.use((_request, response, next) => { response.set('Cache-Control', 'no-store'); next(); });
   router.use(csrfProtection({ ...config, secret: config.csrfSecret }, (request: Request) => {
     const access: unknown = request.cookies?.access_token;
@@ -52,13 +54,18 @@ export function authRouter(config: AuthConfig, store: AuthStore) {
   }));
   const limitHandler = (_request: Request, response: Response) => { response.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many requests' } }); };
   const refreshIpLimiter = rateLimit({ windowMs: 900_000, limit: 50, skipSuccessfulRequests: true, standardHeaders: 'draft-8', legacyHeaders: false, handler: limitHandler });
-  // Login does not lock out employees after repeated incorrect passwords (approved UX requirement).
-  // Keep CSRF/origin checks, schema validation and the separate refresh limiter intact.
+  // Account-scoped: 51st failed password in 15 minutes pauses this employee ID for 5 minutes.
+  // Unrelated employees sharing a factory IP are not paused; Refresh has a separate limiter.
   router.post('/api/v1/auth/login', async (request, response) => {
     const data = loginSchema.safeParse(request.body);
     if (!data.success) { response.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'Invalid request' } }); return; }
-    const session = await store.login(data.data.employee_id, data.data.password);
-    if (!session) {
+    const result = await loginCooldown.attempt(data.data.employee_id, () => store.login(data.data.employee_id, data.data.password));
+    if (result.kind === 'cooldown') {
+      response.set('Retry-After', String(result.retryAfterSeconds));
+      response.status(429).json({ error: { code: 'LOGIN_COOLDOWN', message: 'Try again later' } });
+      return;
+    }
+    if (result.kind === 'invalid') {
       if (failureMonitor.recordFailure(request.ip)) {
         // Signal only; do not block, persist IPs, employee IDs, passwords or request bodies.
         const writer: unknown = response.app.locals.systemIncidentWriter;
@@ -70,8 +77,8 @@ export function authRouter(config: AuthConfig, store: AuthStore) {
       }
       response.status(401).json({ error: { code: 'INVALID_CREDENTIALS', message: 'Invalid credentials' } }); return;
     }
-    setCookies(request, response, session, config);
-    response.json({ user: publicUser(session.user) });
+    setCookies(request, response, result.session, config);
+    response.json({ user: publicUser(result.session.user) });
   });
   router.post('/api/v1/auth/refresh', refreshIpLimiter, async (request, response) => {
     const token: unknown = request.cookies?.refresh_token;

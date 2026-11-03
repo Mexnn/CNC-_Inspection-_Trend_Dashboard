@@ -18,7 +18,7 @@ export function parseRetryAfter(value: string | null, now = Date.now()): number 
 }
 export class ApiError extends Error {
   constructor(public readonly status: number, public readonly code: string, public readonly retryAfterSeconds: number | null = null) {
-    super(code === 'INVALID_CREDENTIALS' ? 'รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง' : code === 'EMPLOYEE_ID_DUPLICATE' ? 'รหัสพนักงานนี้มีอยู่แล้ว' : code === 'LAST_ACTIVE_ADMIN' ? 'ไม่สามารถระงับหรือเปลี่ยนสิทธิ์ Admin คนสุดท้ายได้' : status === 401 ? 'Session หมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง' : status === 403 ? 'คุณไม่มีสิทธิ์ดำเนินการ หรือคำขอหมดอายุ กรุณาลองอีกครั้ง' : status === 429 ? (retryAfterSeconds ? `คำขอเข้าสู่ระบบมากเกินไป กรุณารอประมาณ ${Math.ceil(retryAfterSeconds / 60)} นาที` : 'คำขอมากเกินไป กรุณารอแล้วลองใหม่') : 'ไม่สามารถดำเนินการได้ กรุณาลองอีกครั้ง');
+    super(code === 'LOGIN_COOLDOWN' ? 'กรอกรหัสผ่านผิดเกิน 50 ครั้ง บัญชีนี้พักการเข้าสู่ระบบชั่วคราว 5 นาที' : code === 'INVALID_CREDENTIALS' ? 'รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง' : code === 'EMPLOYEE_ID_DUPLICATE' ? 'รหัสพนักงานนี้มีอยู่แล้ว' : code === 'LAST_ACTIVE_ADMIN' ? 'ไม่สามารถระงับหรือเปลี่ยนสิทธิ์ Admin คนสุดท้ายได้' : status === 401 ? 'Session หมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง' : status === 403 ? 'คุณไม่มีสิทธิ์ดำเนินการ หรือคำขอหมดอายุ กรุณาลองอีกครั้ง' : status === 429 ? (retryAfterSeconds ? `คำขอเข้าสู่ระบบมากเกินไป กรุณารอประมาณ ${Math.ceil(retryAfterSeconds / 60)} นาที` : 'คำขอมากเกินไป กรุณารอแล้วลองใหม่') : 'ไม่สามารถดำเนินการได้ กรุณาลองอีกครั้ง');
   }
 }
 type Fetcher = typeof fetch;

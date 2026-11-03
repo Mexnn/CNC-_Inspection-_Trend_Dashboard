@@ -101,7 +101,7 @@ it('passes the current access session to logout even without a refresh cookie', 
   }
 });
 
-it('does not lock employees after repeated successful or incorrect logins', async () => {
+it('allows successful Login, then pauses only the targeted employee after 51 bad passwords', async () => {
   const user = { userId: '2', employeeId: '00001', fullName: 'Viewer', role: 'viewer' as const, isActive: true };
   let passwordCorrect = true;
   const store: AuthStore = {
@@ -132,17 +132,30 @@ it('does not lock employees after repeated successful or incorrect logins', asyn
       assert.equal(response.status,200,'Successful logins should not exhaust the failure limit');
     }
     passwordCorrect = false;
-    for (let i = 0; i < 55; i++) {
+    for (let i = 0; i < 50; i++) {
       const response = await fetch(`${base}/api/v1/auth/login`, {method:'POST',headers,body});
-      assert.equal(response.status,401,'Wrong passwords must be rejected without employee lockout');
+      assert.equal(response.status,401,'The first 50 failed passwords should be 401');
       assert.equal(response.headers.get('retry-after'),null);
     }
+    const fiftyFirst = await fetch(`${base}/api/v1/auth/login`, {method:'POST',headers,body});
+    assert.equal(fiftyFirst.status,429);
+    assert.equal(fiftyFirst.headers.get('retry-after'),'300');
+    assert.deepEqual(await fiftyFirst.json(),{error:{code:'LOGIN_COOLDOWN',message:'Try again later'}});
+    passwordCorrect = true;
+    const stillBlocked = await fetch(`${base}/api/v1/auth/login`, {method:'POST',headers,body});
+    assert.equal(stillBlocked.status,429,'A correct password must not bypass the five-minute pause');
+    const missingCsrf = await fetch(`${base}/api/v1/auth/login`, {method:'POST',headers:{...headers,'x-csrf-token':''},body});
+    assert.equal(missingCsrf.status,403,'CSRF must still be enforced for a paused account');
+    const anotherEmployee = await fetch(`${base}/api/v1/auth/login`, {
+      method:'POST',headers,body:JSON.stringify({employee_id:'00002',password:'password'})
+    });
+    assert.equal(anotherEmployee.status,200,'A different employee on the same IP must be unaffected');
   } finally {
     await new Promise<void>((resolve,reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
 
-it('limits repeated failed refresh requests with 429 while keeping Login unthrottled and CSRF-protected',async()=>{
+it('limits repeated failed refresh requests independently of Login cooldown and CSRF',async()=>{
  const store:AuthStore={login:async()=>null,refresh:async()=>null,logout:async()=>{},lookup:async()=>null};
  const app=express();app.use(express.json());
  const config={origin:'http://localhost:5173',csrfSecret:'b'.repeat(64),secure:false,accessSecret:'a'.repeat(64),issuer:'issuer',audience:'audience'};

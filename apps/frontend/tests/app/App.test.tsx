@@ -22,3 +22,11 @@ it('disables submitting while the server-specified rate limit cooldown counts do
   expect(html).toContain('ลองเข้าสู่ระบบได้อีกครั้งใน');
   expect(html).toContain('disabled=""');
 });
+
+it('does not disable other employee IDs on a client when one account has a server cooldown', () => {
+  const html = renderToStaticMarkup(<LoginPage busy={false} error="บัญชีนี้พักชั่วคราว"
+    retryUntil={Date.now() + 300_000} retryEmployeeId="00001" errorEmployeeId="00001" onLogin={() => {}} />);
+  expect(html).not.toContain('ลองเข้าสู่ระบบได้อีกครั้งใน');
+  expect(html).not.toContain('disabled=""');
+  expect(html).not.toContain('บัญชีนี้พักชั่วคราว');
+});

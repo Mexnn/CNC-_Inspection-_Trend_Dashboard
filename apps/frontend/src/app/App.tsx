@@ -17,7 +17,8 @@ export function App({ service = accountService }: { service?: AccountService }) 
   const [initializing, setInitializing] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [loginRetryUntil, setLoginRetryUntil] = useState<number | null>(null);
+  const [loginErrorEmployeeId, setLoginErrorEmployeeId] = useState<string | null>(null);
+  const [loginCooldown, setLoginCooldown] = useState<{ employeeId: string; until: number } | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [usersError, setUsersError] = useState<string | null>(null);
@@ -63,11 +64,25 @@ export function App({ service = accountService }: { service?: AccountService }) 
     window.addEventListener('focus', onFocus);
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', onFocus); };
   }, [session, service]);
-  async function login(id: string, password: string) { if (loginRetryUntil && Date.now() < loginRetryUntil) return; setBusy(true); setError(null); try { setSession(await service.login(id, password)); setLoginRetryUntil(null); } catch (e) { setError(message(e)); if (e instanceof ApiError && e.status === 429 && e.retryAfterSeconds) setLoginRetryUntil(Date.now() + e.retryAfterSeconds * 1000); } finally { setBusy(false); } }
+  async function login(id: string, password: string) {
+    if (loginCooldown?.employeeId === id && Date.now() < loginCooldown.until) return;
+    setBusy(true);
+    setError(null);
+    setLoginErrorEmployeeId(null);
+    try {
+      setSession(await service.login(id, password));
+      setLoginCooldown(null);
+    } catch (e) {
+      setError(message(e));
+      setLoginErrorEmployeeId(id);
+      if (e instanceof ApiError && e.status === 429 && e.retryAfterSeconds)
+        setLoginCooldown({ employeeId: id, until: Date.now() + e.retryAfterSeconds * 1000 });
+    } finally { setBusy(false); }
+  }
   async function logout() { setBusy(true); setError(null); try { await service.logout(); setSession(null); setUsers([]); setImportOpen(false); goPage('dashboard'); } catch (e) { setError(message(e)); } finally { setBusy(false); } }
   async function save(data: UserInput) { if (!dialog) return; setBusy(true); setDialogError(null); try { if (dialog === 'add') await service.createUser(data); else await service.updateUser(dialog.user_id, data); setDialog(null); await loadUsers(); } catch (e) { if (e instanceof ApiError && e.status === 401) { setDialog(null); setSession(null); setUsers([]); setError(message(e)); } else setDialogError(message(e)); } finally { setBusy(false); } }
   if (initializing) return <main className="center-state" role="status">กำลังตรวจสอบ session…</main>;
-  if (!session) return <LoginPage busy={busy} error={error} retryUntil={loginRetryUntil} onLogin={login} />;
+  if (!session) return <LoginPage busy={busy} error={error} errorEmployeeId={loginErrorEmployeeId} retryUntil={loginCooldown?.until} retryEmployeeId={loginCooldown?.employeeId} onLogin={login} />;
   return <div className="app-shell">
     {menuOpen && <button type="button" className="menu-scrim" aria-label="ปิดเมนู" onClick={() => setMenuOpen(false)} />}
     <aside className={`sidebar ${menuOpen ? 'open' : ''}`} id="main-navigation"><div className="brand"><span className="brand-mark">CNC</span><span>CNC Inspection<br /><small>Trend Dashboard</small></span><button type="button" className="sidebar-close" aria-label="ปิดเมนู" onClick={() => setMenuOpen(false)}><X size={20} /></button></div><p className="sidebar-label">WORKSPACE</p><nav aria-label="เมนูหลัก"><button type="button" className={page==='dashboard'?'nav-current':''} aria-current={page==='dashboard'?'page':undefined} onClick={()=>goPage('dashboard')}><LayoutDashboard size={18} aria-hidden="true" />แดชบอร์ดแนวโน้ม</button>{session.role === 'admin' && <><button type="button" className={page==='users'?'nav-current':''} aria-current={page==='users'?'page':undefined} onClick={()=>goPage('users')}><Users size={18} aria-hidden="true" />จัดการผู้ใช้</button><button type="button" className={page.startsWith('import-')?'nav-current':''} aria-current={page.startsWith('import-')?'page':undefined} onClick={()=>goHistory()}><History size={18} aria-hidden="true" />ประวัติการเพิ่มผู้ใช้</button><button type="button" className={page==='system-errors'?'nav-current':''} aria-current={page==='system-errors'?'page':undefined} onClick={()=>goPage('system-errors')}><ShieldAlert size={18} aria-hidden="true" />บันทึกข้อผิดพลาดระบบ</button></>}</nav><div className="sidebar-footer"><Activity size={16} aria-hidden="true" /> CNC INSPECTION</div></aside>

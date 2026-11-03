@@ -71,3 +71,15 @@ it('parses safe Retry-After seconds and HTTP-date without assuming missing value
   expect(parseRetryAfter('garbage')).toBeNull();
   expect(parseRetryAfter('-5')).toBeNull();
 });
+it('shows an account-scoped five-minute cooldown from backend Retry-After', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(json({csrfToken:'csrf'}))
+    .mockResolvedValueOnce(new Response(JSON.stringify({error:{code:'LOGIN_COOLDOWN'}}), {
+      status:429, headers:{'Content-Type':'application/json','Retry-After':'300'},
+    }));
+  await expect(createAccountService(fetcher).login('00001','wrong')).rejects.toMatchObject({
+    status:429, code:'LOGIN_COOLDOWN', retryAfterSeconds:300,
+    message:'กรอกรหัสผ่านผิดเกิน 50 ครั้ง บัญชีนี้พักการเข้าสู่ระบบชั่วคราว 5 นาที',
+  });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
