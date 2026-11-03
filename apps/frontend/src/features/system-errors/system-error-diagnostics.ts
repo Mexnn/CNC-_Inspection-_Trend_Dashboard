@@ -17,6 +17,11 @@ const known: Record<string, Diagnosis> = {
     guidance: 'ค้นหา Backend incident ที่เวลาเดียวกัน และตรวจ API/Network โดยใช้ Request ID ที่มีอยู่',
     emitter: 'apps/frontend/src/lib/client-telemetry.ts',
   },
+  LOGIN_FAILURE_BURST: {
+    meaning: 'มีการลองรหัสผ่านผิดถี่มากในช่วงเวลาเดียวกัน (สัญญาณเฝ้าระวัง ไม่ใช่การล็อกบัญชี)',
+    guidance: 'ตรวจแนวโน้มเหตุการณ์และการเข้าถึงเครือข่ายโรงงาน; Log นี้ไม่เก็บ IP รหัสพนักงาน หรือรหัสผ่าน และไม่ได้บล็อกผู้ใช้',
+    emitter: 'apps/backend/src/modules/auth/router.ts',
+  },
   DASHBOARD_QUERY_FAILED: {
     meaning: 'Backend ไม่สามารถดำเนินการ Query ของ Dashboard ได้',
     guidance: 'ตรวจ Query Dashboard, สิทธิ์ PostgreSQL และ Backend Logs ตามเวลา/Request ID',

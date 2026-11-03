@@ -6,6 +6,7 @@ import express from 'express';
 import { authRouter, type AuthStore } from '../../src/modules/auth/router.js';
 
 it('rejects a login without CSRF and returns a generic error for bad credentials', async () => {
+  const burstSignals: unknown[] = [];
   const store: AuthStore = {
     login: async () => null,
     refresh: async () => null,
@@ -14,6 +15,7 @@ it('rejects a login without CSRF and returns a generic error for bad credentials
   };
   const app = express();
   app.use(express.json());
+  app.locals.systemIncidentWriter = async (incident: unknown) => { burstSignals.push(incident); return true; };
   app.use(authRouter({ origin: 'http://localhost:5173', csrfSecret: 'b'.repeat(64), secure: false, accessSecret: 'a'.repeat(64), issuer: 'issuer', audience: 'audience' }, store));
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -29,9 +31,11 @@ it('rejects a login without CSRF and returns a generic error for bad credentials
     const result = await fetch(`${base}/api/v1/auth/login`, { method: 'POST', headers: { ...headers, cookie, 'x-csrf-token': token }, body });
     assert.equal(result.status, 401);
     assert.deepEqual(await result.json(), { error: { code: 'INVALID_CREDENTIALS', message: 'Invalid credentials' } });
-    for (let attempt = 0; attempt < 12; attempt++) {
+    for (let attempt = 0; attempt < 25; attempt++) {
       assert.equal((await fetch(`${base}/api/v1/auth/login`, { method: 'POST', headers: { ...headers, cookie, 'x-csrf-token': token }, body })).status, 401);
     }
+    assert.equal(burstSignals.length, 1, 'A burst must be signalled once, without account lockout');
+    assert.deepEqual(burstSignals[0], {source:'backend',severity:'warning',errorCode:'LOGIN_FAILURE_BURST',component:'auth_login',pagePath:'/api/v1/auth/login',httpStatus:401});
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }

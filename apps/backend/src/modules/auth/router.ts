@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { loginSchema } from '../users/validation.js';
 import { csrfProtection } from './csrf.js';
+import { createLoginFailureMonitor } from './login-monitor.js';
 import { requireSession, type AuthenticatedUser, type SessionLookup } from './authorization.js';
 import { createAccessToken, verifyAccessToken, type AccessConfig } from './security.js';
 
@@ -35,6 +36,7 @@ function clearCookies(response: Response, config: AuthConfig) {
 
 export function authRouter(config: AuthConfig, store: AuthStore) {
   const router = Router();
+  const failureMonitor = createLoginFailureMonitor(config.csrfSecret);
   router.use((_request, response, next) => { response.set('Cache-Control', 'no-store'); next(); });
   router.use(csrfProtection({ origin: config.origin, secret: config.csrfSecret, secure: config.secure, allowLanOrigins: config.allowLanOrigins }, (request: Request) => {
     const access: unknown = request.cookies?.access_token;
@@ -51,7 +53,18 @@ export function authRouter(config: AuthConfig, store: AuthStore) {
     const data = loginSchema.safeParse(request.body);
     if (!data.success) { response.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'Invalid request' } }); return; }
     const session = await store.login(data.data.employee_id, data.data.password);
-    if (!session) { response.status(401).json({ error: { code: 'INVALID_CREDENTIALS', message: 'Invalid credentials' } }); return; }
+    if (!session) {
+      if (failureMonitor.recordFailure(request.ip)) {
+        // Signal only; do not block, persist IPs, employee IDs, passwords or request bodies.
+        const writer: unknown = response.app.locals.systemIncidentWriter;
+        if (typeof writer === 'function') {
+          void (writer as (incident: { source: 'backend'; severity: 'warning'; errorCode: string; component: string; pagePath: string; httpStatus: number }) => Promise<unknown>)({
+            source: 'backend', severity: 'warning', errorCode: 'LOGIN_FAILURE_BURST', component: 'auth_login', pagePath: '/api/v1/auth/login', httpStatus: 401,
+          }).catch(() => { process.stderr.write('{"event":"LOGIN_FAILURE_BURST_LOG_FAILED"}\n'); });
+        } else process.stderr.write('{"event":"LOGIN_FAILURE_BURST"}\n');
+      }
+      response.status(401).json({ error: { code: 'INVALID_CREDENTIALS', message: 'Invalid credentials' } }); return;
+    }
     setCookies(response, session, config);
     response.json({ user: publicUser(session.user) });
   });

@@ -17,6 +17,12 @@ function row(section:Section,id:number,time='2026-10-20T12:00:00',serial=`S${id}
  for(const p of r.points){data[p.actual]='0';if(p.kind==='measurement'){data[p.std]='reference text';data[p.min]='0';data[p.max]='1';}}
  return data;
 }
+it('compares Center numeric choices as two numeric SQL constants, not one invalid CSV string',()=>{
+ const sql=selectionSql('center');
+ assert.match(sql, /"cluster_1_11_n" IN \(0,1\)/);
+ assert.doesNotMatch(sql, /"cluster_1_11_n" IN \('0,1'\)/);
+ assert.match(selectionSql('arm'), /"cluster_1_161_t" IN \('0','1'\)/);
+});
 it('executes production selection SQL against typed read-only QA fixtures',async()=>{
  const {db}=await loadQaDatabase();
  try{
