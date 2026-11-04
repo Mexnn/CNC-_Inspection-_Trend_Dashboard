@@ -1,5 +1,15 @@
 # ฐานข้อมูล Mock — Phase 1.0-02
 
+## สถานะ Active Mock (4 พ.ย. 2026) — Live Demo v4
+
+**ข้อมูล Mock ปัจจุบันที่รันบน Development** เป็นชุดสังเคราะห์ v4 ไม่ใช่ข้อมูล i-Reporter Production และไม่ได้แทนที่กฎการตรวจหรือ Schema: CENTER `report_1562` 2,400 แถว, ARM `report_1597` 1,800 แถว. หน้า Live ล่าสุด 30 คันข้าม Model ต่อ Line แสดง CENTER **23 OK / 7 NG** และ ARM **24 OK / 6 NG** พร้อม NG ต่อเนื่อง/หลายจุดสำหรับทดสอบ Drawer และ Ranking.
+
+v4 สร้างจากข้อมูลสังเคราะห์ Model/Serial/เวลา/Spec ตาม `scripts/model-v3.mjs` ก่อนปรับ **เฉพาะค่า Actual และ Choice** ของตาราง expected ชั่วคราวตาม `scripts/live-demo-v4.mjs`. การแทนข้อมูลสองตารางทำบน Local isolated Mock ที่ตรวจ DB name/owner/marker/port/OID/fingerprint จาก Backup แล้วเท่านั้น; มี `pg_dump -Fc` ก่อนเปลี่ยน และทดลอง `pg_restore` ไป QA database แยกพร้อมเทียบ Hash ทุกแถวจริง **ก่อน** ทำ atomic DELETE+INSERT ภายใน Transaction เดียว. เก็บ Archive/QA/SQL Evidence เฉพาะ Private Folder **นอก Git**. Website tables (Users, Login, Import, Errors) และ Source Schema/ACL ไม่เปลี่ยน.
+
+ข้อควรระวัง: ชุดคำสั่ง `manage.mjs seed/replace-seed --with-seed` ในเอกสารรุ่นแรกด้านล่างเป็น **historical fixture contract** (150/150) ไม่รองรับ Active Mock v4 (2400/1800). **ห้ามใช้คำสั่ง reset/replace-seed จากรุ่นเก่ากับฐานปัจจุบัน** และห้ามตีความว่า Mock สามารถแก้/ล้าง Source ของโรงงานได้. `scripts/live-demo-v4.mjs` เป็นเพียง SQL Generator ของตารางชั่วคราว ไม่มีฟังก์ชันเชื่อม DB หรือแก้ข้อมูลโดยตรง; การเปลี่ยน Mock ครั้งต่อไปต้องมี Backup, verified QA restore, approved target guard, dry-run และ audit ใหม่ทุกครั้ง.
+
+---
+
 ชื่อฐานโครงการที่ยืนยันคือ **`CNC-_Inspection-_Trend_Dashboard`** บนคลัสเตอร์แยก.
 ฐานนี้ยังใช้ข้อมูลจำลองตามขอบเขตรอบนี้: 8 ตาราง / 6 FK ตามแบบที่ยืนยัน
 โดย `report_1562` (CENTER 78 คอลัมน์) และ `report_1597` (ARM 161 คอลัมน์)
