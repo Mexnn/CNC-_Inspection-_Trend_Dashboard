@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, AlertCircle, ArrowRight, Check, CircleAlert, CircleHelp, Clock3, Database, RefreshCw, X } from 'lucide-react';
 import { ApiError } from '../../lib/account-service';
-import { dashboardService, DashboardError } from '../dashboard/dashboard-service';
+import { DashboardError } from '../dashboard/dashboard-service';
+import { fetchLiveWithinDeadline, LiveRequestTimeoutError } from './live-poll';
 import type { LiveSnapshot, LiveVehicle } from './live-types';
 import './live-defect.css';
 
@@ -60,11 +61,12 @@ export function StatusMatrix({ section, vehicles, selectedId, focusedPointId, on
   </div>;
 }
 
-function LineCard({ section, snapshot, loading, error, selectedId, focusedPointId, onSelect }: {
+export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetch, selectedId, focusedPointId, onSelect }: {
   section: Section;
   snapshot: LiveSnapshot | null;
   loading: boolean;
   error: string | null;
+  lastSuccessfulFetch?: number | null;
   selectedId?: string;
   focusedPointId?: string;
   onSelect: (vehicle: LiveVehicle) => void;
@@ -80,22 +82,29 @@ function LineCard({ section, snapshot, loading, error, selectedId, focusedPointI
     {error && <div className="live-line-warning" role="alert"><AlertCircle size={16} />{error}{snapshot && ' · แสดงข้อมูลรอบก่อน'}</div>}
     {loading && !snapshot
       ? <div className="live-loading" role="status">กำลังอ่านผลตรวจ…</div>
-      : !snapshot || snapshot.count === 0
-        ? <div className="live-loading">ยังไม่พบคันที่มีข้อมูลครบทุกจุดตรวจ</div>
-        : <StatusMatrix section={section} vehicles={snapshot.vehicles} selectedId={selectedId} focusedPointId={focusedPointId} onSelect={onSelect} />}
+      : error && !snapshot
+        ? <div className="live-loading live-load-failed" role="status">โหลดผลตรวจของ {section.toUpperCase()} ไม่สำเร็จ กรุณากดรีเฟรชเพื่อลองอีกครั้ง</div>
+        : !snapshot
+          ? <div className="live-loading">ยังไม่ได้รับข้อมูลจากฐานข้อมูล</div>
+          : snapshot.count === 0
+            ? <div className="live-loading">ไม่พบคันที่มีข้อมูลครบทุกจุดตรวจ</div>
+            : <StatusMatrix section={section} vehicles={snapshot.vehicles} selectedId={selectedId} focusedPointId={focusedPointId} onSelect={onSelect} />}
     <div className="live-line-meta">
       {snapshot && snapshot.count > 0
         ? <><span>NG <strong>{snapshot.ng_count} คัน</strong></span>
-            {snapshot.unknown_count > 0 && <span className="live-amber">รอตรวจสอบ {snapshot.unknown_count} คัน</span>}
-            <span className="live-line-time">ข้อมูลล่าสุด {localStamp(snapshot.latest_registered_at_local)}</span></>
-        : <span>รอข้อมูลการตรวจ</span>}
+            {snapshot.unknown_count > 0 && <span className="live-amber">รอตรวจสอบ {snapshot.unknown_count} คัน</span>}</>
+        : <span>{snapshot ? 'ไม่มีรายการตรวจครบในรอบนี้' : error ? 'โหลดข้อมูลไม่สำเร็จ' : 'รอข้อมูลการตรวจ'}</span>}
+      {snapshot && <span className="live-line-time">บันทึกผลตรวจล่าสุด: {localStamp(snapshot.latest_registered_at_local)}</span>}
+      {lastSuccessfulFetch && <span className="live-line-fetch-time">ดึงข้อมูลสำเร็จ: {new Date(lastSuccessfulFetch).toLocaleTimeString('th-TH',{hour12:false})}</span>}
     </div>
   </section>;
 }
 
-export function DefectRanking({ snapshots, section, onSection, focusedPoint, onPoint, onVehicle }: {
+export function DefectRanking({ snapshots, section, loading = false, error = null, onSection, focusedPoint, onPoint, onVehicle }: {
   snapshots: Record<Section, LiveSnapshot | null>;
   section: Section;
+  loading?: boolean;
+  error?: string | null;
   onSection: (section: Section) => void;
   focusedPoint: PointSelection | null;
   onPoint: (section: Section, pointId: string) => void;
@@ -115,7 +124,9 @@ export function DefectRanking({ snapshots, section, onSection, focusedPoint, onP
           className={section === item ? 'is-current' : ''} onClick={() => onSection(item)}>{item.toUpperCase()}</button>)}
       </div>
     </div>
-    {points.length === 0 ? <div className="live-no-data">ยังไม่พบ NG ในข้อมูลล่าสุดของ {section.toUpperCase()}</div>
+    {error && snapshot && <div className="live-ranking-stale" role="status">แสดง Ranking จากข้อมูลรอบก่อน เนื่องจากโหลดรอบล่าสุดไม่สำเร็จ</div>}
+    {!snapshot ? <div className="live-no-data">{loading ? 'กำลังอ่านข้อมูล Ranking…' : error ? `โหลด Ranking ของ ${section.toUpperCase()} ไม่สำเร็จ` : 'ยังไม่ได้รับข้อมูล Ranking'}</div>
+      : points.length === 0 ? <div className="live-no-data">{snapshot.count === 0 ? `ยังไม่มีรายการตรวจครบของ ${section.toUpperCase()}` : `ยังไม่พบ NG ในข้อมูลล่าสุดของ ${section.toUpperCase()}`}</div>
       : <div className="live-ranking-list">{points.map((point, index) =>
         <button key={point.point_id} type="button"
           className={`live-ranking-item${selectedPoint?.point_id === point.point_id ? ' is-current' : ''}`}
@@ -233,48 +244,63 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
 }) {
   const [snapshots, setSnapshots] = useState<Record<Section, LiveSnapshot | null>>({center:null,arm:null});
   const [errors, setErrors] = useState<Record<Section, string | null>>({center:null,arm:null});
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<Record<Section, boolean>>({center:true,arm:true});
   const [lastFetched, setLastFetched] = useState<number | null>(null);
+  const [lineFetched, setLineFetched] = useState<Record<Section, number | null>>({center:null,arm:null});
   const [refreshTick, setRefreshTick] = useState(0);
   const [selection, setSelection] = useState<VehicleSelection | null>(null);
   const [rankingSection, setRankingSection] = useState<Section>('center');
   const [focusedPoint, setFocusedPoint] = useState<PointSelection | null>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
+    const controllers: Record<Section, AbortController> = {center:new AbortController(),arm:new AbortController()};
+    const inFlight: Record<Section, boolean> = {center:false,arm:false};
     let active = true;
-    let inFlight = false;
-    async function refresh() {
-      if (inFlight || !active || document.visibilityState === 'hidden') return;
-      inFlight = true;
+    let sessionExpired = false;
+
+    async function refreshSection(section: Section) {
+      if (!active || sessionExpired || inFlight[section] || document.visibilityState === 'hidden') return;
+      inFlight[section] = true;
       try {
-        const results = await Promise.allSettled(SECTIONS.map(section => dashboardService.live(section, controller.signal)));
-        if (!active) return;
-        for (let i = 0; i < SECTIONS.length; i++) {
-          const section = SECTIONS[i];
-          const result = results[i];
-          if (result.status === 'fulfilled') {
-            setSnapshots(previous => ({...previous, [section]: result.value}));
-            setErrors(previous => ({...previous, [section]: null}));
-            setLastFetched(Date.now());
-          } else {
-            const caught: unknown = result.reason;
-            if (caught instanceof ApiError && caught.status === 401) { onSessionExpired(); return; }
-            setErrors(previous => ({...previous, [section]: caught instanceof DashboardError
-              ? `โหลดไม่สำเร็จ (${caught.code}${caught.requestId ? ' · ' + caught.requestId : ''})`
-              : 'เชื่อมต่อข้อมูลไม่สำเร็จ'}));
-          }
+        const snapshot = await fetchLiveWithinDeadline(section, controllers[section].signal);
+        if (!active || sessionExpired) return;
+        setSnapshots(previous => ({...previous, [section]: snapshot}));
+        setErrors(previous => ({...previous, [section]: null}));
+        const fetchedAt = Date.now();
+        setLastFetched(previous => Math.max(previous ?? 0, fetchedAt));
+        setLineFetched(previous => ({...previous, [section]: fetchedAt}));
+      } catch (caught: unknown) {
+        if (!active || sessionExpired) return;
+        if (caught instanceof ApiError && caught.status === 401) {
+          sessionExpired = true;
+          controllers.center.abort();
+          controllers.arm.abort();
+          onSessionExpired();
+          return;
         }
+        setErrors(previous => ({...previous, [section]:
+          caught instanceof LiveRequestTimeoutError ? 'โหลดข้อมูลเกินเวลา 8 วินาที'
+          : caught instanceof DashboardError
+            ? `โหลดไม่สำเร็จ (${caught.code}${caught.requestId ? ' · ' + caught.requestId : ''})`
+            : 'เชื่อมต่อข้อมูลไม่สำเร็จ'}));
       } finally {
-        inFlight = false;
-        if (active) setLoading(false);
+        inFlight[section] = false;
+        if (active && !sessionExpired) setLoading(previous => ({...previous, [section]:false}));
       }
     }
-    void refresh();
-    const timer = window.setInterval(() => { void refresh(); }, POLL_MS);
-    const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
+
+    const refreshAll = () => { for (const section of SECTIONS) void refreshSection(section); };
+    refreshAll();
+    const timer = window.setInterval(refreshAll, POLL_MS);
+    const onVisible = () => { if (document.visibilityState === 'visible') refreshAll(); };
     document.addEventListener('visibilitychange', onVisible);
-    return () => { active = false; controller.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+    return () => {
+      active = false;
+      controllers.center.abort();
+      controllers.arm.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [onSessionExpired, refreshTick]);
 
   const selectedItem = selection
@@ -305,7 +331,7 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
       </div>
       <div className="live-refresh-status">
         <span><span className={errors.center || errors.arm ? 'live-status-dot is-error' : 'live-status-dot'}/>รีเฟรชทุก 15 วินาที</span>
-        <small>อัปเดตหน้าจอ: {lastFetched ? new Date(lastFetched).toLocaleTimeString('th-TH',{hour12:false}) : '—'}</small>
+        <small>ดึงข้อมูลสำเร็จล่าสุด: {lastFetched ? new Date(lastFetched).toLocaleTimeString('th-TH',{hour12:false}) : '—'}</small>
         <button className="live-refresh-button" type="button" onClick={() => setRefreshTick(x => x + 1)}>
           <RefreshCw size={15} aria-hidden="true"/> รีเฟรช
         </button>
@@ -313,7 +339,7 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
     </div>
     <div className="live-lines-stacked">
       {SECTIONS.map(section => <LineCard key={section} section={section} snapshot={snapshots[section]}
-        loading={loading} error={errors[section]}
+        loading={loading[section]} error={errors[section]} lastSuccessfulFetch={lineFetched[section]}
         selectedId={displayItem?.section === section ? displayItem.vehicle.rep_top_id : undefined}
         focusedPointId={validFocus?.section === section ? validFocus.pointId : undefined}
         onSelect={vehicle => selectVehicle(section, vehicle)} />)}
@@ -323,7 +349,7 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
       </section>
     </div>
     <div className="live-ranking-layout">
-      <DefectRanking snapshots={snapshots} section={rankingSection} onSection={setRankingSection}
+      <DefectRanking snapshots={snapshots} section={rankingSection} loading={loading[rankingSection]} error={errors[rankingSection]} onSection={setRankingSection}
         focusedPoint={validFocus} onPoint={selectRankingPoint} onVehicle={selectVehicle}/>
     </div>
     {selection && <VehicleDetailDrawer item={displayItem} missing={!selectedItem}

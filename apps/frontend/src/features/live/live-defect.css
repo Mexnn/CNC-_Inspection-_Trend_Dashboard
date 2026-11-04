@@ -40,6 +40,9 @@
 .live-line-meta strong{color:#c63a44}
 .live-line-meta .live-amber{color:#9f762a}
 .live-line-time{margin-left:auto}
+.live-line-fetch-time{color:#59778b}
+.live-loading.live-load-failed{color:#9f303b;background:#fff7f7}
+.live-ranking-stale{border-bottom:1px solid #f2d5d7;padding:10px 18px;background:#fff5f5;color:#a43d46;font-size:.73rem}
 .live-loading{display:flex;align-items:center;justify-content:center;min-height:180px;padding:20px;text-align:center;font-size:.8rem;color:#8094a6}
 .live-boom-placeholder{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 22px;background:#f8fbfe}
 .live-boom-placeholder h2{margin:4px 0 0!important;color:#416078!important;font-size:1.16rem!important}
@@ -93,7 +96,7 @@
 .live-data-note svg{flex:none;margin-top:1px}
 
 @media(max-width:800px){.live-detail-grid{grid-template-columns:1fr}.live-page-head{flex-direction:column;gap:8px}.live-refresh-status{justify-content:flex-start;padding-top:0}}
-@media(max-width:540px){.live-matrix-wrap{padding:12px 10px}.live-matrix{gap:5px;min-width:480px}.live-bead-cell{min-height:58px}.live-bead-index{font-size:.73rem}.live-line-heading{padding:14px 16px}.live-line-small-meta{font-size:.63rem}.live-line-meta{padding:10px 14px}.live-line-time{width:100%;margin-left:0}.live-matrix-legend{gap:9px}.live-matrix-legend small{width:100%;margin-left:0}.live-panel-heading{flex-wrap:wrap;padding:15px}.live-boom-placeholder{padding:15px;flex-wrap:wrap}}
+@media(max-width:540px){.live-matrix-wrap{padding:12px 10px}.live-matrix{gap:5px;min-width:480px}.live-bead-cell{min-height:58px}.live-bead-index{font-size:.73rem}.live-line-heading{padding:14px 16px}.live-line-small-meta{font-size:.63rem}.live-line-meta{padding:10px 14px}.live-line-time{width:100%;margin-left:0}.live-line-fetch-time{width:100%}.live-matrix-legend{gap:9px}.live-matrix-legend small{width:100%;margin-left:0}.live-panel-heading{flex-wrap:wrap;padding:15px}.live-boom-placeholder{padding:15px;flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){.live-bead-cell{transition:none}}
 
 /* Click-driven inspection drawer: grid stays visible, no auto-popup on polling. */

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { DefectRanking, LiveDefectPage, SelectedVehiclePanel, StatusMatrix, VehicleDetailDrawer, vehiclesForPoint } from '../../src/features/live/LiveDefectPage';
+import { DefectRanking, LineCard, LiveDefectPage, SelectedVehiclePanel, StatusMatrix, VehicleDetailDrawer, vehiclesForPoint } from '../../src/features/live/LiveDefectPage';
 import type { LiveSnapshot, LiveVehicle } from '../../src/features/live/live-types';
 
 const row = (id: string, status: LiveVehicle['status'], defects: LiveVehicle['defects'] = []): LiveVehicle => ({
@@ -118,6 +118,38 @@ it('shows a non-stale replacement message when the selected vehicle leaves lates
     item={null} missing={true} position={0} onClose={()=>{}} onOpenDetailed={()=>{}}/>);
   expect(html).toContain('ไม่อยู่ใน Latest 30 แล้ว');
   expect(html).not.toContain('SERIAL-2');
+});
+
+it('distinguishes latest inspection timestamp from last successful database fetch', () => {
+  const html = renderToStaticMarkup(<LineCard section="center" snapshot={snapshots.center}
+    loading={false} error={null} lastSuccessfulFetch={Date.parse('2026-11-04T09:00:00+07:00')} onSelect={()=>{}}/>);
+  expect(html).toContain('บันทึกผลตรวจล่าสุด: 2026-11-03 09:03:00');
+  expect(html).toContain('ดึงข้อมูลสำเร็จ:');
+  expect(html).toContain('NG <strong>2 คัน');
+});
+
+it('shows initial load failure separately from an empty complete-inspection result', () => {
+  const failed = renderToStaticMarkup(<LineCard section="arm" snapshot={null}
+    loading={false} error="เชื่อมต่อข้อมูลไม่สำเร็จ" onSelect={()=>{}}/>);
+  expect(failed).toContain('โหลดผลตรวจของ ARM ไม่สำเร็จ');
+  expect(failed).not.toContain('ไม่พบคันที่มีข้อมูลครบทุกจุดตรวจ');
+  const empty: LiveSnapshot = {...snapshots.arm!, count:0, ng_count:0, vehicles:[], top_defects:[]};
+  const emptyHtml = renderToStaticMarkup(<LineCard section="arm" snapshot={empty}
+    loading={false} error={null} onSelect={()=>{}}/>);
+  expect(emptyHtml).toContain('ไม่พบคันที่มีข้อมูลครบทุกจุดตรวจ');
+  expect(emptyHtml).not.toContain('โหลดผลตรวจของ ARM ไม่สำเร็จ');
+});
+
+it('does not mistake a failed Ranking request for a clean inspection', () => {
+  const emptySnapshots = {center:null,arm:null};
+  const failed = renderToStaticMarkup(<DefectRanking snapshots={emptySnapshots} section="center"
+    error="เชื่อมต่อข้อมูลไม่สำเร็จ" onSection={()=>{}} focusedPoint={null} onPoint={()=>{}} onVehicle={()=>{}}/>);
+  expect(failed).toContain('โหลด Ranking ของ CENTER ไม่สำเร็จ');
+  expect(failed).not.toContain('ยังไม่พบ NG');
+  const previous = renderToStaticMarkup(<DefectRanking snapshots={snapshots} section="center"
+    error="เชื่อมต่อข้อมูลไม่สำเร็จ" onSection={()=>{}} focusedPoint={null} onPoint={()=>{}} onVehicle={()=>{}}/>);
+  expect(previous).toContain('แสดง Ranking จากข้อมูลรอบก่อน');
+  expect(previous).toContain('จุดตรวจ 1');
 });
 
 it('keeps CENTER and ARM separate, BOOM waiting, and all-model 15s auto refresh',()=>{
