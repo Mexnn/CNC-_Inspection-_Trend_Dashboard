@@ -14,7 +14,7 @@ const POLL_MS = 15_000;
 const localStamp = (stamp: string | null) => stamp ? stamp.replace('T', ' ').split('.')[0] : '—';
 
 function statusText(status: LiveVehicle['status']) {
-  return status === 'ng' ? 'พบ Defect' : status === 'unknown' ? 'ตรวจสอบขอบเขตค่า' : 'ไม่พบ Defect';
+  return status === 'ng' ? 'พบ Defect' : status === 'unknown' ? 'ค่ามาตรฐานผิดปกติ' : 'ไม่พบ Defect';
 }
 
 /** Pure data selection: a point is counted once per vehicle, regardless of other failing points. */
@@ -55,7 +55,7 @@ export function StatusMatrix({ section, vehicles, selectedId, focusedPointId, on
     <div className="live-matrix-legend">
       <span><i className="live-legend-dot is-ok" />OK</span>
       <span><i className="live-legend-dot is-ng" />NG · พบ Defect</span>
-      <span><i className="live-legend-dot is-unknown" />รอตรวจสอบ</span>
+      {vehicles.some(vehicle => vehicle.status === 'unknown') && <span><i className="live-legend-dot is-unknown" />ค่ามาตรฐานผิดปกติ</span>}
       <small>01 → {String(vehicles.length).padStart(2,'0')} · เก่า → ใหม่</small>
     </div>
   </div>;
@@ -92,7 +92,7 @@ export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetc
     <div className="live-line-meta">
       {snapshot && snapshot.count > 0
         ? <><span>NG <strong>{snapshot.ng_count} คัน</strong></span>
-            {snapshot.unknown_count > 0 && <span className="live-amber">รอตรวจสอบ {snapshot.unknown_count} คัน</span>}</>
+            {snapshot.unknown_count > 0 && <span className="live-amber">ค่ามาตรฐานผิดปกติ {snapshot.unknown_count} คัน</span>}</>
         : <span>{snapshot ? 'ไม่มีรายการตรวจครบในรอบนี้' : error ? 'โหลดข้อมูลไม่สำเร็จ' : 'รอข้อมูลการตรวจ'}</span>}
       {snapshot && <span className="live-line-time">บันทึกผลตรวจล่าสุด: {localStamp(snapshot.latest_registered_at_local)}</span>}
       {lastSuccessfulFetch && <span className="live-line-fetch-time">ดึงข้อมูลสำเร็จ: {new Date(lastSuccessfulFetch).toLocaleTimeString('th-TH',{hour12:false})}</span>}
@@ -177,7 +177,7 @@ export function SelectedVehiclePanel({ selection, position, onOpenDetailed }: {
           </div>
         : <div className="live-selected-clear">
             {selection.vehicle.status === 'unknown'
-              ? 'ค่าขอบเขตมาตรฐานบางจุดไม่ถูกต้อง ไม่สามารถยืนยันผล OK ทั้งคันได้'
+              ? 'ค่า MIN/MAX ของบางจุดไม่ถูกต้อง จึงยังไม่สามารถสรุปผล OK/NG ของคันนี้ได้'
               : 'ไม่พบ Defect ในจุดตรวจที่มีข้อมูลครบ'}
           </div>}
       <button className="live-deep-link" type="button" onClick={onOpenDetailed}>

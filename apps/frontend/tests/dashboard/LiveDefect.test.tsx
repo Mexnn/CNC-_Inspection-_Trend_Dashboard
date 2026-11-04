@@ -25,7 +25,7 @@ const snapshots: Record<'center'|'arm', LiveSnapshot | null> = {
   },
 };
 
-it('shows clickable green/red/amber status tiles in oldest-to-newest order', () => {
+it('shows clickable OK/NG tiles and labels invalid specifications without pending-upload wording', () => {
   const vehicles = [row('1','ok'),row('2','ng',[p1,p2]),row('3','unknown')];
   const html = renderToStaticMarkup(<StatusMatrix section="center" vehicles={vehicles} onSelect={() => {}}/>);
   expect(html.match(/<button /g)).toHaveLength(3);
@@ -33,6 +33,8 @@ it('shows clickable green/red/amber status tiles in oldest-to-newest order', () 
   expect(html).toContain('is-ok');
   expect(html).toContain('is-ng');
   expect(html).toContain('is-unknown');
+  expect(html).toContain('ค่ามาตรฐานผิดปกติ');
+  expect(html).not.toContain('รอตรวจสอบ');
   expect(html).toContain('>1</span>');
   expect(html).toContain('>3</span>');
   expect(html).toContain('live-tile-status');
@@ -53,6 +55,8 @@ it('renders exactly 30 numbered clickable tiles, with no heartbeat stems', () =>
   expect(html).toContain('>30</span>');
   expect(html).toContain('ARM คันที่ 30 Serial SERIAL-30: พบ Defect');
   expect(html).not.toContain('live-bead-stem');
+  expect(html).not.toContain('ค่ามาตรฐานผิดปกติ');
+  expect(html).not.toContain('รอตรวจสอบ');
 });
 
 it('highlights ranking-matched NG vehicles without removing surrounding OK/NG timeline positions', () => {
@@ -83,7 +87,9 @@ it('keeps OK/unknown status honest and does not fabricate defect lists', () => {
   const unknown=renderToStaticMarkup(<SelectedVehiclePanel selection={{section:'center',vehicle:row('1','unknown')}}
     position={1} onOpenDetailed={()=>{}}/>);
   expect(ok).toContain('ไม่พบ Defect ในจุดตรวจที่มีข้อมูลครบ');
-  expect(unknown).toContain('ไม่สามารถยืนยันผล OK');
+  expect(unknown).toContain('ไม่สามารถสรุปผล OK/NG');
+  expect(unknown).toContain('ค่ามาตรฐานผิดปกติ');
+  expect(unknown).not.toContain('รอตรวจสอบ');
   expect(ok).not.toContain('พบ Defect 2 จุด');
 });
 
@@ -126,6 +132,7 @@ it('distinguishes latest inspection timestamp from last successful database fetc
   expect(html).toContain('บันทึกผลตรวจล่าสุด: 2026-11-03 09:03:00');
   expect(html).toContain('ดึงข้อมูลสำเร็จ:');
   expect(html).toContain('NG <strong>2 คัน');
+  expect(html).not.toContain('รอตรวจสอบ');
 });
 
 it('shows initial load failure separately from an empty complete-inspection result', () => {
