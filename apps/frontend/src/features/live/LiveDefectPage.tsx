@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, AlertCircle, ArrowRight, Check, CircleAlert, CircleHelp, Clock3, Database, RefreshCw, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Activity, AlertCircle, ArrowRight, ChevronDown, CircleHelp, Clock3, Database, RefreshCw, X } from 'lucide-react';
 import { ApiError } from '../../lib/account-service';
 import { DashboardError } from '../dashboard/dashboard-service';
 import { fetchLiveWithinDeadline, LiveRequestTimeoutError } from './live-poll';
 import type { LiveSnapshot, LiveVehicle } from './live-types';
+import { DefectTrendChart } from './DefectTrendChart';
 import './live-defect.css';
 
 type Section = 'center' | 'arm';
 type VehicleSelection = { section: Section; repTopId: string };
-type PointSelection = { section: Section; pointId: string };
 const SECTIONS: Section[] = ['center', 'arm'];
 const POLL_MS = 15_000;
 const localStamp = (stamp: string | null) => stamp ? stamp.replace('T', ' ').split('.')[0] : '—';
@@ -17,58 +17,13 @@ function statusText(status: LiveVehicle['status']) {
   return status === 'ng' ? 'พบ Defect' : status === 'unknown' ? 'ค่ามาตรฐานผิดปกติ' : 'ไม่พบ Defect';
 }
 
-/** Pure data selection: a point is counted once per vehicle, regardless of other failing points. */
-export function vehiclesForPoint(vehicles: readonly LiveVehicle[], pointId: string): LiveVehicle[] {
-  return vehicles.filter(vehicle => vehicle.defects.some(point => point.point_id === pointId));
-}
-
-export function StatusMatrix({ section, vehicles, selectedId, focusedPointId, onSelect }: {
-  section: Section;
-  vehicles: readonly LiveVehicle[];
-  selectedId?: string;
-  focusedPointId?: string;
-  onSelect: (vehicle: LiveVehicle) => void;
-}) {
-  return <div className="live-matrix-wrap">
-    <div className="live-matrix" role="group" aria-label={`${section.toUpperCase()} สถานะคันล่าสุด เรียงจากเก่าไปใหม่`}>
-      {vehicles.map((vehicle, index) => {
-        const focused = !focusedPointId || vehicle.defects.some(point => point.point_id === focusedPointId);
-        const selected = selectedId === vehicle.rep_top_id;
-        return <button
-          key={vehicle.rep_top_id}
-          type="button"
-          className={`live-bead-cell is-${vehicle.status}${selected ? ' is-selected' : ''}${!focused ? ' is-dimmed' : ''}`}
-          aria-label={`${section.toUpperCase()} คันที่ ${index + 1} Serial ${vehicle.serial}: ${statusText(vehicle.status)}`}
-          aria-pressed={selected}
-          title={`${vehicle.serial} · ${vehicle.model} · ${statusText(vehicle.status)}`}
-          onClick={() => onSelect(vehicle)}
-        >
-          <span className="live-tile-status" aria-hidden="true">
-            {vehicle.status === 'ok' ? <Check size={17} strokeWidth={2.7} />
-              : vehicle.status === 'ng' ? <CircleAlert size={17} strokeWidth={2.4} />
-              : <CircleHelp size={17} strokeWidth={2.4} />}
-          </span>
-          <span className="live-bead-index">{index + 1}</span>
-        </button>;
-      })}
-    </div>
-    <div className="live-matrix-legend">
-      <span><i className="live-legend-dot is-ok" />OK</span>
-      <span><i className="live-legend-dot is-ng" />NG · พบ Defect</span>
-      {vehicles.some(vehicle => vehicle.status === 'unknown') && <span><i className="live-legend-dot is-unknown" />ค่ามาตรฐานผิดปกติ</span>}
-      <small>01 → {String(vehicles.length).padStart(2,'0')} · เก่า → ใหม่</small>
-    </div>
-  </div>;
-}
-
-export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetch, selectedId, focusedPointId, onSelect }: {
+export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetch, selectedId, onSelect }: {
   section: Section;
   snapshot: LiveSnapshot | null;
   loading: boolean;
   error: string | null;
   lastSuccessfulFetch?: number | null;
   selectedId?: string;
-  focusedPointId?: string;
   onSelect: (vehicle: LiveVehicle) => void;
 }) {
   return <section className="live-panel live-line-card" aria-label={`ไลน์ ${section.toUpperCase()}`}>
@@ -77,7 +32,7 @@ export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetc
         <span className="live-line-kicker">PRODUCTION LINE · {section === 'center' ? '01' : '02'}</span>
         <h2>{section.toUpperCase()}</h2>
       </div>
-      <span className="live-line-small-meta">{snapshot ? `Latest ${snapshot.count} / 30 · ทุก Model` : 'Latest 30 · ทุก Model'}</span>
+      <span className="live-line-small-meta">{snapshot ? `Latest ${snapshot.count} / 30 เบอร์รถ · ทุก Model` : 'Latest 30 เบอร์รถ · ทุก Model'}</span>
     </div>
     {error && <div className="live-line-warning" role="alert"><AlertCircle size={16} />{error}{snapshot && ' · แสดงข้อมูลรอบก่อน'}</div>}
     {loading && !snapshot
@@ -87,12 +42,12 @@ export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetc
         : !snapshot
           ? <div className="live-loading">ยังไม่ได้รับข้อมูลจากฐานข้อมูล</div>
           : snapshot.count === 0
-            ? <div className="live-loading">ไม่พบคันที่มีข้อมูลครบทุกจุดตรวจ</div>
-            : <StatusMatrix section={section} vehicles={snapshot.vehicles} selectedId={selectedId} focusedPointId={focusedPointId} onSelect={onSelect} />}
+            ? <div className="live-loading">ไม่พบเบอร์รถที่มีข้อมูลตรวจครบทุกจุด</div>
+            : <DefectTrendChart section={section} vehicles={snapshot.vehicles} selectedId={selectedId} onSelect={onSelect} />}
     <div className="live-line-meta">
       {snapshot && snapshot.count > 0
-        ? <><span>NG <strong>{snapshot.ng_count} คัน</strong></span>
-            {snapshot.unknown_count > 0 && <span className="live-amber">ค่ามาตรฐานผิดปกติ {snapshot.unknown_count} คัน</span>}</>
+        ? <><span>NG <strong>{snapshot.ng_count} เบอร์รถ</strong></span>
+            {snapshot.unknown_count > 0 && <span className="live-amber">ค่ามาตรฐานผิดปกติ {snapshot.unknown_count} เบอร์รถ</span>}</>
         : <span>{snapshot ? 'ไม่มีรายการตรวจครบในรอบนี้' : error ? 'โหลดข้อมูลไม่สำเร็จ' : 'รอข้อมูลการตรวจ'}</span>}
       {snapshot && <span className="live-line-time">บันทึกผลตรวจล่าสุด: {localStamp(snapshot.latest_registered_at_local)}</span>}
       {lastSuccessfulFetch && <span className="live-line-fetch-time">ดึงข้อมูลสำเร็จ: {new Date(lastSuccessfulFetch).toLocaleTimeString('th-TH',{hour12:false})}</span>}
@@ -100,52 +55,71 @@ export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetc
   </section>;
 }
 
-export function DefectRanking({ snapshots, section, loading = false, error = null, onSection, focusedPoint, onPoint, onVehicle }: {
+/** Match ranking point IDs to the same latest-30 vehicle snapshot used for the count. */
+export function vehiclesForRankingPoint(vehicles: readonly LiveVehicle[], pointId: string): LiveVehicle[] {
+  return vehicles.filter(vehicle => vehicle.status === 'ng' && vehicle.defects.some(defect => defect.point_id === pointId));
+}
+
+export function RankingPointSerialDetails({ vehicles, reportedCount }: {
+  vehicles: readonly LiveVehicle[];
+  reportedCount: number;
+}) {
+  return <>
+    <div className="live-rank-serial-heading">เบอร์รถที่พบ Defect <span>เก่า → ใหม่</span></div>
+    {vehicles.length > 0
+      ? <ul className="live-rank-serial-list">{vehicles.map(vehicle =>
+          <li key={vehicle.rep_top_id}>{vehicle.serial}</li>)}</ul>
+      : <p className="live-rank-serial-empty">ไม่พบเบอร์รถที่ตรงกับจุดตรวจในข้อมูลล่าสุด</p>}
+    {vehicles.length !== reportedCount && <p className="live-rank-serial-warning" role="status">
+      จำนวนเบอร์รถไม่ตรงกับข้อมูลสรุป กรุณารีเฟรชเพื่อตรวจสอบอีกครั้ง
+    </p>}
+  </>;
+}
+
+export function DefectRanking({ snapshots, section, loading = false, error = null, onSection }: {
   snapshots: Record<Section, LiveSnapshot | null>;
   section: Section;
   loading?: boolean;
   error?: string | null;
   onSection: (section: Section) => void;
-  focusedPoint: PointSelection | null;
-  onPoint: (section: Section, pointId: string) => void;
-  onVehicle: (section: Section, vehicle: LiveVehicle) => void;
 }) {
+  const [expandedPoint, setExpandedPoint] = useState<{ section: Section; pointId: string } | null>(null);
+  const rankingId = useId();
   const snapshot = snapshots[section];
   const points = snapshot?.top_defects ?? [];
-  const selectedPoint = focusedPoint?.section === section
-    ? points.find(point => point.point_id === focusedPoint.pointId) : undefined;
-  const matched = selectedPoint ? vehiclesForPoint(snapshot?.vehicles ?? [], selectedPoint.point_id) : [];
   const max = Math.max(1, ...points.map(point => point.count));
   return <section className="live-panel live-ranking-panel" aria-labelledby="live-ranking-title">
     <div className="live-panel-heading">
-      <div><h2 id="live-ranking-title">จุดตรวจที่พบ Defect บ่อย</h2><p>นับจำนวนคันต่อจุดตรวจจาก 30 คันล่าสุด</p></div>
+      <div><h2 id="live-ranking-title">จุดตรวจที่พบ Defect บ่อย</h2><p>กดจุดตรวจเพื่อดูว่าเป็นเบอร์รถใดบ้างจาก 30 เบอร์ล่าสุด</p></div>
       <div className="live-section-switch" aria-label="เลือกไลน์ Ranking">
         {SECTIONS.map(item => <button key={item} type="button" aria-pressed={section === item}
-          className={section === item ? 'is-current' : ''} onClick={() => onSection(item)}>{item.toUpperCase()}</button>)}
+          className={section === item ? 'is-current' : ''} onClick={() => {setExpandedPoint(null); onSection(item);}}>{item.toUpperCase()}</button>)}
       </div>
     </div>
     {error && snapshot && <div className="live-ranking-stale" role="status">แสดง Ranking จากข้อมูลรอบก่อน เนื่องจากโหลดรอบล่าสุดไม่สำเร็จ</div>}
     {!snapshot ? <div className="live-no-data">{loading ? 'กำลังอ่านข้อมูล Ranking…' : error ? `โหลด Ranking ของ ${section.toUpperCase()} ไม่สำเร็จ` : 'ยังไม่ได้รับข้อมูล Ranking'}</div>
       : points.length === 0 ? <div className="live-no-data">{snapshot.count === 0 ? `ยังไม่มีรายการตรวจครบของ ${section.toUpperCase()}` : `ยังไม่พบ NG ในข้อมูลล่าสุดของ ${section.toUpperCase()}`}</div>
-      : <div className="live-ranking-list">{points.map((point, index) =>
-        <button key={point.point_id} type="button"
-          className={`live-ranking-item${selectedPoint?.point_id === point.point_id ? ' is-current' : ''}`}
-          aria-pressed={selectedPoint?.point_id === point.point_id}
-          onClick={() => onPoint(section, point.point_id)}>
-          <span className="live-rank-order">{String(index + 1).padStart(2,'0')}</span>
-          <span className="live-rank-content"><strong>{point.label}</strong>
-            <span className="live-rank-track"><span style={{width: `${point.count / max * 100}%`}} /></span>
-          </span><span className="live-rank-total">{point.count} คัน</span>
-        </button>)}</div>}
-    {selectedPoint && <div className="live-related-vehicles">
-      <div className="live-related-heading">คันที่พบ: <strong>{selectedPoint.label}</strong>
-        <button type="button" onClick={() => onPoint(section, selectedPoint.point_id)}>ล้างตัวกรอง</button>
-      </div>
-      <div className="live-related-chips">
-        {matched.map(vehicle => <button type="button" key={vehicle.rep_top_id}
-          onClick={() => onVehicle(section, vehicle)}>{vehicle.serial} <ArrowRight size={13} /></button>)}
-      </div>
-    </div>}
+      : <div className="live-ranking-list">{points.map((point, index) => {
+        const expanded = expandedPoint?.section === section && expandedPoint.pointId === point.point_id;
+        const related = expanded ? vehiclesForRankingPoint(snapshot.vehicles, point.point_id) : [];
+        const detailsId = `${rankingId}-${section}-${index}`;
+        return <div key={point.point_id} className={`live-ranking-entry${expanded ? ' is-expanded' : ''}`}>
+          <button type="button" className="live-ranking-item"
+            aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined}
+            onClick={() => setExpandedPoint(expanded ? null : {section, pointId: point.point_id})}>
+            <span className="live-rank-order">{String(index + 1).padStart(2,'0')}</span>
+            <span className="live-rank-content"><strong>{point.label}</strong>
+              <span className="live-rank-track"><span style={{width: `${point.count / max * 100}%`}} /></span>
+            </span>
+            <span className="live-rank-total">{point.count} เบอร์รถ</span>
+            <ChevronDown className="live-rank-chevron" size={17} aria-hidden="true" />
+          </button>
+          {expanded && <div id={detailsId} className="live-rank-serial-details" role="region"
+            aria-label={`เบอร์รถที่พบ Defect: ${point.label}`}>
+            <RankingPointSerialDetails vehicles={related} reportedCount={point.count} />
+          </div>}
+        </div>;
+      })}</div>}
   </section>;
 }
 
@@ -156,15 +130,15 @@ export function SelectedVehiclePanel({ selection, position, onOpenDetailed }: {
 }) {
   return <section className="live-panel live-selected-panel" aria-labelledby="live-selected-title">
     <div className="live-panel-heading">
-      <div><h2 id="live-selected-title">รายละเอียดคันที่เลือก</h2><p>เลือกบล็อกสถานะเพื่อดูว่าผิดที่จุดใด</p></div>
+      <div><h2 id="live-selected-title">รายละเอียดเบอร์รถที่เลือก</h2><p>กดจุดบนกราฟเพื่อดูว่าพบ Defect ที่จุดใด</p></div>
     </div>
-    {!selection ? <div className="live-no-data live-select-hint">เลือกบล็อก NG สีแดงจากตารางด้านบน</div> : <>
+    {!selection ? <div className="live-no-data live-select-hint">กดจุด NG สีแดงบนกราฟเพื่อดูจุด Defect</div> : <>
       <div className="live-selected-summary">
         <span className={`live-result-tag is-${selection.vehicle.status}`}>{statusText(selection.vehicle.status)}</span>
         <div className="live-selected-serial">{selection.vehicle.serial}</div>
         <div className="live-selected-fields">
           <span><small>LINE</small><strong>{selection.section.toUpperCase()}</strong></span>
-          <span><small>ลำดับคัน</small><strong>{String(position).padStart(2, '0')}</strong></span>
+          <span><small>ลำดับในกราฟ</small><strong>{String(position).padStart(2, '0')}</strong></span>
           <span><small>MODEL</small><strong>{selection.vehicle.model}</strong></span>
           <span><small>ตรวจเมื่อ</small><strong>{localStamp(selection.vehicle.registered_at_local)}</strong></span>
         </div>
@@ -224,7 +198,7 @@ export function VehicleDetailDrawer({ item, missing, position, onClose, onOpenDe
   return <div className="live-drawer-overlay" onClick={event => {if (event.target === event.currentTarget) onClose();}}>
     <aside ref={dialogRef} className="live-drawer" role="dialog" aria-modal="true" aria-labelledby="live-drawer-title">
       <div className="live-drawer-header">
-        <div><span className="live-eyebrow">INSPECTION DETAIL</span><h2 id="live-drawer-title">รายละเอียดคันที่เลือก</h2></div>
+        <div><span className="live-eyebrow">INSPECTION DETAIL</span><h2 id="live-drawer-title">รายละเอียดเบอร์รถที่เลือก</h2></div>
         <button ref={closeRef} type="button" className="live-drawer-close" aria-label="ปิดรายละเอียด" onClick={onClose}><X size={21}/></button>
       </div>
       <div className="live-drawer-body">
@@ -250,7 +224,6 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
   const [refreshTick, setRefreshTick] = useState(0);
   const [selection, setSelection] = useState<VehicleSelection | null>(null);
   const [rankingSection, setRankingSection] = useState<Section>('center');
-  const [focusedPoint, setFocusedPoint] = useState<PointSelection | null>(null);
 
   useEffect(() => {
     const controllers: Record<Section, AbortController> = {center:new AbortController(),arm:new AbortController()};
@@ -309,25 +282,15 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
   const displayItem = selectedItem && selection ? { section: selection.section, vehicle: selectedItem } : null;
   const closeDrawer = useCallback(() => setSelection(null), []);
   const position = displayItem ? (snapshots[displayItem.section]?.vehicles.findIndex(v => v.rep_top_id === displayItem.vehicle.rep_top_id) ?? -1) + 1 : 0;
-  const validFocus = focusedPoint && snapshots[focusedPoint.section]?.top_defects.some(point => point.point_id === focusedPoint.pointId)
-    ? focusedPoint : null;
-
   function selectVehicle(section: Section, vehicle: LiveVehicle) {
     setSelection({section, repTopId: vehicle.rep_top_id});
     setRankingSection(section);
   }
-  function selectRankingPoint(section: Section, pointId: string) {
-    if (validFocus?.section === section && validFocus.pointId === pointId) { setFocusedPoint(null); return; }
-    setFocusedPoint({section, pointId});
-    const related = vehiclesForPoint(snapshots[section]?.vehicles ?? [], pointId);
-    if (related.length) setSelection({section, repTopId: related[related.length-1].rep_top_id});
-  }
-
   return <main className="content live-page">
     <div className="live-page-head">
       <div><span className="live-eyebrow"><Activity size={15} aria-hidden="true"/> CNC MONITORING</span>
         <h1>Live Defect Monitoring</h1>
-        <p>ดูสถานะคันล่าสุดทันที · CENTER และ ARM · รวมทุก Model</p>
+        <p>ติดตามผล Defect ตามเบอร์รถ 30 เบอร์ล่าสุด · CENTER และ ARM · รวมทุก Model</p>
       </div>
       <div className="live-refresh-status">
         <span><span className={errors.center || errors.arm ? 'live-status-dot is-error' : 'live-status-dot'}/>รีเฟรชทุก 15 วินาที</span>
@@ -341,7 +304,6 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
       {SECTIONS.map(section => <LineCard key={section} section={section} snapshot={snapshots[section]}
         loading={loading[section]} error={errors[section]} lastSuccessfulFetch={lineFetched[section]}
         selectedId={displayItem?.section === section ? displayItem.vehicle.rep_top_id : undefined}
-        focusedPointId={validFocus?.section === section ? validFocus.pointId : undefined}
         onSelect={vehicle => selectVehicle(section, vehicle)} />)}
       <section className="live-panel live-boom-placeholder" aria-label="สถานะ BOOM">
         <div><span className="live-line-kicker">PRODUCTION LINE · 03</span><h2>BOOM</h2></div>
@@ -349,13 +311,12 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
       </section>
     </div>
     <div className="live-ranking-layout">
-      <DefectRanking snapshots={snapshots} section={rankingSection} loading={loading[rankingSection]} error={errors[rankingSection]} onSection={setRankingSection}
-        focusedPoint={validFocus} onPoint={selectRankingPoint} onVehicle={selectVehicle}/>
+      <DefectRanking snapshots={snapshots} section={rankingSection} loading={loading[rankingSection]} error={errors[rankingSection]} onSection={setRankingSection}/>
     </div>
     {selection && <VehicleDetailDrawer item={displayItem} missing={!selectedItem}
       position={position} onClose={closeDrawer} onOpenDetailed={() => { closeDrawer(); onOpenDetailed(); }} />}
     <footer className="live-data-note"><Clock3 size={14} aria-hidden="true"/>
-      Snapshot จาก PostgreSQL ทุก 15 วินาที · เลือกคันล่าสุดต่อ Serial ก่อนตรวจข้อมูลครบทุกจุด · ล่าสุดไม่เกิน 30 คันต่อไลน์
+      Snapshot จาก PostgreSQL ทุก 15 วินาที · เลือกผลตรวจล่าสุดต่อเบอร์รถ (Serial) แล้วกรองเฉพาะข้อมูลตรวจครบ · สูงสุด 30 เบอร์รถต่อไลน์
     </footer>
   </main>;
 }

@@ -1,0 +1,86 @@
+import type { LiveVehicle } from './live-types';
+
+type Section = 'center' | 'arm';
+
+const PLOT_TOP = 22;
+const PLOT_BOTTOM = 118;
+const INVALID_Y = 9;
+const GRAPH_HEIGHT = 138;
+const PLOT_WIDTH = 1000;
+
+/** An invalid specification is never a valid OK (0) or a confirmed NG (1). */
+export function defectValue(status: LiveVehicle['status']): 0 | 1 | null {
+  return status === 'ng' ? 1 : status === 'ok' ? 0 : null;
+}
+
+function yPosition(status: LiveVehicle['status']): number {
+  const result = defectValue(status);
+  return result === null ? INVALID_Y : result === 1 ? PLOT_TOP : PLOT_BOTTOM;
+}
+
+function xFraction(index: number, count: number): number {
+  return count <= 1 ? 0.5 : index / (count - 1);
+}
+
+export function DefectTrendChart({ section, vehicles, selectedId, onSelect }: {
+  section: Section;
+  vehicles: readonly LiveVehicle[];
+  selectedId?: string;
+  onSelect: (vehicle: LiveVehicle) => void;
+}) {
+  return <div className="live-trend-wrap">
+    <div className="live-trend-intro">
+      <strong>Defect Monitoring · ผลตรวจตามเบอร์รถ</strong>
+      <span>แกน Y: 0 ปกติ / 1 พบ Defect</span>
+    </div>
+    <div className="live-trend-frame" role="group"
+      aria-label={`${section.toUpperCase()} กราฟผลตรวจ 30 เบอร์รถล่าสุด แสดงครบในกรอบเดียว`}>
+      <div className="live-trend-y-labels" aria-hidden="true" style={{height: GRAPH_HEIGHT}}>
+        <span style={{top: PLOT_TOP}}>1</span>
+        <span style={{top: PLOT_BOTTOM}}>0</span>
+      </div>
+      <div className="live-trend-body">
+        <div className="live-trend-graph" style={{height: GRAPH_HEIGHT}}>
+          <svg className="live-trend-svg" width="100%" height={GRAPH_HEIGHT}
+            viewBox={`0 0 ${PLOT_WIDTH} ${GRAPH_HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
+            <line className="live-trend-guide" x1="0" y1={PLOT_TOP} x2={PLOT_WIDTH} y2={PLOT_TOP}/>
+            <line className="live-trend-axis" x1="0" y1={PLOT_BOTTOM} x2={PLOT_WIDTH} y2={PLOT_BOTTOM}/>
+            {vehicles.slice(1).map((vehicle, index) => {
+              const previous = vehicles[index];
+              if (defectValue(previous.status) === null || defectValue(vehicle.status) === null) return null;
+              return <line key={`edge-${previous.rep_top_id}-${vehicle.rep_top_id}`}
+                className={previous.status === 'ng' || vehicle.status === 'ng' ? 'live-trend-edge is-ng' : 'live-trend-edge is-ok'}
+                x1={xFraction(index, vehicles.length) * PLOT_WIDTH} y1={yPosition(previous.status)}
+                x2={xFraction(index + 1, vehicles.length) * PLOT_WIDTH} y2={yPosition(vehicle.status)}/>;
+            })}
+          </svg>
+          {vehicles.map((vehicle, index) => {
+            const value = defectValue(vehicle.status);
+            return <button key={vehicle.rep_top_id} type="button"
+              className={`live-trend-point is-${vehicle.status}${selectedId === vehicle.rep_top_id ? ' is-selected' : ''}`}
+              style={{left: `${xFraction(index, vehicles.length) * 100}%`, top: yPosition(vehicle.status)}}
+              aria-label={`${section.toUpperCase()} เบอร์รถ ${vehicle.serial}: ${value === 1 ? '1 พบ Defect' : value === 0 ? '0 ปกติ' : 'ค่ามาตรฐานผิดปกติ'}`}
+              aria-pressed={selectedId === vehicle.rep_top_id}
+              title={`${vehicle.serial} · ${vehicle.model} · ${value === 1 ? 'NG' : value === 0 ? 'OK' : 'ค่ามาตรฐานผิดปกติ'}`}
+              onClick={() => onSelect(vehicle)}>
+              {value === null && <span aria-hidden="true">!</span>}
+            </button>;
+          })}
+        </div>
+        <div className="live-trend-x-labels" aria-label="แกน X เบอร์รถ (Serial)">
+          {vehicles.map((vehicle, index) =>
+            <span className="live-trend-serial" key={vehicle.rep_top_id}
+              style={{left: `${xFraction(index, vehicles.length) * 100}%`}}
+              title={vehicle.serial}>{vehicle.serial}</span>)}
+        </div>
+      </div>
+    </div>
+    <div className="live-trend-legend">
+      <span><i className="live-legend-dot is-ok"/>0 = ปกติ (OK)</span>
+      <span><i className="live-legend-dot is-ng"/>1 = พบ Defect (NG)</span>
+      {vehicles.some(vehicle => vehicle.status === 'unknown') &&
+        <span><i className="live-legend-dot is-unknown"/>! = ค่ามาตรฐานผิดปกติ (ไม่ใช่ 0/1)</span>}
+      <small>เบอร์รถ (Serial) · เก่า → ใหม่ · กดจุดเพื่อดูรายละเอียด</small>
+    </div>
+  </div>;
+}
