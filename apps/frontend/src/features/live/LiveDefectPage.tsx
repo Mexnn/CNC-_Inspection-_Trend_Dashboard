@@ -300,6 +300,9 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
         </button>
       </div>
     </div>
+    <div className="live-ranking-layout">
+      <DefectRanking snapshots={snapshots} section={rankingSection} loading={loading[rankingSection]} error={errors[rankingSection]} onSection={setRankingSection}/>
+    </div>
     <div className="live-lines-stacked">
       {SECTIONS.map(section => <LineCard key={section} section={section} snapshot={snapshots[section]}
         loading={loading[section]} error={errors[section]} lastSuccessfulFetch={lineFetched[section]}
@@ -309,9 +312,6 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
         <div><span className="live-line-kicker">PRODUCTION LINE · 03</span><h2>BOOM</h2></div>
         <span><Database size={18} aria-hidden="true"/> Waiting for Data</span>
       </section>
-    </div>
-    <div className="live-ranking-layout">
-      <DefectRanking snapshots={snapshots} section={rankingSection} loading={loading[rankingSection]} error={errors[rankingSection]} onSection={setRankingSection}/>
     </div>
     {selection && <VehicleDetailDrawer item={displayItem} missing={!selectedItem}
       position={position} onClose={closeDrawer} onOpenDetailed={() => { closeDrawer(); onOpenDetailed(); }} />}
