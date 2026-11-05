@@ -39,32 +39,32 @@
 .live-panel-heading h2{margin:0!important;color:#15314c!important;font-size:1.02rem!important}
 .live-panel-heading p{font-size:.73rem;color:#8c9dad;margin:5px 0 0}
 .live-section-switch{display:inline-flex;gap:3px;align-items:center;background:#eff4f8;border-radius:9px;padding:3px;flex:none}
-.live-section-switch button{border:0;background:transparent;color:#607a91;border-radius:7px;font-size:.7rem;padding:7px 9px;font-weight:800;cursor:pointer}
-.live-section-switch button.is-current{background:white;color:#173e60;box-shadow:0 1px 5px #1f405519}
+.live-section-switch button{border:0;background:transparent;color:#536f85;border-radius:7px;font-size:.72rem;padding:9px 13px;font-weight:800;cursor:pointer}
+.live-section-switch button.is-current{background:#173e60;color:#fff;box-shadow:0 2px 5px #1f405524}
 .live-section-switch button:focus-visible{outline:2px solid #1973b5}
-.live-ranking-list{display:grid;gap:1px;padding:10px 13px}
+.live-ranking-list{display:grid;gap:6px;padding:10px 13px}
 .live-ranking-item{display:flex;align-items:center;width:100%;gap:11px;padding:10px 9px;border:1px solid transparent;background:white;border-radius:9px;text-align:left;cursor:pointer;color:#25445b}
 .live-ranking-item:hover,.live-ranking-entry.is-expanded .live-ranking-item{background:#f2f8fb;border-color:#dce9f2}
 .live-ranking-item:focus-visible{outline:2px solid #1973b5;outline-offset:2px}
-.live-rank-order{width:25px;flex:none;font-size:.73rem;font-weight:800;color:#a0b1c0}
+.live-rank-order{width:32px;height:32px;display:grid;place-items:center;flex:none;border-radius:9px;background:#edf3f8;font-size:.75rem;font-weight:800;color:#45657e}
 .live-rank-content{min-width:0;flex:1;display:grid;gap:8px}
 .live-rank-content strong{font-size:.78rem;font-weight:650;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
-.live-rank-track{height:6px;border-radius:99px;background:#f1f4f6;overflow:hidden}
-.live-rank-track>span{display:block;height:100%;background:#e96066;border-radius:99px}
-.live-rank-total{white-space:nowrap;flex:none;color:#c33c44;font-size:.74rem;font-weight:800}
+.live-rank-track{height:5px;border-radius:99px;background:#e9eef2;overflow:hidden}
+.live-rank-track>span{display:block;height:100%;background:#df6670;border-radius:99px}
+.live-rank-total{white-space:nowrap;flex:none;color:#a8323f;background:#fff1f2;border-radius:7px;padding:5px 9px;font-size:.74rem;font-weight:800}
 .live-ranking-entry{min-width:0;border-radius:9px}
-.live-ranking-entry.is-expanded{background:#f5f9fc;box-shadow:inset 0 0 0 1px #dce9f2}
+.live-ranking-entry.is-expanded{background:#f5f9fc;box-shadow:inset 0 0 0 1px #d5e4ef}
 .live-rank-chevron{flex:none;color:#728c9f;transition:transform .17s ease}
 .live-ranking-entry.is-expanded .live-rank-chevron{transform:rotate(180deg)}
 .live-rank-serial-details{padding:8px 15px 14px 46px;border-top:1px solid #e1eaf1}
 .live-rank-serial-heading{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;color:#456279;font-size:.74rem;font-weight:800}
 .live-rank-serial-heading>span{color:#8b9eae;font-size:.7rem;font-weight:500}
-.live-rank-serial-list{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:7px}
+.live-rank-serial-list{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
 .live-rank-serial-list li{display:flex;align-items:center;gap:8px;min-width:0;padding:9px 10px;border:1px solid #dde8f1;border-radius:7px;background:#fff;color:#22445f;font-size:.76rem;font-weight:750;overflow-wrap:anywhere}
 .live-rank-serial-list li::before{content:"";display:block;width:7px;height:7px;flex:none;border-radius:50%;background:#d74755}
 .live-rank-serial-empty,.live-rank-serial-warning{margin:8px 0 0;font-size:.72rem;line-height:1.5;color:#657b90}
 .live-rank-serial-warning{color:#a34040}
-@media(max-width:540px){.live-rank-serial-details{padding-left:15px}.live-rank-serial-list{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}}
+@media(max-width:540px){.live-rank-serial-details{padding-left:15px}}
 .live-no-data{font-size:.82rem;text-align:center;color:#8698a7;padding:35px 18px}
 .live-select-hint{padding:55px 18px}
 .live-selected-summary{padding:19px 20px 13px}
@@ -94,9 +94,9 @@
 /* Click-driven inspection drawer: chart stays visible, no auto-popup on polling. */
 .live-ranking-layout{margin-bottom:14px}
 .live-ranking-layout .live-panel-heading{padding:12px 18px 10px}
-.live-ranking-layout .live-ranking-list{padding:6px 12px}
-.live-ranking-layout .live-ranking-item{padding:6px 8px}
-@media(min-width:1000px){.live-ranking-layout .live-rank-content{grid-template-columns:minmax(0,1.7fr) minmax(120px,1fr);align-items:center;gap:20px}}
+.live-ranking-layout .live-ranking-list{padding:8px 12px 12px}
+.live-ranking-layout .live-ranking-item{min-height:48px;padding:7px 10px}
+@media(min-width:1000px){.live-ranking-layout .live-rank-content{grid-template-columns:minmax(0,1fr) minmax(100px,240px);align-items:center;gap:24px}}
 .live-drawer-overlay{position:fixed;inset:0;z-index:1500;background:rgba(7,22,39,.38);display:flex;justify-content:flex-end;align-items:stretch}
 .live-drawer{width:min(100%,440px);height:100%;max-height:100dvh;display:flex;flex-direction:column;background:#fff;box-shadow:-12px 0 48px rgba(11,38,62,.25);outline:0}
 .live-drawer-header{padding:21px 23px;border-bottom:1px solid #e1e9f1;display:flex;align-items:center;justify-content:space-between;gap:16px;background:#f8fbfe;flex:none}
