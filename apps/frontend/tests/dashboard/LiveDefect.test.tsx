@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { DefectTrendChart, defectValue } from '../../src/features/live/DefectTrendChart';
-import { DefectRanking, LineCard, LiveDefectPage, RankingPointSerialDetails, SelectedVehiclePanel, VehicleDetailDrawer, vehiclesForRankingPoint } from '../../src/features/live/LiveDefectPage';
+import { DefectRanking, LineCard, LiveDefectPage, RankingPointSerialDetails, SelectedVehiclePanel, VehicleDetailDrawer, chartPointNavigation, resolveRankingGraphSelection, toggleRankingGraphSelection, vehiclesForRankingPoint } from '../../src/features/live/LiveDefectPage';
 import type { LiveSnapshot, LiveVehicle } from '../../src/features/live/live-types';
 
 const point = { point_id: 'p1', label: 'ตรวจสอบจุด 1' };
@@ -127,6 +127,138 @@ it('keeps CENTER and ARM ranked point data separate even with identical point ID
   expect(html).toContain('1 เบอร์รถ');
   expect(html).not.toContain('2 เบอร์รถ');
   expect(html.match(/aria-expanded="false"/g)).toHaveLength(1);
+});
+
+it('resolves a ranked Serial by Line + report ID + Point ID without confusing different defects',()=>{
+  const correct=resolveRankingGraphSelection(snapshots,{section:'center',repTopId:'2',pointId:'p1'});
+  expect(correct?.vehicle.serial).toBe('S-NO-002');
+  expect(correct?.point.label).toBe('ตรวจสอบจุด 1');
+  const other=resolveRankingGraphSelection(snapshots,{section:'center',repTopId:'2',pointId:'p2'});
+  expect(other?.point.label).toBe('ตรวจสอบจุด 2');
+  expect(resolveRankingGraphSelection(snapshots,{section:'arm',repTopId:'2',pointId:'p1'})).toBeNull();
+  expect(resolveRankingGraphSelection(snapshots,{section:'center',repTopId:'1',pointId:'p1'})).toBeNull();
+  expect(resolveRankingGraphSelection(snapshots,{section:'center',repTopId:'2',pointId:'missing'})).toBeNull();
+  expect(resolveRankingGraphSelection(snapshots,null)).toBeNull();
+});
+
+it('renders clickable Serial choices for ranking navigation without nested Drawer buttons',()=>{
+  const matches=vehiclesForRankingPoint(centerVehicles,'p1');
+  const html=renderToStaticMarkup(<RankingPointSerialDetails vehicles={matches} reportedCount={2}
+    onSelect={()=>{}} selectedRepTopId="2"/>);
+  expect(html.match(/class="live-rank-serial-button/g)).toHaveLength(2);
+  expect(html).not.toContain('aria-label="ดูเบอร์รถ S-NO-002 บนกราฟ"');
+  expect(html).toContain('aria-label="ดูเบอร์รถ S-NO-003 บนกราฟ"');
+  expect(html).toContain('class="live-rank-serial-button is-active"');
+  expect(html).toContain('aria-label="ยกเลิกการเลือกเบอร์รถ S-NO-002"');
+  expect(html).toContain('aria-pressed="true"');
+  expect(html).toContain('aria-pressed="false"');
+  expect(html.match(/aria-current="true"/g)).toHaveLength(1);
+  expect(html).not.toContain('role="dialog"');
+});
+
+it('toggles the exact same Serial and Inspection Point off on second click',()=>{
+  const first = {section:'center' as const, repTopId:'2', pointId:'p1'};
+  const selected = toggleRankingGraphSelection(null, first);
+  expect(selected).toEqual(first);
+  const cleared = toggleRankingGraphSelection(selected, first);
+  expect(cleared).toBeNull();
+  expect(resolveRankingGraphSelection(snapshots,cleared)).toBeNull();
+  expect(toggleRankingGraphSelection(cleared, first)).toEqual(first);
+});
+
+it('switches the focused target when another Serial, point or Line is clicked',()=>{
+  const current = {section:'center' as const, repTopId:'2', pointId:'p1'};
+  expect(toggleRankingGraphSelection(current,{...current,repTopId:'3'})).toEqual({...current,repTopId:'3'});
+  expect(toggleRankingGraphSelection(current,{...current,pointId:'p2'})).toEqual({...current,pointId:'p2'});
+  expect(toggleRankingGraphSelection(current,{...current,section:'arm'})).toEqual({...current,section:'arm'});
+});
+
+it('releases active Ranking Focus on a direct chart point click and opens that point in Drawer',()=>{
+  const focused = {section:'center' as const, repTopId:'2', pointId:'p1'};
+  expect(resolveRankingGraphSelection(snapshots,focused)?.vehicle.serial).toBe('S-NO-002');
+  const clicked = chartPointNavigation('center',centerVehicles[0]); // a different OK point
+  expect(clicked.rankingGraphSelection).toBeNull();
+  expect(clicked.drawerSelection).toEqual({section:'center',repTopId:'1'});
+  expect(clicked.rankingSection).toBe('center');
+  const html = renderToStaticMarkup(<LineCard section="center" snapshot={snapshots.center}
+    selectedId={clicked.drawerSelection.repTopId}
+    rankingSelection={resolveRankingGraphSelection(snapshots,clicked.rankingGraphSelection)}
+    loading={false} error={null} onSelect={()=>{}}/>);
+  expect(html).toContain('class="live-trend-wrap"');
+  expect(html).not.toContain('is-ranking-focused');
+  expect(html).not.toContain('live-ranking-chart-summary');
+  expect(html).toContain('class="live-trend-point is-ok is-selected"');
+  const drawer = renderToStaticMarkup(<VehicleDetailDrawer
+    item={{section:'center',vehicle:centerVehicles[0]}} missing={false}
+    position={1} onClose={()=>{}} onOpenDetailed={()=>{}}/>);
+  expect(drawer).toContain('S-NO-001');
+  expect(drawer).toContain('role="dialog"');
+});
+
+it('unlocks Ranking focus even when navigating to another line or clicking the same chart point',()=>{
+  const anotherLine=chartPointNavigation('arm',snapshots.arm!.vehicles[0]);
+  expect(anotherLine.rankingGraphSelection).toBeNull();
+  expect(anotherLine.drawerSelection).toEqual({section:'arm',repTopId:'4'});
+  expect(anotherLine.rankingSection).toBe('arm');
+  const samePoint=chartPointNavigation('center',centerVehicles[1]);
+  expect(samePoint.rankingGraphSelection).toBeNull();
+  expect(samePoint.drawerSelection).toEqual({section:'center',repTopId:'2'});
+  expect(toggleRankingGraphSelection(null,{section:'center',repTopId:'2',pointId:'p1'}))
+    .toEqual({section:'center',repTopId:'2',pointId:'p1'}); // can reselect Ranking later
+});
+
+it('highlights exactly the selected real Serial point and X label without changing NG or y ticks',()=>{
+  const html=renderToStaticMarkup(<DefectTrendChart section="center" vehicles={centerVehicles}
+    rankingHighlightedId="2" rankingPointLabel="ตรวจสอบจุด 1" onSelect={()=>{}}/>);
+  expect(html).toContain('class="live-trend-wrap is-ranking-focused"');
+  expect(html.match(/is-rank-highlighted/g)).toHaveLength(2);
+  expect(html).toContain('data-rep-top-id="2"');
+  expect(html).toContain('aria-current="true"');
+  expect(html).toContain('เลือกจาก Ranking จุดตรวจ ตรวจสอบจุด 1');
+  expect(html).toContain('>1</span>');
+  expect(html).toContain('>0</span>');
+  expect(html).toContain('live-trend-edge is-ng');
+  expect(html).toContain('class="live-trend-point is-ng is-rank-highlighted"');
+});
+
+it('does not dim the normal graph when no Ranking Serial was selected',()=>{
+  const normal=renderToStaticMarkup(<DefectTrendChart section="center" vehicles={centerVehicles} onSelect={()=>{}}/>);
+  expect(normal).toContain('class="live-trend-wrap"');
+  expect(normal).not.toContain('is-ranking-focused');
+  expect(normal).not.toContain('is-rank-highlighted');
+  expect(normal.match(/class="live-trend-point /g)).toHaveLength(centerVehicles.length);
+});
+
+it('does not dim or highlight a different or missing report ID',()=>{
+  const unrelated=renderToStaticMarkup(<DefectTrendChart section="arm"
+    vehicles={[vehicle(20,'ok'),vehicle(21,'ng',[point])]}
+    rankingHighlightedId="2" onSelect={()=>{}}/>);
+  expect(unrelated).not.toContain('is-ranking-focused');
+  expect(unrelated).not.toContain('is-rank-highlighted');
+  expect(unrelated).toContain('>1</span>');
+  expect(unrelated).toContain('>0</span>');
+});
+
+it('shows the exact selected inspection point beneath the Line chart without a Drawer',()=>{
+  const found=resolveRankingGraphSelection(snapshots,{section:'center',repTopId:'2',pointId:'p2'});
+  const html=renderToStaticMarkup(<LineCard section="center" snapshot={snapshots.center}
+    loading={false} error={null} rankingSelection={found} onSelect={()=>{}}/>);
+  expect(html).toContain('เบอร์รถที่เลือก: S-NO-002');
+  expect(html).toContain('จุดตรวจที่พบ Defect:');
+  expect(html).toContain('ตรวจสอบจุด 2');
+  expect(html).toContain('Model:');
+  expect(html).toContain('is-rank-highlighted');
+  expect(html).not.toContain('role="dialog"');
+});
+
+it('removes ranking highlight when the Serial leaves latest-30 and shows a truthful warning',()=>{
+  const removed: LiveSnapshot = {...snapshots.center!,vehicles:[centerVehicles[0],centerVehicles[2]]};
+  const current={...snapshots,center:removed};
+  expect(resolveRankingGraphSelection(current,{section:'center',repTopId:'2',pointId:'p1'})).toBeNull();
+  const html=renderToStaticMarkup(<LineCard section="center" snapshot={removed} loading={false}
+    error={null} rankingExpired onSelect={()=>{}}/>);
+  expect(html).toContain('ไม่อยู่ใน 30 เบอร์ล่าสุด');
+  expect(html).not.toContain('is-rank-highlighted');
 });
 
 it('shows all failed inspection points for one clicked Serial',()=>{

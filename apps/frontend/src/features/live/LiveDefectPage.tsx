@@ -3,12 +3,36 @@ import { Activity, AlertCircle, ArrowRight, ChevronDown, CircleHelp, Clock3, Dat
 import { ApiError } from '../../lib/account-service';
 import { DashboardError } from '../dashboard/dashboard-service';
 import { fetchLiveWithinDeadline, LiveRequestTimeoutError } from './live-poll';
-import type { LiveSnapshot, LiveVehicle } from './live-types';
+import type { LiveDefectPoint, LiveSnapshot, LiveVehicle } from './live-types';
 import { DefectTrendChart } from './DefectTrendChart';
 import './live-defect.css';
 
 type Section = 'center' | 'arm';
 type VehicleSelection = { section: Section; repTopId: string };
+export type RankingGraphSelection = { section: Section; repTopId: string; pointId: string };
+
+/** Direct chart exploration takes priority over Ranking Focus Mode. */
+export function chartPointNavigation(section: Section, vehicle: Pick<LiveVehicle, 'rep_top_id'>) {
+  return {
+    rankingGraphSelection: null as RankingGraphSelection | null,
+    drawerSelection: { section, repTopId: vehicle.rep_top_id } satisfies VehicleSelection,
+    rankingSection: section,
+  };
+}
+
+/** Clicking the exact same ranked Serial/Point again exits Focus Mode. */
+export function toggleRankingGraphSelection(current: RankingGraphSelection | null, next: RankingGraphSelection): RankingGraphSelection | null {
+  return current?.section === next.section && current.repTopId === next.repTopId && current.pointId === next.pointId
+    ? null : next;
+}
+
+/** Resolve a Ranking navigation from the latest Line snapshot, not a stale Serial string. */
+export function resolveRankingGraphSelection(snapshots: Record<Section, LiveSnapshot | null>, selected: RankingGraphSelection | null) {
+  if (!selected) return null;
+  const vehicle = snapshots[selected.section]?.vehicles.find(v => v.rep_top_id === selected.repTopId);
+  const point = vehicle?.status === 'ng' ? vehicle.defects.find(p => p.point_id === selected.pointId) : null;
+  return vehicle && point ? {vehicle, point} : null;
+}
 const SECTIONS: Section[] = ['center', 'arm'];
 const POLL_MS = 15_000;
 const localStamp = (stamp: string | null) => stamp ? stamp.replace('T', ' ').split('.')[0] : '—';
@@ -17,7 +41,7 @@ function statusText(status: LiveVehicle['status']) {
   return status === 'ng' ? 'พบ Defect' : status === 'unknown' ? 'ค่ามาตรฐานผิดปกติ' : 'ไม่พบ Defect';
 }
 
-export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetch, selectedId, onSelect }: {
+export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetch, selectedId, onSelect, rankingSelection, rankingExpired, cardRef }: {
   section: Section;
   snapshot: LiveSnapshot | null;
   loading: boolean;
@@ -25,8 +49,11 @@ export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetc
   lastSuccessfulFetch?: number | null;
   selectedId?: string;
   onSelect: (vehicle: LiveVehicle) => void;
+  rankingSelection?: {vehicle: LiveVehicle; point: LiveDefectPoint} | null;
+  rankingExpired?: boolean;
+  cardRef?: (element: HTMLElement | null) => void;
 }) {
-  return <section className="live-panel live-line-card" aria-label={`ไลน์ ${section.toUpperCase()}`}>
+  return <section ref={cardRef} className="live-panel live-line-card" aria-label={`ไลน์ ${section.toUpperCase()}`}>
     <div className="live-line-heading">
       <div>
         <span className="live-line-kicker">PRODUCTION LINE · {section === 'center' ? '01' : '02'}</span>
@@ -43,7 +70,19 @@ export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetc
           ? <div className="live-loading">ยังไม่ได้รับข้อมูลจากฐานข้อมูล</div>
           : snapshot.count === 0
             ? <div className="live-loading">ไม่พบเบอร์รถที่มีข้อมูลตรวจครบทุกจุด</div>
-            : <DefectTrendChart section={section} vehicles={snapshot.vehicles} selectedId={selectedId} onSelect={onSelect} />}
+            : <DefectTrendChart section={section} vehicles={snapshot.vehicles} selectedId={selectedId}
+                rankingHighlightedId={rankingSelection?.vehicle.rep_top_id} rankingPointLabel={rankingSelection?.point.label}
+                onSelect={onSelect} />}
+    {rankingSelection && <div className="live-ranking-chart-summary" role="status">
+      <span className="live-ranking-chart-indicator" aria-hidden="true" />
+      <div><strong>เบอร์รถที่เลือก: {rankingSelection.vehicle.serial}</strong><span>Model: {rankingSelection.vehicle.model}</span>
+        <span>จุดตรวจที่พบ Defect: <b>{rankingSelection.point.label}</b></span>
+        <small>จุดบนกราฟถูกไฮไลต์แล้ว · กดจุดบนกราฟเพื่อดู Defect ทั้งหมด</small>
+      </div>
+    </div>}
+    {rankingExpired && <div className="live-ranking-chart-expired" role="status">
+      เบอร์รถที่เลือกไม่อยู่ใน 30 เบอร์ล่าสุด หรือไม่ได้พบ Defect ที่จุดตรวจเดิมแล้ว โปรดเลือกรายการใหม่จาก Ranking
+    </div>}
     <div className="live-line-meta">
       {snapshot && snapshot.count > 0
         ? <><span>NG <strong>{snapshot.ng_count} เบอร์รถ</strong></span>
@@ -60,15 +99,25 @@ export function vehiclesForRankingPoint(vehicles: readonly LiveVehicle[], pointI
   return vehicles.filter(vehicle => vehicle.status === 'ng' && vehicle.defects.some(defect => defect.point_id === pointId));
 }
 
-export function RankingPointSerialDetails({ vehicles, reportedCount }: {
+export function RankingPointSerialDetails({ vehicles, reportedCount, onSelect, selectedRepTopId }: {
   vehicles: readonly LiveVehicle[];
   reportedCount: number;
+  onSelect?: (vehicle: LiveVehicle) => void;
+  selectedRepTopId?: string;
 }) {
   return <>
     <div className="live-rank-serial-heading">เบอร์รถที่พบ Defect <span>เก่า → ใหม่</span></div>
     {vehicles.length > 0
       ? <ul className="live-rank-serial-list">{vehicles.map(vehicle =>
-          <li key={vehicle.rep_top_id}>{vehicle.serial}</li>)}</ul>
+          <li key={vehicle.rep_top_id} className={onSelect ? 'is-clickable' : undefined}>
+            {onSelect
+              ? <button type="button" className={`live-rank-serial-button${selectedRepTopId === vehicle.rep_top_id ? ' is-active' : ''}`}
+                  aria-label={selectedRepTopId === vehicle.rep_top_id ? `ยกเลิกการเลือกเบอร์รถ ${vehicle.serial}` : `ดูเบอร์รถ ${vehicle.serial} บนกราฟ`}
+                  aria-pressed={selectedRepTopId === vehicle.rep_top_id}
+                  aria-current={selectedRepTopId === vehicle.rep_top_id ? 'true' : undefined}
+                  onClick={() => onSelect(vehicle)}>{vehicle.serial}</button>
+              : vehicle.serial}
+          </li>)}</ul>
       : <p className="live-rank-serial-empty">ไม่พบเบอร์รถที่ตรงกับจุดตรวจในข้อมูลล่าสุด</p>}
     {vehicles.length !== reportedCount && <p className="live-rank-serial-warning" role="status">
       จำนวนเบอร์รถไม่ตรงกับข้อมูลสรุป กรุณารีเฟรชเพื่อตรวจสอบอีกครั้ง
@@ -76,12 +125,14 @@ export function RankingPointSerialDetails({ vehicles, reportedCount }: {
   </>;
 }
 
-export function DefectRanking({ snapshots, section, loading = false, error = null, onSection }: {
+export function DefectRanking({ snapshots, section, loading = false, error = null, onSection, onSerialSelect, selectedRanking }: {
   snapshots: Record<Section, LiveSnapshot | null>;
   section: Section;
   loading?: boolean;
   error?: string | null;
   onSection: (section: Section) => void;
+  onSerialSelect?: (section: Section, vehicle: LiveVehicle, pointId: string) => void;
+  selectedRanking?: RankingGraphSelection | null;
 }) {
   const [expandedPoint, setExpandedPoint] = useState<{ section: Section; pointId: string } | null>(null);
   const rankingId = useId();
@@ -116,7 +167,9 @@ export function DefectRanking({ snapshots, section, loading = false, error = nul
           </button>
           {expanded && <div id={detailsId} className="live-rank-serial-details" role="region"
             aria-label={`เบอร์รถที่พบ Defect: ${point.label}`}>
-            <RankingPointSerialDetails vehicles={related} reportedCount={point.count} />
+            <RankingPointSerialDetails vehicles={related} reportedCount={point.count}
+              onSelect={onSerialSelect ? vehicle => onSerialSelect(section, vehicle, point.point_id) : undefined}
+              selectedRepTopId={selectedRanking?.section === section && selectedRanking.pointId === point.point_id ? selectedRanking.repTopId : undefined} />
           </div>}
         </div>;
       })}</div>}
@@ -224,6 +277,8 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
   const [refreshTick, setRefreshTick] = useState(0);
   const [selection, setSelection] = useState<VehicleSelection | null>(null);
   const [rankingSection, setRankingSection] = useState<Section>('center');
+  const [rankingGraphSelection, setRankingGraphSelection] = useState<RankingGraphSelection | null>(null);
+  const lineRefs = useRef<Record<Section, HTMLElement | null>>({center:null,arm:null});
 
   useEffect(() => {
     const controllers: Record<Section, AbortController> = {center:new AbortController(),arm:new AbortController()};
@@ -276,6 +331,8 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
     };
   }, [onSessionExpired, refreshTick]);
 
+  const rankedItem = resolveRankingGraphSelection(snapshots, rankingGraphSelection);
+  const rankingSelectionExpired = !!rankingGraphSelection && !!snapshots[rankingGraphSelection.section] && !rankedItem;
   const selectedItem = selection
     ? snapshots[selection.section]?.vehicles.find(vehicle => vehicle.rep_top_id === selection.repTopId) ?? null : null;
   // A detail window appears ONLY after a user selection, never after polling.
@@ -283,8 +340,24 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
   const closeDrawer = useCallback(() => setSelection(null), []);
   const position = displayItem ? (snapshots[displayItem.section]?.vehicles.findIndex(v => v.rep_top_id === displayItem.vehicle.rep_top_id) ?? -1) + 1 : 0;
   function selectVehicle(section: Section, vehicle: LiveVehicle) {
-    setSelection({section, repTopId: vehicle.rep_top_id});
-    setRankingSection(section);
+    const next = chartPointNavigation(section, vehicle);
+    setRankingGraphSelection(next.rankingGraphSelection); // any chart-point click releases Ranking Focus Mode
+    setSelection(next.drawerSelection); // the clicked point still opens its own Detail Drawer
+    setRankingSection(next.rankingSection);
+  }
+  function navigateToRankingVehicle(section: Section, vehicle: LiveVehicle, pointId: string) {
+    const next = toggleRankingGraphSelection(rankingGraphSelection, {section, repTopId:vehicle.rep_top_id, pointId});
+    if (!next) {
+      setRankingGraphSelection(null);
+      return; // second click cancels Focus Mode; no extra scroll or chart focus
+    }
+    if (!resolveRankingGraphSelection(snapshots, next)) return;
+    setRankingGraphSelection(next);
+    const card = lineRefs.current[section];
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    card?.scrollIntoView({behavior: reducedMotion ? 'auto' : 'smooth', block:'start'});
+    const points = card?.querySelectorAll<HTMLButtonElement>('.live-trend-point');
+    Array.from(points ?? []).find(button => button.dataset.repTopId === vehicle.rep_top_id)?.focus({preventScroll:true});
   }
   return <main className="content live-page">
     <div className="live-page-head">
@@ -301,12 +374,17 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
       </div>
     </div>
     <div className="live-ranking-layout">
-      <DefectRanking snapshots={snapshots} section={rankingSection} loading={loading[rankingSection]} error={errors[rankingSection]} onSection={setRankingSection}/>
+      <DefectRanking snapshots={snapshots} section={rankingSection} loading={loading[rankingSection]} error={errors[rankingSection]}
+        onSection={section => { setRankingSection(section); setRankingGraphSelection(null); }}
+        onSerialSelect={navigateToRankingVehicle} selectedRanking={rankedItem ? rankingGraphSelection : null} />
     </div>
     <div className="live-lines-stacked">
       {SECTIONS.map(section => <LineCard key={section} section={section} snapshot={snapshots[section]}
         loading={loading[section]} error={errors[section]} lastSuccessfulFetch={lineFetched[section]}
         selectedId={displayItem?.section === section ? displayItem.vehicle.rep_top_id : undefined}
+        rankingSelection={rankingGraphSelection?.section === section ? rankedItem : null}
+        rankingExpired={rankingGraphSelection?.section === section && rankingSelectionExpired}
+        cardRef={element => {lineRefs.current[section] = element;}}
         onSelect={vehicle => selectVehicle(section, vehicle)} />)}
       <section className="live-panel live-boom-placeholder" aria-label="สถานะ BOOM">
         <div><span className="live-line-kicker">PRODUCTION LINE · 03</span><h2>BOOM</h2></div>

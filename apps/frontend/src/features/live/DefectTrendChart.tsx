@@ -22,13 +22,15 @@ function xFraction(index: number, count: number): number {
   return count <= 1 ? 0.5 : index / (count - 1);
 }
 
-export function DefectTrendChart({ section, vehicles, selectedId, onSelect }: {
+export function DefectTrendChart({ section, vehicles, selectedId, rankingHighlightedId, rankingPointLabel, onSelect }: {
   section: Section;
   vehicles: readonly LiveVehicle[];
   selectedId?: string;
+  rankingHighlightedId?: string;
+  rankingPointLabel?: string;
   onSelect: (vehicle: LiveVehicle) => void;
 }) {
-  return <div className="live-trend-wrap">
+  return <div className={`live-trend-wrap${rankingHighlightedId && vehicles.some(vehicle => vehicle.rep_top_id === rankingHighlightedId) ? ' is-ranking-focused' : ''}`}>
     <div className="live-trend-intro">
       <strong>Defect Monitoring · ผลตรวจตามเบอร์รถ</strong>
       <span>แกน Y: 0 ปกติ / 1 พบ Defect</span>
@@ -56,10 +58,13 @@ export function DefectTrendChart({ section, vehicles, selectedId, onSelect }: {
           </svg>
           {vehicles.map((vehicle, index) => {
             const value = defectValue(vehicle.status);
+            const ranked = rankingHighlightedId === vehicle.rep_top_id;
             return <button key={vehicle.rep_top_id} type="button"
-              className={`live-trend-point is-${vehicle.status}${selectedId === vehicle.rep_top_id ? ' is-selected' : ''}`}
+              data-rep-top-id={vehicle.rep_top_id}
+              className={`live-trend-point is-${vehicle.status}${selectedId === vehicle.rep_top_id ? ' is-selected' : ''}${ranked ? ' is-rank-highlighted' : ''}`}
               style={{left: `${xFraction(index, vehicles.length) * 100}%`, top: yPosition(vehicle.status)}}
-              aria-label={`${section.toUpperCase()} เบอร์รถ ${vehicle.serial}: ${value === 1 ? '1 พบ Defect' : value === 0 ? '0 ปกติ' : 'ค่ามาตรฐานผิดปกติ'}`}
+              aria-label={`${section.toUpperCase()} เบอร์รถ ${vehicle.serial}: ${value === 1 ? '1 พบ Defect' : value === 0 ? '0 ปกติ' : 'ค่ามาตรฐานผิดปกติ'}${ranked && rankingPointLabel ? ` เลือกจาก Ranking จุดตรวจ ${rankingPointLabel}` : ''}`}
+              aria-current={ranked ? 'true' : undefined}
               aria-pressed={selectedId === vehicle.rep_top_id}
               title={`${vehicle.serial} · ${vehicle.model} · ${value === 1 ? 'NG' : value === 0 ? 'OK' : 'ค่ามาตรฐานผิดปกติ'}`}
               onClick={() => onSelect(vehicle)}>
@@ -69,7 +74,7 @@ export function DefectTrendChart({ section, vehicles, selectedId, onSelect }: {
         </div>
         <div className="live-trend-x-labels" aria-label="แกน X เบอร์รถ (Serial)">
           {vehicles.map((vehicle, index) =>
-            <span className="live-trend-serial" key={vehicle.rep_top_id}
+            <span className={`live-trend-serial${rankingHighlightedId === vehicle.rep_top_id ? ' is-rank-highlighted' : ''}`} key={vehicle.rep_top_id}
               style={{left: `${xFraction(index, vehicles.length) * 100}%`}}
               title={vehicle.serial}>{vehicle.serial}</span>)}
         </div>

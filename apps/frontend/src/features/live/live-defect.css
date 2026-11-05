@@ -146,3 +146,36 @@
 @media(max-width:700px){.live-trend-point{width:clamp(8px,2vw,12px);height:clamp(8px,2vw,12px);border-width:1px;font-size:.55rem}.live-trend-graph,.live-trend-x-labels{margin:0 6px}.live-trend-frame{padding-right:6px;padding-left:2px}.live-trend-y-labels{flex-basis:23px}}
 @media(max-width:540px){.live-trend-wrap{padding:10px}.live-trend-intro{padding:0 3px 10px}.live-trend-legend small{width:100%;margin-left:0}}
 @media(prefers-reduced-motion:reduce){.live-trend-point{transition:none}}
+
+/* Ranking Serial → chart focus. Keep the existing 30-Serial fit-width plot intact. */
+.live-line-card{scroll-margin-top:24px}
+.live-rank-serial-list li.is-clickable{display:block;padding:0;border:0;background:transparent}
+.live-rank-serial-list li.is-clickable::before{display:none}
+.live-rank-serial-button{display:flex;align-items:center;gap:8px;max-width:100%;min-height:36px;padding:8px 11px;border:1px solid #d7e5ef;border-radius:7px;background:#fff;color:#22445f;font:inherit;font-weight:750;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.live-rank-serial-button::before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:#d74755}
+.live-rank-serial-button:hover{background:#edf6fc;border-color:#96b6d0}
+.live-rank-serial-button:focus-visible{outline:3px solid #1c69ad;outline-offset:2px}
+.live-rank-serial-button.is-active{background:#eaf2fa;border-color:#294f74;box-shadow:0 0 0 2px #244b7329}
+.live-trend-point.is-rank-highlighted{outline:3px solid #244e72;outline-offset:3px;z-index:4;box-shadow:0 0 0 6px #35658f36}
+.live-trend-serial.is-rank-highlighted{font-weight:900;color:#173d5c;background:#e6f0f8;border-radius:3px}
+.live-ranking-chart-summary{display:flex;align-items:flex-start;gap:11px;margin:8px 17px 5px;padding:12px 14px;border:1px solid #cbdceb;border-radius:9px;background:#f4f8fc;color:#304b62}
+.live-ranking-chart-summary>div{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:.79rem;line-height:1.5;overflow-wrap:anywhere}
+.live-ranking-chart-summary strong{font-size:.84rem;color:#193d5e}
+.live-ranking-chart-summary b{color:#244e70}
+.live-ranking-chart-summary small{font-size:.7rem;color:#7b8996}
+.live-ranking-chart-indicator{width:12px;height:12px;flex:none;margin-top:4px;border:3px solid #244e72;border-radius:50%;background:#cf3649}
+.live-ranking-chart-expired{margin:8px 17px 5px;padding:10px 14px;background:#fff8e6;border:1px solid #e8d6ac;border-radius:9px;color:#815d1b;font-size:.78rem;line-height:1.6}
+@media(max-width:540px){.live-ranking-chart-summary,.live-ranking-chart-expired{margin-inline:10px}.live-ranking-chart-summary{padding:10px}}
+@media(prefers-reduced-motion:reduce){.live-trend-point.is-rank-highlighted{transition:none}}
+
+/* Ranking focus mode: fade context, never alter the underlying OK/NG classifications. */
+.live-trend-wrap.is-ranking-focused .live-trend-svg{opacity:.23;transition:opacity .18s ease}
+.live-trend-wrap.is-ranking-focused .live-trend-point:not(.is-rank-highlighted){opacity:.2;filter:saturate(.35)}
+.live-trend-wrap.is-ranking-focused .live-trend-serial:not(.is-rank-highlighted){opacity:.28}
+.live-trend-wrap.is-ranking-focused .live-trend-point,
+.live-trend-wrap.is-ranking-focused .live-trend-serial{transition:opacity .18s ease,filter .18s ease,transform .18s ease,box-shadow .18s ease}
+.live-trend-wrap.is-ranking-focused .live-trend-point:not(.is-rank-highlighted):is(:hover,:focus-visible){opacity:1;filter:none;z-index:5}
+.live-trend-wrap.is-ranking-focused .live-trend-point.is-rank-highlighted{opacity:1;filter:none;transform:translate(-50%,-50%) scale(1.25);outline:4px solid #244e72;outline-offset:4px;box-shadow:0 0 0 10px #35658f38,0 4px 15px #1f405552;z-index:6}
+.live-trend-wrap.is-ranking-focused .live-trend-point.is-rank-highlighted:focus-visible{outline-color:#1c69ad;box-shadow:0 0 0 10px #35658f38,0 4px 15px #1f405552}
+.live-trend-wrap.is-ranking-focused .live-trend-serial.is-rank-highlighted{opacity:1;outline:2px solid #244e72;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.live-trend-wrap.is-ranking-focused .live-trend-svg,.live-trend-wrap.is-ranking-focused .live-trend-point,.live-trend-wrap.is-ranking-focused .live-trend-serial{transition:none}}
