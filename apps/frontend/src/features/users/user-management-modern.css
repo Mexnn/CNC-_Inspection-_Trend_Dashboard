@@ -15,3 +15,13 @@
 
 
 .counts.user-overview .user-overview-top{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;border:0;padding:0}
+
+/* User list pagination: applies to desktop rows and mobile cards alike. */
+.user-list-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:16px 0 26px;padding:13px 16px;border:1px solid #dfe8f3;border-radius:12px;background:#fff;color:#46607b}
+.user-page-summary{font-size:.82rem;color:#5c738c}
+.user-page-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:9px}
+.user-page-actions .button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;padding:7px 11px;white-space:nowrap}
+.user-page-actions label,.user-page-total{font-size:.82rem;color:#526e88;white-space:nowrap}
+.user-page-actions select{width:auto;min-width:65px;max-width:120px;min-height:36px;padding:6px 24px 6px 10px;border:1px solid #cedded;border-radius:8px;background:#fff;color:#183c5f;font:inherit;font-weight:650}
+.user-page-actions select:focus-visible,.user-page-actions .button:focus-visible{outline:2px solid #2776c4;outline-offset:2px}
+@media(max-width:680px){.user-list-pagination{align-items:stretch;padding:13px}.user-page-summary{width:100%;text-align:center}.user-page-actions{justify-content:center;gap:7px}.user-page-actions .button{padding:7px 9px}}
