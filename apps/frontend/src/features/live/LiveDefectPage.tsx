@@ -107,6 +107,7 @@ export function RankingPointSerialDetails({ vehicles, reportedCount, onSelect, s
 }) {
   return <>
     <div className="live-rank-serial-heading">เบอร์รถที่พบ Defect <span>เก่า → ใหม่</span></div>
+    {onSelect && <p className="live-rank-serial-hint">กดเบอร์รถเพื่อดูตำแหน่งบนกราฟ</p>}
     {vehicles.length > 0
       ? <ul className="live-rank-serial-list">{vehicles.map(vehicle =>
           <li key={vehicle.rep_top_id} className={onSelect ? 'is-clickable' : undefined}>
@@ -366,7 +367,7 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
         <p>ติดตามผล Defect ตามเบอร์รถ 30 เบอร์ล่าสุด · CENTER และ ARM · รวมทุก Model</p>
       </div>
       <div className="live-refresh-status">
-        <span><span className={errors.center || errors.arm ? 'live-status-dot is-error' : 'live-status-dot'}/>รีเฟรชทุก 15 วินาที</span>
+        <span><span aria-hidden="true" className={errors.center || errors.arm ? 'live-status-dot is-error' : lastFetched ? 'live-status-dot' : 'live-status-dot is-pending'}/>{errors.center || errors.arm ? 'บางไลน์โหลดข้อมูลไม่สำเร็จ' : lastFetched ? 'รีเฟรชทุก 15 วินาที' : 'กำลังเชื่อมต่อข้อมูล'}</span>
         <small>ดึงข้อมูลสำเร็จล่าสุด: {lastFetched ? new Date(lastFetched).toLocaleTimeString('th-TH',{hour12:false}) : '—'}</small>
         <button className="live-refresh-button" type="button" onClick={() => setRefreshTick(x => x + 1)}>
           <RefreshCw size={15} aria-hidden="true"/> รีเฟรช

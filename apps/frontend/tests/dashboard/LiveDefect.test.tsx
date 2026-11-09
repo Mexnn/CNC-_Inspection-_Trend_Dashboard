@@ -20,6 +20,12 @@ const snapshots:Record<'center'|'arm',LiveSnapshot|null>={
     vehicles:[vehicle(4,'ok')],top_defects:[]},
 };
 
+it('shows a neutral refresh state before the first successful fetch',()=>{
+  const html=renderToStaticMarkup(<LiveDefectPage onSessionExpired={()=>{}}/>);
+  expect(html).toContain('live-status-dot is-pending');
+  expect(html).toContain('กำลังเชื่อมต่อข้อมูล');
+});
+
 it('uses real Serial IDs on x axis, shows only 0 and 1 y ticks and does not use numbered tiles',()=>{
   const html=renderToStaticMarkup(<DefectTrendChart section="center" vehicles={centerVehicles} onSelect={()=>{}}/>);
   expect(html).toContain('แกน Y: 0 ปกติ / 1 พบ Defect');
