@@ -69,6 +69,7 @@ export function ChoiceChart({ result }: { result: Choice }) {
       <span>{rows.length} รายการ</span>
     </div>
     {rows.length ? <>
+      <p className="chart-scroll-hint">เลื่อนตารางไปด้านข้างเพื่อดูข้อมูลทั้งหมด</p>
       <div className="chart-table-wrap" tabIndex={0} aria-label="ตารางรายละเอียดผลตรวจ เลื่อนแนวนอนเพื่อดูข้อมูลเพิ่มเติม">
         <table><thead><tr><th>ลำดับ</th><th>Serial</th><th>เวลาลงทะเบียน</th><th>ผล</th></tr></thead>
           <tbody>{paged.items.map(item => <tr key={item.rep_top_id}>

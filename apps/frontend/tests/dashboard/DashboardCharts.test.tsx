@@ -12,6 +12,12 @@ it('shows a text outcome for outliers',()=>{
  const html=renderToStaticMarkup(<MeasurementChart items={[{...item,min:'0',max:'1',actual:'2',outlier:true,spec_issue:null}]}/>);
  expect(html).toContain('Outlier');expect(html).toContain('S1');
 });
+it('explains horizontal navigation for both result tables',()=>{
+ const measurement=renderToStaticMarkup(<MeasurementChart items={[item]}/>);
+ const choice=renderToStaticMarkup(<ChoiceChart result={{section:'center',date:'2026-10-27',model:'M',point_id:'p',count:1,kind:'choice',summary:{ok_count:1,ng_count:0,valid_count:1,ok_percent:100,ng_percent:0},items:[{ordinal:1,rep_top_id:'1',serial:'S1',registered_at_local:'2026-10-27T12:00:00',value:0}]}}/>);
+ expect(measurement).toContain('เลื่อนตารางไปด้านข้างเพื่อดูข้อมูลทั้งหมด');
+ expect(choice).toContain('เลื่อนตารางไปด้านข้างเพื่อดูข้อมูลทั้งหมด');
+});
 it('renders choice vehicle detail from the supplied selected pool',()=>{
  const html=renderToStaticMarkup(<ChoiceChart result={{section:'arm',date:'2026-10-27',model:'M',point_id:'p',count:1,kind:'choice',summary:{ok_count:0,ng_count:1,valid_count:1,ok_percent:0,ng_percent:100},items:[{ordinal:1,rep_top_id:'1',serial:'S1',registered_at_local:'2026-10-27T12:00:00',value:1}]}}/>);
  expect(html).toContain('S1');expect(html).toContain('NG');expect(html).toContain('100.0%');

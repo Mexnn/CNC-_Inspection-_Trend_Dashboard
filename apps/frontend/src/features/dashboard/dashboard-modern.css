@@ -46,6 +46,8 @@
 .dashboard .dashboard-filters select { margin-top:10px;min-width:0;min-height:48px;border:1px solid #d4e0ee;border-radius:10px;background:#fff;color:#223c58;font-weight:600;font-size:.82rem;padding:9px 12px;box-shadow:0 2px 4px #264d5806; }
 .dashboard .dashboard-filters select:focus-visible { outline:3px solid #94bdf357;outline-offset:1px;border-color:#376eb1; }
 .dashboard .dashboard-filters select:disabled { background:#f1f4f8;color:#96a6ba;cursor:not-allowed; }
+.dashboard-selected-point { margin:-14px 27px 20px; color:#536b82; font-size:.8rem; line-height:1.5; overflow-wrap:anywhere; }
+.dashboard-selected-point strong { color:#223e5c; }
 .dashboard-analysis { margin-top:18px; }
 .dashboard .analysis-intro { padding:22px 27px; border-bottom:1px solid #ebeff6; }
 .analysis-meta { display:flex;flex-direction:column;align-items:flex-end;gap:3px;white-space:nowrap;border-left:1px solid #e0e7f1;padding-left:27px; }
@@ -68,6 +70,9 @@
 .dashboard .measurement-layout { grid-template-columns:minmax(0,1fr) minmax(230px,260px);gap:17px; }
 .dashboard .measurement-plot { border-color:#e4ebf5;background:#fbfcff;border-radius:13px;padding:19px 12px; }
 .dashboard .measurement-canvas { height:350px; }
+.dashboard .measurement-canvas-inner { width:100%; height:100%; }
+.dashboard .chart-scroll-hint { display:none; margin:0 0 8px; color:#526d85; font-size:.78rem; line-height:1.5; }
+.dashboard .measurement-canvas:focus-visible { outline:3px solid #41a9d0; outline-offset:2px; }
 .dashboard .chart-detail { border:1px solid #dfe8f5;background:#f5f8fd;border-radius:13px; }
 .dashboard .chart-table-heading { margin-top:29px; }
 .dashboard .chart-table-wrap { display:block; border-color:#e0e8f2;border-radius:12px;overflow-x:auto; }
@@ -120,6 +125,7 @@
 @media(max-width:1200px) { .dashboard .dashboard-filters { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:1050px) { .app-shell .sidebar { position:fixed;top:0;left:0;bottom:0;z-index:20;width:min(270px,85vw);height:100dvh;display:none; } .app-shell .sidebar.open { display:flex; } }
 @media(max-width:760px) { .dashboard { padding:20px 16px 26px; } .dashboard .workspace-intro,.dashboard .analysis-intro { padding:20px 19px 15px; } .dashboard .workspace-indicator { display:none; } .dashboard .dashboard-filters { margin:0 17px 18px; } .dashboard .dashboard-result { padding:20px 15px; } .dashboard .measurement-layout { grid-template-columns:1fr; } .dashboard .choice-layout { grid-template-columns:1fr;gap:6px;padding:20px 16px; } .dashboard .choice-ring { width:205px; } .dashboard .choice-legend { max-width:100%; } .dashboard .empty { margin:16px; } }
+@media(max-width:760px) { .dashboard-selected-point { margin:-6px 18px 16px; } .dashboard .chart-scroll-hint { display:block; } .dashboard .measurement-canvas { overflow-x:auto; overflow-y:hidden; } .dashboard .measurement-canvas-inner { min-width:640px; } .dashboard .workspace-intro,.dashboard .analysis-intro { padding-top:16px; padding-bottom:12px; } .dashboard .chart-table-heading { margin-top:20px; } }
 @media(max-width:600px) { .dashboard .dashboard-filters { grid-template-columns:1fr;padding:15px; } .dashboard .dashboard-filters select { margin-top:7px; } .dashboard .dashboard-filters label { display:block; } .dashboard .analysis-intro { align-items:flex-start;flex-wrap:wrap; } .dashboard .analysis-meta { padding-left:12px; } .dashboard .analysis-meta-label { font-size:.55rem;max-width:90px;white-space:normal;text-align:right; } .dashboard .analysis-meta strong { font-size:1.3rem; } .dashboard .workspace-intro h2 { font-size:1rem; } .dashboard .chart-heading { flex-direction:column; } .dashboard .measurement-canvas { height:260px; } .dashboard .chart-view { min-width:0; } .dashboard .chart-table-wrap { display:block; } .dashboard .chart-pagination { justify-content:center; } .dashboard .chart-pagination-summary { width:100%;text-align:center; } .dashboard .dashboard-title-row { gap:9px; } }
 @media(prefers-reduced-motion:reduce) { .app-shell .sidebar nav button,.dashboard .donut-segment { transition:none; } }
 
