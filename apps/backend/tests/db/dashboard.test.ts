@@ -67,6 +67,33 @@ it('executes production selection SQL against typed read-only QA fixtures',async
    assert.equal((await multi.result(section,days[0],"Model A' OR '1'='1",measurement)).count,0);
    const edges=['0.1000000000','0.1000000002','0.1000000003'].map((value,i)=>({...row(section,8000+i),[measurement.actual]:value,[measurement.min]:'0.1000000001',[measurement.max]:'0.1000000002'}));
    const bounds=await repo(section,edges).result(section,'2026-10-20','Model A',measurement);assert.ok(bounds.kind==='measurement');assert.deepEqual(bounds.items.map(x=>x.outlier),[true,false,true]);
+   // PostgreSQL numeric NaN is ordered above finite numbers: it must never imply OK/Outlier.
+   const abnormal=[
+    {...row(section,8100),[measurement.actual]:'5',[measurement.min]:'1',[measurement.max]:'NaN'},
+    {...row(section,8101),[measurement.actual]:'NaN',[measurement.min]:'1',[measurement.max]:'9'},
+    {...row(section,8102),[measurement.actual]:'5',[measurement.min]:'NaN',[measurement.max]:'9'},
+    {...row(section,8103),[measurement.actual]:'0',[measurement.min]:'0',[measurement.max]:'9'},
+    {...row(section,8104),[measurement.actual]:'1',[measurement.min]:'1',[measurement.max]:'9'},
+    {...row(section,8105),[measurement.actual]:'9',[measurement.min]:'1',[measurement.max]:'9'},
+    {...row(section,8106),[measurement.actual]:'10',[measurement.min]:'1',[measurement.max]:'9'},
+    {...row(section,8107),[measurement.actual]:'5',[measurement.min]:'9',[measurement.max]:'1'},
+   ];
+   const anomalies=await repo(section,abnormal).result(section,'2026-10-20','Model A',measurement);
+   assert.ok(anomalies.kind==='measurement');
+   assert.deepEqual(anomalies.items.map(x=>x.rep_top_id),['8100','8101','8102','8103','8104','8105','8106','8107']);
+   assert.deepEqual(anomalies.items.map(x=>[x.outlier,x.spec_issue]),[
+    [null,'INVALID_BOUNDS'],[null,null],[null,'INVALID_BOUNDS'],
+    [false,null],[false,null],[false,null],[true,null],[null,'INVALID_BOUNDS'],
+   ]);
+   assert.equal(anomalies.items[1].actual,'NaN','Keep the raw measurement for truthful display');
+   // The public ID is a string, but the final tie order must use the original numeric ID.
+   const timestamp='2026-10-20T12:00:00';
+   const sameTime=[row(section,101,timestamp),row(section,13,timestamp),row(section,9,timestamp)];
+   for(const point of [r.points.find(p=>p.kind==='choice')!,measurement]){
+    const tiedIds=await repo(section,sameTime).result(section,'2026-10-20','Model A',point);
+    assert.deepEqual(tiedIds.items.map(x=>x.rep_top_id),['9','13','101']);
+    assert.deepEqual(tiedIds.items.map(x=>x.ordinal),[1,2,3]);
+   }
    if(section==='arm'){const asymmetric=repo(section,[{...row(section,9500),cluster_1_164_t:'1',cluster_1_163_t:'0'}]);const bushing=await asymmetric.result(section,'2026-10-20','Model A',r.points.find(p=>p.point_id==='a10_bushing')!);const pin=await asymmetric.result(section,'2026-10-20','Model A',r.points.find(p=>p.point_id==='a10_pin')!);assert.ok(bushing.kind==='choice'&&pin.kind==='choice');assert.equal(bushing.summary.ng_count,1);assert.equal(pin.summary.ok_count,1);assert.equal(bushing.items[0].value,1);assert.equal(pin.items[0].value,0);}
   }
  }catch(error){if(error instanceof assert.AssertionError)throw error;

@@ -1,6 +1,9 @@
 import { registry, type Section, type Point } from './point-registry.js';
 import type { ReadDatabase, Result, MeasurementItem, ChoiceItem } from './contracts.js';
 const quote=(column:string)=>`"${column}"`;
+// PostgreSQL numeric treats NaN as greater than finite values; neither NaN nor
+// infinities can establish a confirmed in-range or outlier measurement.
+const nonFinite=(column:string)=>`(${quote(column)}::text IN ('NaN','Infinity','-Infinity'))`;
 export function selectionSql(section:Section) {
  const r=registry[section];
  const columns=[...new Set(['rep_top_id','sys_regist_time',...r.points.flatMap(p=>p.kind==='measurement'?[p.actual,p.std,p.min,p.max]:[p.actual])])].map(quote).join(',');
@@ -14,12 +17,14 @@ export function createDashboardRepository(db:ReadDatabase) {
   async result(section:Section,date:string,model:string,point:Point):Promise<Result>{
    const prefix=selectionSql(section),base={section,date,model,point_id:point.point_id};
    if(point.kind==='choice'){
-    const items=await db.query<ChoiceItem>(`${prefix} SELECT ROW_NUMBER() OVER(ORDER BY sys_regist_time,rep_top_id)::int AS ordinal,rep_top_id::text,serial,to_char(sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,${quote(point.actual)}::int AS value FROM selected ORDER BY sys_regist_time,rep_top_id`,[date,model]);
+    const items=await db.query<ChoiceItem>(`${prefix} SELECT ROW_NUMBER() OVER(ORDER BY selected.sys_regist_time,selected.rep_top_id)::int AS ordinal,rep_top_id::text,serial,to_char(sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,${quote(point.actual)}::int AS value FROM selected ORDER BY selected.sys_regist_time,selected.rep_top_id`,[date,model]);
     const ok=items.filter(item=>item.value===0).length,ng=items.length-ok,count=items.length;
     return {...base,kind:'choice',count,items,summary:{ok_count:ok,ng_count:ng,valid_count:count,ok_percent:count?ok*100/count:null,ng_percent:count?ng*100/count:null}};
    }
    const a=quote(point.actual),min=quote(point.min),max=quote(point.max);
-   const items=await db.query<MeasurementItem>(`${prefix} SELECT ROW_NUMBER() OVER(ORDER BY sys_regist_time,rep_top_id)::int AS ordinal,rep_top_id::text,serial,to_char(sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,${a}::text AS actual,${min}::text AS min,${max}::text AS max,${quote(point.std)} AS std_text,CASE WHEN ${min}>${max} THEN NULL ELSE ${a}<${min} OR ${a}>${max} END AS outlier,CASE WHEN ${min}>${max} THEN 'INVALID_BOUNDS' ELSE NULL END AS spec_issue FROM selected ORDER BY sys_regist_time,rep_top_id`,[date,model]);
+   const invalidBounds=`(${nonFinite(point.min)} OR ${nonFinite(point.max)} OR ${min}>${max})`;
+   const invalidMeasurement=nonFinite(point.actual);
+   const items=await db.query<MeasurementItem>(`${prefix} SELECT ROW_NUMBER() OVER(ORDER BY selected.sys_regist_time,selected.rep_top_id)::int AS ordinal,rep_top_id::text,serial,to_char(sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,${a}::text AS actual,${min}::text AS min,${max}::text AS max,${quote(point.std)} AS std_text,CASE WHEN ${invalidBounds} OR ${invalidMeasurement} THEN NULL ELSE ${a}<${min} OR ${a}>${max} END AS outlier,CASE WHEN ${invalidBounds} THEN 'INVALID_BOUNDS' ELSE NULL END AS spec_issue FROM selected ORDER BY selected.sys_regist_time,selected.rep_top_id`,[date,model]);
    return {...base,kind:'measurement',count:items.length,items};
   },
  };
