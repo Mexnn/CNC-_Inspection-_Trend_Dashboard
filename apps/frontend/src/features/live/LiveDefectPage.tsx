@@ -38,7 +38,7 @@ const POLL_MS = 15_000;
 const localStamp = (stamp: string | null) => stamp ? stamp.replace('T', ' ').split('.')[0] : '—';
 
 function statusText(status: LiveVehicle['status']) {
-  return status === 'ng' ? 'พบ Defect' : status === 'unknown' ? 'ค่ามาตรฐานผิดปกติ' : 'ไม่พบ Defect';
+  return status === 'ng' ? 'พบ Defect' : status === 'unknown' ? 'ข้อมูลการตรวจผิดปกติ' : 'ไม่พบ Defect';
 }
 
 export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetch, selectedId, onSelect, rankingSelection, rankingExpired, cardRef }: {

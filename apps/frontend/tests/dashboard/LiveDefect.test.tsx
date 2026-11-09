@@ -70,8 +70,8 @@ it('leaves malformed MIN/MAX out of 0/1 and breaks chart lines across it',()=>{
   const html=renderToStaticMarkup(<DefectTrendChart section="center"
     vehicles={[vehicle(1,'ok'),vehicle(2,'unknown'),vehicle(3,'ng',[point])]} onSelect={()=>{}}/>);
   expect(defectValue('unknown')).toBeNull();
-  expect(html).toContain('! = ค่ามาตรฐานผิดปกติ (ไม่ใช่ 0/1)');
-  expect(html).toContain('CENTER เบอร์รถ S-NO-002: ค่ามาตรฐานผิดปกติ');
+  expect(html).toContain('! = ข้อมูลการตรวจผิดปกติ (ไม่ใช่ 0/1)');
+  expect(html).toContain('CENTER เบอร์รถ S-NO-002: ข้อมูลการตรวจผิดปกติ');
   expect(html).not.toContain('live-trend-edge is-ng');
 });
 

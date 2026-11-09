@@ -17,7 +17,10 @@ it('builds read-only live SQL for both real source tables, latest per Serial, al
     assert.match(sql,/PARTITION BY BTRIM/);
     assert.match(sql,/WHERE rn=1 AND/);
     assert.match(sql,/LIMIT 30/);
-    assert.match(sql,/ORDER BY sys_regist_time,rep_top_id/);
+    assert.match(sql,/FROM selected ORDER BY selected\.sys_regist_time,selected\.rep_top_id/);
+    assert.match(sql,/SELECT rep_top_id::text/,'Keep the external report ID string');
+    assert.match(sql,/AS invalid_measurement/,'Keep non-finite Actual distinct from invalid bounds');
+    assert.match(sql,/AS invalid_bounds/);
     assert.ok(!sql.includes('$1'), 'Live view must not require Model/Date filters');
     assert.ok(!/\b(UPDATE|DELETE|INSERT|ALTER|DROP)\b/.test(sql));
     for (const point of registry[section].points) {
@@ -26,6 +29,10 @@ it('builds read-only live SQL for both real source tables, latest per Serial, al
         assert.ok(sql.includes(point.min));
         assert.ok(sql.includes(point.max));
         assert.ok(sql.includes(point.std));
+        for(const col of [point.actual,point.min,point.max]) {
+          assert.ok(sql.includes(`"${col}"::text IN ('NaN','Infinity','-Infinity')`),
+            `Every measured numeric field must reject non-finite values: ${col}`);
+        }
       }
     }
   }
@@ -42,9 +49,9 @@ it('counts NG by vehicle and point without merging CENTER with ARM', async () =>
     assert.match(sql,/LIMIT 30/);
     called++;
     return [
-      {rep_top_id:'1',serial:'S001',model:'Model A',registered_at_local:'2026-11-03T08:00:00.000000',ng_point_ids:[],invalid_bounds:false},
-      {rep_top_id:'2',serial:'S002',model:'Model B',registered_at_local:'2026-11-03T08:01:00.000000',ng_point_ids:sql.includes('report_1597')?['a1_lh_x']:['c1','c2'],invalid_bounds:false},
-      {rep_top_id:'3',serial:'S003',model:'Model C',registered_at_local:'2026-11-03T08:02:00.000000',ng_point_ids:[],invalid_bounds:true},
+      {rep_top_id:'1',serial:'S001',model:'Model A',registered_at_local:'2026-11-03T08:00:00.000000',ng_point_ids:[],invalid_bounds:false,invalid_measurement:false},
+      {rep_top_id:'2',serial:'S002',model:'Model B',registered_at_local:'2026-11-03T08:01:00.000000',ng_point_ids:sql.includes('report_1597')?['a1_lh_x']:['c1','c2'],invalid_bounds:false,invalid_measurement:false},
+      {rep_top_id:'3',serial:'S003',model:'Model C',registered_at_local:'2026-11-03T08:02:00.000000',ng_point_ids:[],invalid_bounds:true,invalid_measurement:false},
     ] as T[];
   }};
   const repo = createLiveRepository(db);
@@ -58,6 +65,28 @@ it('counts NG by vehicle and point without merging CENTER with ARM', async () =>
   assert.equal(center.vehicles[1].defects.length,2);
   assert.deepEqual([arm.count,arm.ok_count,arm.ng_count,arm.unknown_count],[3,1,1,1]);
   assert.deepEqual(arm.top_defects.map(p=>p.point_id),['a1_lh_x']);
+});
+
+it('classifies a non-finite Actual as Unknown, without fabricating NG or hiding confirmed other-point NG', async () => {
+  for (const section of ['center','arm'] as const) {
+    const approvedChoice=registry[section].points.find(point=>point.kind==='choice')!;
+    const db={query:async <T extends object>():Promise<T[]>=>[
+      {rep_top_id:'13',serial:'INVALID-ACTUAL',model:'A',registered_at_local:'2026-11-09T10:00:00.000000',ng_point_ids:[],invalid_bounds:false,invalid_measurement:true},
+      {rep_top_id:'101',serial:'VALID-OTHER-NG',model:'B',registered_at_local:'2026-11-09T10:00:00.000000',ng_point_ids:[approvedChoice.point_id],invalid_bounds:false,invalid_measurement:true},
+      {rep_top_id:'102',serial:'INVALID-MAX',model:'C',registered_at_local:'2026-11-09T10:01:00.000000',ng_point_ids:[],invalid_bounds:true,invalid_measurement:false},
+    ] as T[]};
+    const snap=await createLiveRepository(db).snapshot(section);
+    assert.deepEqual([snap.count,snap.ok_count,snap.ng_count,snap.unknown_count],[3,0,1,2]);
+    assert.equal(snap.vehicles[0].status,'unknown');
+    assert.deepEqual(snap.vehicles[0].defects,[]);
+    assert.equal(snap.vehicles[0].invalid_bounds,false,'Bad Actual is not the same as bad MIN/MAX');
+    assert.equal(snap.vehicles[1].status,'ng','Independent confirmed NG retains precedence');
+    assert.deepEqual(snap.vehicles[1].defects.map(p=>p.point_id),[approvedChoice.point_id]);
+    assert.equal(snap.top_defects[0]?.count,1);
+    assert.equal(snap.vehicles[2].status,'unknown');
+    assert.equal(snap.vehicles[2].invalid_bounds,true);
+    assert.equal(snap.latest_registered_at_local,'2026-11-09T10:01:00.000000');
+  }
 });
 
 it('protects /live for Viewer and enforces validated section without changing Detailed Analysis gates', async () => {

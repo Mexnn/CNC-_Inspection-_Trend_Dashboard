@@ -24,12 +24,15 @@ export type LiveSnapshot = {
 
 const quote = (column: string) => `"${column}"`;
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+// PostgreSQL numeric accepts NaN (and some numeric declarations accept infinities).
+// These values are not evidence that an inspection passed or failed.
+const nonFinite = (column: string) => `(${quote(column)}::text IN ('NaN','Infinity','-Infinity'))`;
 const complete = (point: Point, section: Section) => point.kind === 'choice'
   ? `${quote(point.actual)} IN (${section === 'arm' ? "'0','1'" : '0,1'})`
   : `${quote(point.actual)} IS NOT NULL AND ${quote(point.min)} IS NOT NULL AND ${quote(point.max)} IS NOT NULL AND NULLIF(BTRIM(${quote(point.std)}),'') IS NOT NULL`;
 const defect = (point: Point, section: Section) => point.kind === 'choice'
   ? `${quote(point.actual)} = ${section === 'arm' ? "'1'" : '1'}`
-  : `(${quote(point.min)} <= ${quote(point.max)} AND (${quote(point.actual)} < ${quote(point.min)} OR ${quote(point.actual)} > ${quote(point.max)}))`;
+  : `(NOT ${nonFinite(point.actual)} AND NOT ${nonFinite(point.min)} AND NOT ${nonFinite(point.max)} AND ${quote(point.min)} <= ${quote(point.max)} AND (${quote(point.actual)} < ${quote(point.min)} OR ${quote(point.actual)} > ${quote(point.max)}))`;
 
 /**
  * Live view: 30 most recent complete vehicles per Section across all models.
@@ -45,7 +48,9 @@ export function liveSql(section: Section): string {
   const ngFlags = mapping.points.map(p =>
     `CASE WHEN ${defect(p, section)} THEN ${literal(p.point_id)}::text ELSE NULL END`).join(',');
   const invalidFlags = mapping.points.flatMap(p => p.kind === 'choice' ? [] :
-    [`(${quote(p.min)} > ${quote(p.max)})`]).join(' OR ') || 'false';
+    [`(${nonFinite(p.min)} OR ${nonFinite(p.max)} OR ${quote(p.min)} > ${quote(p.max)})`]).join(' OR ') || 'false';
+  const invalidMeasurements = mapping.points.flatMap(p => p.kind === 'choice' ? [] :
+    [nonFinite(p.actual)]).join(' OR ') || 'false';
   return `WITH ranked AS (
     SELECT ${columns}, BTRIM(${quote(mapping.serial)}) AS serial,
       BTRIM(${quote(mapping.model)}) AS model,
@@ -64,8 +69,9 @@ export function liveSql(section: Section): string {
   SELECT rep_top_id::text,serial,model,
     to_char(sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,
     ARRAY_REMOVE(ARRAY[${ngFlags}],NULL)::text[] AS ng_point_ids,
-    (${invalidFlags}) AS invalid_bounds
-  FROM selected ORDER BY sys_regist_time,rep_top_id`;
+    (${invalidFlags}) AS invalid_bounds,
+    (${invalidMeasurements}) AS invalid_measurement
+  FROM selected ORDER BY selected.sys_regist_time,selected.rep_top_id`;
 }
 
 type LiveRow = {
@@ -75,6 +81,7 @@ type LiveRow = {
   registered_at_local: string;
   ng_point_ids: string[];
   invalid_bounds: boolean;
+  invalid_measurement: boolean;
 };
 
 export function createLiveRepository(db: ReadDatabase) {
@@ -95,7 +102,7 @@ export function createLiveRepository(db: ReadDatabase) {
           serial: row.serial,
           model: row.model,
           registered_at_local: row.registered_at_local,
-          status: defects.length ? 'ng' : row.invalid_bounds ? 'unknown' : 'ok',
+          status: defects.length ? 'ng' : (row.invalid_bounds || row.invalid_measurement) ? 'unknown' : 'ok',
           defects,
           invalid_bounds: row.invalid_bounds,
         };

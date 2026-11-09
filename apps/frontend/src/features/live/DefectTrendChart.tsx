@@ -63,10 +63,10 @@ export function DefectTrendChart({ section, vehicles, selectedId, rankingHighlig
               data-rep-top-id={vehicle.rep_top_id}
               className={`live-trend-point is-${vehicle.status}${selectedId === vehicle.rep_top_id ? ' is-selected' : ''}${ranked ? ' is-rank-highlighted' : ''}`}
               style={{left: `${xFraction(index, vehicles.length) * 100}%`, top: yPosition(vehicle.status)}}
-              aria-label={`${section.toUpperCase()} เบอร์รถ ${vehicle.serial}: ${value === 1 ? '1 พบ Defect' : value === 0 ? '0 ปกติ' : 'ค่ามาตรฐานผิดปกติ'}${ranked && rankingPointLabel ? ` เลือกจาก Ranking จุดตรวจ ${rankingPointLabel}` : ''}`}
+              aria-label={`${section.toUpperCase()} เบอร์รถ ${vehicle.serial}: ${value === 1 ? '1 พบ Defect' : value === 0 ? '0 ปกติ' : 'ข้อมูลการตรวจผิดปกติ'}${ranked && rankingPointLabel ? ` เลือกจาก Ranking จุดตรวจ ${rankingPointLabel}` : ''}`}
               aria-current={ranked ? 'true' : undefined}
               aria-pressed={selectedId === vehicle.rep_top_id}
-              title={`${vehicle.serial} · ${vehicle.model} · ${value === 1 ? 'NG' : value === 0 ? 'OK' : 'ค่ามาตรฐานผิดปกติ'}`}
+              title={`${vehicle.serial} · ${vehicle.model} · ${value === 1 ? 'NG' : value === 0 ? 'OK' : 'ข้อมูลการตรวจผิดปกติ'}`}
               onClick={() => onSelect(vehicle)}>
               {value === null && <span aria-hidden="true">!</span>}
             </button>;
@@ -84,7 +84,7 @@ export function DefectTrendChart({ section, vehicles, selectedId, rankingHighlig
       <span><i className="live-legend-dot is-ok"/>0 = ปกติ (OK)</span>
       <span><i className="live-legend-dot is-ng"/>1 = พบ Defect (NG)</span>
       {vehicles.some(vehicle => vehicle.status === 'unknown') &&
-        <span><i className="live-legend-dot is-unknown"/>! = ค่ามาตรฐานผิดปกติ (ไม่ใช่ 0/1)</span>}
+        <span><i className="live-legend-dot is-unknown"/>! = ข้อมูลการตรวจผิดปกติ (ไม่ใช่ 0/1)</span>}
       <small>เบอร์รถ (Serial) · เก่า → ใหม่ · กดจุดเพื่อดูรายละเอียด</small>
     </div>
   </div>;
