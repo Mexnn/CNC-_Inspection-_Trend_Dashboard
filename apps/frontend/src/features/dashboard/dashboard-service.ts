@@ -1,6 +1,6 @@
 import { accountService, ApiError } from '../../lib/account-service';
 import { reportClientError } from '../../lib/client-telemetry';
-import type { DashboardResult, Point, Section, SectionId } from './dashboard-types';
+import type { DashboardResult, RangeResult, CalendarDay, PeriodAvailability, Point, Section, SectionId } from './dashboard-types';
 import type { LiveSnapshot } from '../live/live-types';
 export class DashboardError extends Error {
  constructor(public readonly status:number, public readonly code:string, public readonly requestId:string | null, message:string) { super(message); }
@@ -23,9 +23,14 @@ export function createDashboardService(fetcher:typeof fetch=fetch) {
   sections:async(signal:AbortSignal)=>(await get<{sections:Section[]}>('sections',{},signal)).sections,
   live:(section:'center'|'arm',signal:AbortSignal)=>get<LiveSnapshot>('live',{section},signal),
   dates:async(section:SectionId,signal:AbortSignal)=>(await get<{dates:string[]}>('available-dates',{section},signal)).dates,
+  availableMonths:async(section:SectionId,signal:AbortSignal)=>(await get<{months:string[]}>('available-months',{section},signal)).months,
+  calendarMonth:async(section:SectionId,month:string,signal:AbortSignal)=>(await get<{days:CalendarDay[]}>('calendar-month',{section,month},signal)).days,
+  periodAvailability:(section:SectionId,from:string,to:string,signal:AbortSignal)=>get<PeriodAvailability>('period-availability',{section,from,to},signal),
   models:async(section:SectionId,date:string,signal:AbortSignal)=>(await get<{models:string[]}>('models',{section,date},signal)).models,
   points:async(section:SectionId,signal:AbortSignal)=>(await get<{points:Point[]}>('points',{section},signal)).points,
   result:(section:SectionId,date:string,model:string,point_id:string,signal:AbortSignal)=>get<DashboardResult>('result',{section,date,model,point_id},signal),
+  modelsRange:async(section:SectionId,from:string,to:string,signal:AbortSignal)=>(await get<{models:string[]}>('models-range',{section,from,to},signal)).models,
+  rangeResult:(section:SectionId,from:string,to:string,model:string,point_id:string,signal:AbortSignal)=>get<RangeResult>('range-result',{section,from,to,model,point_id},signal),
  };
 }
 export const dashboardService=createDashboardService();

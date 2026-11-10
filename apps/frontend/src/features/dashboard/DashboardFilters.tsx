@@ -1,5 +1,46 @@
-import type { Point, Section, SectionId } from './dashboard-types';
-type Props={sections:Section[];section:SectionId|'';dates:string[];date:string;models:string[];model:string;points:Point[];point:string;onSection:(value:SectionId|'')=>void;onDate:(value:string)=>void;onModel:(value:string)=>void;onPoint:(value:string)=>void};
-export const thaiDate=(value:string)=>{const [y,m,d]=value.split('-').map(Number);return `${d}/${m}/${y+543}`;};
-export const thaiLocalTimestamp=(value:string)=>{const [date,time='']=value.split('T');return `${thaiDate(date)} ${time}`.trim();};
-export function DashboardFilters(p:Props){return <fieldset className="dashboard-filters"><legend>ตัวกรองข้อมูลการตรวจ</legend><label><span className="filter-step" aria-hidden="true">1</span>Section<select aria-label="Section" value={p.section} onChange={e=>p.onSection(e.target.value as SectionId|'')}><option value="">เลือก Section</option>{p.sections.map(s=><option key={s.id} value={s.id} disabled={!s.available}>{s.label}{!s.available?' · ยังไม่พร้อม':''}</option>)}</select></label><label><span className="filter-step" aria-hidden="true">2</span>วันที่ลงทะเบียน (พ.ศ.)<select aria-label="วันที่ลงทะเบียน (พ.ศ.)" value={p.date} disabled={!p.section || !p.dates.length} onChange={e=>p.onDate(e.target.value)}><option value="">เลือกวันที่</option>{p.dates.map(d=><option key={d} value={d}>{thaiDate(d)}</option>)}</select></label><label><span className="filter-step" aria-hidden="true">3</span>Model<select aria-label="Model" value={p.model} disabled={!p.date || !p.models.length} onChange={e=>p.onModel(e.target.value)}><option value="">เลือก Model</option>{p.models.map(m=><option key={m} value={m}>{m}</option>)}</select></label><label><span className="filter-step" aria-hidden="true">4</span>จุดตรวจ<select aria-label="จุดตรวจ" value={p.point} disabled={!p.model || !p.points.length} onChange={e=>p.onPoint(e.target.value)}><option value="">เลือกจุดตรวจ</option>{p.points.map(point=><option key={point.point_id} value={point.point_id}>{point.label}</option>)}</select></label></fieldset>}
+import { CalendarPicker } from './CalendarPicker';
+import type { Point, Section, SectionId, PeriodMode } from './dashboard-types';
+
+type Props = {
+ sections:Section[];section:SectionId|'';
+ months:string[];from:string;to:string;period:PeriodMode;
+ onSessionExpired:()=>void;
+ models:string[];model:string;points:Point[];point:string;
+ onSection:(value:SectionId|'')=>void;
+ onRange:(mode:PeriodMode,from:string,to:string)=>void;
+ onModel:(value:string)=>void;onPoint:(value:string)=>void;
+};
+export const thaiDate=(value:string)=>{
+ const [y,m,d]=value.split('-').map(Number);
+ return [d,m,y+543].join('/');
+};
+export const thaiLocalTimestamp=(value:string)=>{
+ const [date,time='']=value.split('T');
+ return (thaiDate(date)+' '+time).trim();
+};
+export function DashboardFilters(p:Props){
+ return <fieldset className="dashboard-filters">
+  <legend>ตัวกรองข้อมูลการตรวจ</legend>
+  <label><span className="filter-step" aria-hidden="true">1</span>Section
+   <select aria-label="Section" value={p.section} onChange={e=>p.onSection(e.target.value as SectionId|'')}>
+    <option value="">เลือก Section</option>
+    {p.sections.map(s=><option key={s.id} value={s.id} disabled={!s.available}>{s.label}{!s.available?' · ยังไม่พร้อม':''}</option>)}
+   </select>
+  </label>
+  <div className="dashboard-calendar-label"><span><span className="filter-step" aria-hidden="true">2</span>วันที่ / ช่วงเวลา</span>
+   <CalendarPicker section={p.section} months={p.months} from={p.from} to={p.to} period={p.period} onRange={p.onRange} onSessionExpired={p.onSessionExpired}/>
+  </div>
+  <label><span className="filter-step" aria-hidden="true">3</span>Model
+   <select aria-label="Model" value={p.model} disabled={!p.from || !p.models.length} onChange={e=>p.onModel(e.target.value)}>
+    <option value="">เลือก Model</option>
+    {p.models.map(m=><option key={m} value={m}>{m}</option>)}
+   </select>
+  </label>
+  <label><span className="filter-step" aria-hidden="true">4</span>จุดตรวจ
+   <select aria-label="จุดตรวจ" value={p.point} disabled={!p.model || !p.points.length} onChange={e=>p.onPoint(e.target.value)}>
+    <option value="">เลือกจุดตรวจ</option>
+    {p.points.map(point=><option key={point.point_id} value={point.point_id}>{point.label}</option>)}
+   </select>
+  </label>
+ </fieldset>;
+}

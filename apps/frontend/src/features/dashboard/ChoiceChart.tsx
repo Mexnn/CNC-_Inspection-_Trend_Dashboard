@@ -1,17 +1,18 @@
 import { useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
-import type { DashboardResult } from './dashboard-types';
+import type { DashboardResult, RangeResult } from './dashboard-types';
 import { chartTimestamp } from './chart-display';
 import { TablePagination, paginateRows } from './TablePagination';
 import './charts.css';
 
-type Choice = Extract<DashboardResult, {kind:'choice'}>;
+type Choice = Extract<DashboardResult, {kind:'choice'}> | Extract<RangeResult, {kind:'choice'}>;
 type Outcome = 'OK' | 'NG';
 
 export function ChoiceChart({ result }: { result: Choice }) {
   const [selection, setSelection] = useState<Outcome | null>(null);
   const [page, setPage] = useState(1);
-  const { ok_count, ng_count, valid_count, ok_percent, ng_percent } = result.summary;
+  const { ok_count, ng_count, valid_count, ng_percent } = result.summary;
+  const ok_percent = 'ok_percent' in result.summary ? result.summary.ok_percent : valid_count ? 100 * ok_count / valid_count : null;
   const rows = selection ? result.items.filter(item => (item.value === 0 ? 'OK' : 'NG') === selection) : result.items;
   const paged = paginateRows(rows, page);
   const percent = (value: number | null) => value === null ? '—' : `${value.toFixed(1)}%`;

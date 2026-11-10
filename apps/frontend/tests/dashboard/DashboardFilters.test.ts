@@ -10,24 +10,26 @@ it('formats Bangkok wall dates as Buddhist years without shifting the day',()=>{
 });
 
 it('keeps native accessible filters and the unavailable BOOM choice after picker restyling',()=>{
- const callbacks={onSection:()=>{},onDate:()=>{},onModel:()=>{},onPoint:()=>{}};
+ const callbacks={onSection:()=>{},onRange:()=>{},onModel:()=>{},onPoint:()=>{},onSessionExpired:()=>{}};
  const sections=[{id:'center' as const,label:'CENTER',available:true},
                  {id:'arm' as const,label:'ARM',available:true},
                  {id:'boom' as const,label:'BOOM',available:false}];
  const empty=renderToStaticMarkup(createElement(DashboardFilters,{
-   ...callbacks,sections,section:'',dates:[],date:'',models:[],model:'',points:[],point:'',
+   ...callbacks,sections,section:'',months:[],from:'',to:'',period:'day',models:[],model:'',points:[],point:'',
  }));
- expect(empty.match(/<select /g)).toHaveLength(4);
+ expect(empty.match(/<select /g)).toHaveLength(3);
+ expect(empty).toContain('aria-label="เลือกช่วงเวลาการตรวจ"');
+ expect(empty).toContain('disabled');
  expect(empty).toContain('aria-label="Section"');
  expect(empty).toContain('value="center"');
  expect(empty).toContain('value="arm"');
  expect(empty).toMatch(/<option(?=[^>]*value="boom")(?=[^>]*disabled)[^>]*>BOOM · ยังไม่พร้อม<\/option>/);
- expect(empty.match(/<select[^>]*disabled/g)).toHaveLength(3);
+ expect(empty.match(/<select[^>]*disabled/g)).toHaveLength(2);
  const selected=renderToStaticMarkup(createElement(DashboardFilters,{
-   ...callbacks,sections,section:'center',dates:['2026-10-27'],date:'2026-10-27',
+   ...callbacks,sections,section:'center',months:['2026-10'],from:'2026-10-27',to:'2026-10-27',period:'day',
    models:['Model A'],model:'Model A',points:[{point_id:'c1',label:'จุดตรวจงาน 1',kind:'choice'}],point:'c1',
  }));
- expect(selected.match(/<select /g)).toHaveLength(4);
+ expect(selected.match(/<select /g)).toHaveLength(3);
  expect(selected).toContain('27/10/2569');
  expect(selected).toContain('Model A');
  expect(selected).toContain('จุดตรวจงาน 1');
@@ -65,4 +67,11 @@ it('left-aligns every native picker label without letting the selected checkmark
  expect(checkmark).toMatch(/right:12px/);
  expect(checkmark).toMatch(/margin:0/);
  expect(checkmark).not.toMatch(/margin-left:auto/);
+});
+
+it('keeps the calendar popup above the analysis section without clipping the dates',()=>{
+ const css=readFileSync(new URL('../../src/features/dashboard/dashboard-modern.css',import.meta.url),'utf8');
+ expect(css).toMatch(/\.dashboard-workspace\s*\{[^}]*z-index:2;[^}]*overflow:visible/);
+ expect(css).toMatch(/\.dashboard-analysis\s*\{[^}]*z-index:1;[^}]*overflow:hidden/);
+ expect(css).toMatch(/\.dashboard \.calendar-popover\s*\{[^}]*position:absolute;z-index:90/);
 });
