@@ -24,7 +24,7 @@ function normalizeCell(value: unknown, column: ImportColumn): { value: string | 
 }
 
 export function validateImportRows(rows: readonly DecodedImportRow[], existingEmployeeIdsReadonlySet: ReadonlySet<string>): ImportValidationResult {
-  const nonblank = rows.filter(row => !isBlank(row.employee_id) || !isBlank(row.full_name));
+  const nonblank = rows.filter(row => !isBlank(row.employee_id) || !isBlank(row.full_name) || !isBlank(row.first_name) || !isBlank(row.last_name));
   const result: ImportValidationResult = {
     rows: [], total_rows: nonblank.length, skipped_blank_rows: rows.length - nonblank.length,
     valid_rows: 0, invalid_rows: nonblank.length, duplicate_rows: 0, batch_errors: [],
@@ -37,7 +37,14 @@ export function validateImportRows(rows: readonly DecodedImportRow[], existingEm
   const frequencies = new Map<string, number>();
   result.rows = nonblank.map(row => {
     const id = normalizeCell(row.employee_id, 'employee_id');
-    const name = normalizeCell(row.full_name, 'full_name');
+    const separate = 'first_name' in row || 'last_name' in row;
+    const first = separate ? normalizeCell(row.first_name, 'first_name') : null;
+    const last = separate ? normalizeCell(row.last_name, 'last_name') : null;
+    const name = separate
+      ? first?.value && last?.value
+        ? normalizeCell(`${first.value} ${last.value}`, 'full_name')
+        : {value:null, errors:[...(first?.errors ?? []), ...(last?.errors ?? [])]}
+      : normalizeCell(row.full_name, 'full_name');
     if (id.value !== null) frequencies.set(id.value, (frequencies.get(id.value) ?? 0) + 1);
     return { excel_row_number: row.excel_row_number, employee_id: id.value, full_name: name.value, status: 'valid', errors: [...id.errors, ...name.errors] };
   });

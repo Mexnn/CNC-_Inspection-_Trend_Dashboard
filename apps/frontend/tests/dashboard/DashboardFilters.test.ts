@@ -40,6 +40,8 @@ it('anchors the enhanced picker at the select left edge without overflowing its 
  expect(picker).toBeTruthy();
  const positioning=picker!.find(rule=>rule.includes('left:anchor(left)'));
  expect(positioning).toBeTruthy();
+ // Without position-anchor:auto, anchor(left/bottom) can resolve to viewport (0,0).
+ expect(positioning).toMatch(/position-anchor:auto/);
  expect(positioning).toMatch(/position-area:none/);
  expect(positioning).toMatch(/top:anchor\(bottom\)/);
  expect(positioning).toMatch(/left:anchor\(left\)/);
@@ -47,4 +49,20 @@ it('anchors the enhanced picker at the select left edge without overflowing its 
  expect(positioning).toMatch(/box-sizing:border-box/);
  expect(positioning).toMatch(/position-try-fallbacks:flip-block/);
  expect(css).toContain('@supports (appearance: base-select)');
+});
+
+it('left-aligns every native picker label without letting the selected checkmark push text to the right',()=>{
+ const css=readFileSync(new URL('../../src/features/dashboard/dashboard-modern.css',import.meta.url),'utf8');
+ const option=css.match(/\.dashboard \.dashboard-filters select option\s*\{([^}]*)\}/)?.[1];
+ const checkmark=css.match(/\.dashboard \.dashboard-filters select option::checkmark\s*\{([^}]*)\}/)?.[1];
+ expect(option).toBeDefined();
+ expect(option).toMatch(/justify-content:flex-start/);
+ expect(option).toMatch(/text-align:left/);
+ expect(option).toMatch(/position:relative/);
+ expect(option).not.toMatch(/justify-content:space-between/);
+ expect(checkmark).toBeDefined();
+ expect(checkmark).toMatch(/position:absolute/);
+ expect(checkmark).toMatch(/right:12px/);
+ expect(checkmark).toMatch(/margin:0/);
+ expect(checkmark).not.toMatch(/margin-left:auto/);
 });

@@ -4,7 +4,6 @@ import type { MeasurementItem } from './dashboard-types';
 import { canPlotPrecisely } from './chart-precision';
 import { chartTimestamp, formatChartTick, formatMeasurementValue } from './chart-display';
 import { TablePagination, paginateRows } from './TablePagination';
-import { presentationOutliers } from './presentation-outliers';
 import { buildOutlierRuns } from './outlier-segments';
 import { useChartMotion } from './use-chart-motion';
 import './charts.css';
@@ -15,27 +14,24 @@ type PointProps = { cx?: number; cy?: number; payload?: MeasurementItem };
 export function MeasurementChart({ items }: { items: MeasurementItem[] }) {
  const [selectedId, setSelectedId] = useState<string | null>(null);
  const [page,setPage] = useState(1);
- const [showDemoOutliers,setShowDemoOutliers] = useState(false);
  const animate = useChartMotion();
- const displayed = useMemo(() => showDemoOutliers ? presentationOutliers(items) : items, [items, showDemoOutliers]);
- const paged = paginateRows(displayed,page);
+ const paged = paginateRows(items,page);
  function selectItem(id:string){
    setSelectedId(id);
    const index=items.findIndex(item=>item.rep_top_id===id);
    if(index>=0)setPage(Math.floor(index/15)+1);
  }
- const selected = displayed.find(item => item.rep_top_id === selectedId);
- const outlierRuns = useMemo(() => buildOutlierRuns(displayed), [displayed]);
- const data = useMemo(() => displayed.map((item, index) => ({
+ const selected = items.find(item => item.rep_top_id === selectedId);
+ const outlierRuns = useMemo(() => buildOutlierRuns(items), [items]);
+ const data = useMemo(() => items.map((item, index) => ({
    ...item, actualPlot: Number(item.actual),
    minPlot: item.spec_issue ? null : Number(item.min),
    maxPlot: item.spec_issue ? null : Number(item.max),
    ...Object.fromEntries(outlierRuns.map(run => [run.dataKey, run.values[index]])),
- })), [displayed, outlierRuns]);
- const canPlot = canPlotPrecisely(displayed.flatMap(item => [item.actual, item.min, item.max]));
+ })), [items, outlierRuns]);
+ const canPlot = canPlotPrecisely(items.flatMap(item => [item.actual, item.min, item.max]));
  return <section className="chart-view measurement-view">
   <header className="chart-heading"><div><span className="chart-eyebrow">MEASUREMENT ANALYSIS</span><h2>Measurement Trend</h2><p>ค่าผลตรวจและขอบเขตของรถแต่ละคัน · STD แสดงเป็นข้อความ</p></div><span className="chart-context">{items.length} คัน</span></header>
-  {import.meta.env.DEV && <div className="measurement-demo-toolbar"><button type="button" aria-pressed={showDemoOutliers} className="button secondary" onClick={()=>{setShowDemoOutliers(v=>!v);setSelectedId(null);setPage(1);}}>{showDemoOutliers?'ปิดตัวอย่าง Outlier':'แสดงตัวอย่าง Outlier สำหรับนำเสนอ'}</button>{showDemoOutliers && <p role="status">ตัวอย่าง Outlier นี้ปรับค่าบางคันเฉพาะในหน้าจอ ไม่ได้เปลี่ยนข้อมูลใน PostgreSQL</p>}</div>}
   {items.some(item => item.spec_issue) && <p role="status" className="chart-notice">บางคันมีขอบเขตไม่ถูกต้อง (INVALID_BOUNDS) จึงไม่ตัดสินผล</p>}
   <div className="chart-legend" aria-label="คำอธิบายกราฟ"><span><i className="chart-key actual" />Actual</span><span><i className="chart-key min" />MIN</span><span><i className="chart-key max" />MAX</span><span><i className="chart-key outlier" />Outlier</span><span><i className="chart-key outlier-line" />ช่วงเส้นที่เชื่อม Outlier</span></div>
   <div className="measurement-layout"><div className="measurement-plot">

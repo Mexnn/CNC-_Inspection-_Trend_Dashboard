@@ -6,10 +6,12 @@
 export interface DecodedImportRow {
   readonly excel_row_number: number;
   readonly employee_id: unknown;
-  readonly full_name: unknown;
+  readonly full_name?: unknown;
+  readonly first_name?: unknown;
+  readonly last_name?: unknown;
 }
 
-export type ImportColumn = 'employee_id' | 'full_name';
+export type ImportColumn = 'employee_id' | 'full_name' | 'first_name' | 'last_name';
 export type ImportRowErrorCode = 'UNSUPPORTED_CELL' | 'FORMULA_NOT_ALLOWED' | 'EMPLOYEE_ID_REQUIRED' | 'EMPLOYEE_ID_INVALID' | 'FULL_NAME_REQUIRED' | 'FULL_NAME_TOO_LONG' | 'FULL_NAME_INVALID_TEXT' | 'DUPLICATE_IN_FILE' | 'DUPLICATE_IN_DATABASE';
 export interface ImportRowError { column: ImportColumn; code: ImportRowErrorCode }
 export interface ValidatedImportRow {

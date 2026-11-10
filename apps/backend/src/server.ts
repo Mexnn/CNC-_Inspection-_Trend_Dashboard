@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { startManagedWorker } from './managed-worker.js';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { createApp } from './app.js';
 import { assertRuntimeDatabaseIdentity, runtimeDatabaseIdentitySQL, validateConfig, type DatabaseIdentity } from './config/config.js';
@@ -50,13 +51,16 @@ async function main() {
   app.locals.systemIncidentWriter = incidentWriter;
   startupStep = 'http-listener';
   // Backend is private; LAN browsers access it through the Frontend's same-origin /api proxy.
+  let worker: ReturnType<typeof startManagedWorker> | undefined;
   const server = app.listen(config.port, config.apiBindHost, () => {
     process.stdout.write(`Backend listening on port ${config.port}\n`);
+    try { worker = startManagedWorker(); }
+    catch { process.stderr.write('User import worker could not start; user import confirmation is unavailable.\n'); }
   });
-  apiLock.onLost(() => { server.close(); process.stderr.write('API process lock lost; stopping.\n'); process.exitCode = 1; void db.$disconnect(); });
-  const shutdown = () => { server.close(() => { void apiLock.close().finally(() => db.$disconnect()); }); };
+  apiLock.onLost(() => { worker?.stop(); server.close(); process.stderr.write('API process lock lost; stopping.\n'); process.exitCode = 1; void db.$disconnect(); });
+  const shutdown = () => { worker?.stop(); server.close(() => { void apiLock.close().finally(() => db.$disconnect()); }); };
   process.once('SIGINT', shutdown); process.once('SIGTERM', shutdown);
-  server.once('error', () => { void apiLock.close().finally(() => db.$disconnect()); process.stderr.write('API listener failed.\n'); process.exitCode = 1; });
+  server.once('error', () => { worker?.stop(); void apiLock.close().finally(() => db.$disconnect()); process.stderr.write('API listener failed.\n'); process.exitCode = 1; });
   } catch (error) { await apiLock.close(); await db.$disconnect(); throw error; }
 }
 

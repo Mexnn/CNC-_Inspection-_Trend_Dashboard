@@ -4,6 +4,7 @@ import { mock, test } from 'node:test';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { decodeUserImportWorkbook, InvalidImportWorkbook } from '../../src/modules/user-import/decoder.js';
+import { validateImportRows } from '../../src/modules/user-import/validation.js';
 
 async function workbook(rows: unknown[][], headers: unknown[] = ['employee_id', 'full_name'], extraSheet = false) {
   const book = new ExcelJS.Workbook();
@@ -25,6 +26,38 @@ test('reads text IDs and physical row numbers from a valid XLSX', async () => {
 
 test('template roundtrip is a valid empty workbook', async () => {
   await failure(await readFile(new URL('../../assets/user-import-template.xlsx', import.meta.url)), 'EMPTY_IMPORT');
+});
+
+test('reads separate name and surname, retaining the physical row number', async () => {
+  const rows = await decodeUserImportWorkbook(await workbook([['0001', 'สมชาย', 'ใจดี']], ['employee_id', 'first_name', 'last_name']));
+  assert.deepEqual(rows, [{excel_row_number:2, employee_id:'0001', first_name:'สมชาย', last_name:'ใจดี'}]);
+});
+
+test('official template accepts a filled split-name row end to end', async () => {
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await readFile(new URL('../../assets/user-import-template.xlsx', import.meta.url)) as unknown as Parameters<typeof book.xlsx.load>[0]);
+  const sheet = book.getWorksheet('Users')!;
+  sheet.getCell('A2').value = '00001'; sheet.getCell('B2').value = 'สมชาย'; sheet.getCell('C2').value = 'ใจดี';
+  const rows = await decodeUserImportWorkbook(Buffer.from(await book.xlsx.writeBuffer()));
+  const result = validateImportRows(rows, new Set());
+  assert.equal(result.valid_rows, 1);
+  assert.equal(result.rows[0].employee_id, '00001');
+  assert.equal(result.rows[0].full_name, 'สมชาย ใจดี');
+});
+
+test('rejects a fourth column in the separate-name workbook', async () => {
+  await failure(await workbook([['1', 'First', 'Last', 'extra']], ['employee_id', 'first_name', 'last_name', 'extra']), 'UNSAFE_DIMENSION');
+});
+
+test('rejects formulas in the surname column', async () => {
+  await failure(await workbook([['1', 'First', {formula:'1+1',result:2}]], ['employee_id', 'first_name', 'last_name']), 'FORMULA_NOT_ALLOWED');
+});
+
+test('accepts 5000 separate-name rows and rejects 5001', async () => {
+  const rows = Array.from({length:5001}, (_, index) => [String(index + 1), 'Name', 'Surname']);
+  const valid = await decodeUserImportWorkbook(await workbook(rows.slice(0,5000), ['employee_id', 'first_name', 'last_name']));
+  assert.equal(valid.length,5000);
+  await failure(await workbook(rows, ['employee_id', 'first_name', 'last_name']), 'TOO_MANY_ROWS');
 });
 
 test('rejects invalid headers, formulas, extra sheets, and excess nonblank rows', async () => {

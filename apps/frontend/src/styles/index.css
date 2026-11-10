@@ -11,3 +11,5 @@
 @media(prefers-reduced-motion:reduce){.spinning{animation:none}.import-progress>div{transition:none}}
 
 .batch-metric dd{margin:0}.batch-status[data-status=partial]{background:#fff4df;color:#88580a}.batch-status[data-status=validation_failed]{background:#fff0f1;color:#a62939}.import-dialog-heading .empty-icon{margin:0;flex:none}.import-dialog-heading .muted{margin:4px 0}.import-upload-zone input{margin-top:14px;background:white;font-size:.82rem;padding:10px}.indeterminate-progress{width:35%;animation:import-progress 1.4s ease-in-out infinite}@keyframes import-progress{from{transform:translateX(-110%)}to{transform:translateX(390%)}}@media(prefers-reduced-motion:reduce){.indeterminate-progress{animation:none}}
+/* Center each page within the available area beside the sidebar. */
+.main-area > .content { width: 100%; margin-inline: auto; }

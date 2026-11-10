@@ -42,14 +42,17 @@ test('official Excel template is a visible bordered input grid and contains no u
  const sheet=workbook.worksheets[0];
  assert.equal(sheet.name, 'Users');
  assert.equal(sheet.getCell('A1').value, 'employee_id');
- assert.equal(sheet.getCell('B1').value, 'full_name');
+ assert.equal(sheet.getCell('B1').value, 'first_name');
+ assert.equal(sheet.getCell('C1').value, 'last_name');
  assert.equal(sheet.actualRowCount, 1);
  assert.equal(sheet.getCell('A1').border?.left?.style, 'medium');
  assert.equal(sheet.getCell('A2').border?.right?.style, 'thin');
  assert.equal(sheet.getCell('B2').border?.bottom?.style, 'thin');
  assert.equal(sheet.getCell('A5001').border?.left?.style, 'thin');
  assert.equal(sheet.getCell('B5001').border?.right?.style, 'thin');
+ assert.equal(sheet.getCell('C5001').border?.right?.style, 'thin');
  assert.equal(sheet.getCell('A2').numFmt, '@');
  assert.equal(sheet.getCell('B2').numFmt, '@');
+ assert.equal(sheet.getCell('C2').numFmt, '@');
  assert.ok((await readFile(new URL('../../assets/user-import-template.xlsx', import.meta.url))).byteLength < 5*1024*1024);
 });

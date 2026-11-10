@@ -16,13 +16,13 @@ export function UserManagement({ users, loading, error, onRefresh, onAdd, onEdit
   const { items: pageUsers, page, totalPages, first, last } = paginateUsers(filteredUsers, requestedPage);
   const updateFilters = (next: UserFilters) => { setFilters(next); setRequestedPage(1); };
   const counts = [
-    {label:'บัญชีทั้งหมด',count:users.length,helper:'บัญชีทั้งหมดในระบบ',icon:UsersRound,tone:'all'},
-    {label:'Admin',count:users.filter(u => u.role === 'admin').length,helper:'จัดการสิทธิ์ผู้ใช้งาน',icon:ShieldCheck,tone:'admin'},
-    {label:'Viewer',count:users.filter(u => u.role === 'viewer').length,helper:'เข้าดู Dashboard',icon:Eye,tone:'viewer'},
-    {label:'ใช้งาน',count:users.filter(u => u.is_active).length,helper:'บัญชีที่เปิดใช้งาน',icon:UserRoundCheck,tone:'active'},
+    {label:'ผู้ใช้ทั้งหมด',count:users.length,helper:'บัญชีในระบบ',icon:UsersRound,tone:'all'},
+    {label:'ผู้ดูแลระบบ',count:users.filter(u => u.role === 'admin').length,helper:'Admin',icon:ShieldCheck,tone:'admin'},
+    {label:'ผู้ดูข้อมูล',count:users.filter(u => u.role === 'viewer').length,helper:'Viewer',icon:Eye,tone:'viewer'},
+    {label:'เปิดใช้งาน',count:users.filter(u => u.is_active).length,helper:'บัญชีที่เข้าใช้งานได้',icon:UserRoundCheck,tone:'active'},
   ] as const;
   return <section className="content" aria-labelledby="users-title">
-    <p className="eyebrow">ADMIN / ACCESS CONTROL</p><h1 id="users-title">จัดการผู้ใช้</h1><p className="muted">รายชื่อผู้ใช้งานทั้งหมด • เพิ่มผู้ใช้ทีละคน</p>
+    <p className="eyebrow">ADMIN / ACCESS CONTROL</p><h1 id="users-title">จัดการผู้ใช้</h1><p className="muted">ดูรายชื่อ กำหนดสิทธิ์ และจัดการสถานะบัญชีผู้ใช้</p>
     {!loading && !error && <div className="counts user-overview" aria-label="สรุปจำนวนบัญชีผู้ใช้งาน">{counts.map(({label,count,helper,icon:Icon,tone}) => <article className={`user-overview-card tone-${tone}`} key={label}><div className="user-overview-top"><span>{label}</span><span className="user-overview-icon"><Icon size={19} aria-hidden="true"/></span></div><strong>{count.toLocaleString('th-TH')}</strong><span className="user-overview-helper">{helper}</span></article>)}</div>}
     <div className="section-heading"><h2>รายชื่อผู้ใช้งาน</h2><div className="actions"><button type="button" className="button secondary" disabled={loading} onClick={onRefresh} aria-label="รีเฟรชรายชื่อผู้ใช้"><RefreshCw size={16} aria-hidden="true" />{loading ? 'กำลังรีเฟรช…' : 'รีเฟรชรายชื่อ'}</button><button type="button" className="button secondary" onClick={onHistory}><History size={16} aria-hidden="true" />ประวัติการเพิ่มผู้ใช้</button><button type="button" className="button primary" onClick={onAdd}><Plus size={16} aria-hidden="true" />เพิ่มผู้ใช้</button><button type="button" className="button secondary" onClick={onImport}><Upload size={16} aria-hidden="true" />เพิ่มผู้ใช้หลายคน</button></div></div>
     <fieldset className="user-filters" disabled={loading || !!error}>

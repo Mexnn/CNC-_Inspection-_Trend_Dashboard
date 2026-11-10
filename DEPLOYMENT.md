@@ -58,7 +58,7 @@ Employee browser (internal network)
   Built React     /api -> Backend (127.0.0.1:PORT)
   static files                  |
                                PostgreSQL (least-privilege runtime)
-                               Worker (separate supervised process)
+                               Worker (child process started by Backend)
 ```
 
 Serve `apps/frontend/dist` as static files with SPA fallback and proxy
@@ -75,7 +75,7 @@ Login and RBAC is still required.
 2. `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`,
    `npm run build` from `Code/`.
 3. Start the private Backend as a supervised service:
-   `node apps/backend/dist/server.js`; run worker separately if approved.
+   `node apps/backend/dist/server.js`. The Backend starts its own separate User Import Worker; do not also start a standalone Worker. If the Worker stops, the Backend continues and import confirmation fails closed until a Worker is ready. Restart the Backend to retry starting its Worker, and monitor its output. A previously running standalone Worker retains its lock and must be managed separately.
 4. Validate the approved HTTP/HTTPS scheme, Login, Admin/Viewer, CSRF, browser cookie behavior,
    Dashboard 30 latest cars, user import, System Errors and logout with
    real user permission policies.
@@ -104,7 +104,7 @@ Use the exact factory-approved address in `PUBLIC_APP_ORIGIN`, including scheme,
 
 The proxy must preserve the public `Host` and browser `Origin`; it must not rewrite external untrusted origins into the trusted one, and the backend must not be reachable directly. HTTP sends credentials and cookies in plaintext across the network. `HttpOnly` prevents direct JavaScript access, not packet interception, replay or credential capture. Require documented factory-network acceptance, firewall segmentation, trusted local clients and security monitoring. A site which was previously configured with HSTS over HTTPS may auto-upgrade to HTTPS on returning clients; confirm browser policies during factory UAT. Do not disable CSRF or RBAC to make HTTP work.
 
-**Required factory UAT (OPEN):** Install a supervised Backend + Worker, run built static files through the approved reverse proxy, confirm exact HTTP Host/Origin/port from an employee workstation, valid and invalid Login, CSRF rejected on cross-origin/missing token, scoped cookie set/rotation/expiration, logout, Admin/Viewer permissions, import and persistent System Errors. Verify hostname resolution, firewall policy, database connectivity and Worker restart/reconciliation after a simulated crash. Run these checks on the **real approved** deployment topology, not the local Vite demo. Do not mark Production-ready before approval.
+**Required factory UAT (OPEN):** Install a supervised Backend (which starts its Worker), run built static files through the approved reverse proxy, confirm exact HTTP Host/Origin/port from an employee workstation, valid and invalid Login, CSRF rejected on cross-origin/missing token, scoped cookie set/rotation/expiration, logout, Admin/Viewer permissions, import and persistent System Errors. Verify hostname resolution, firewall policy, database connectivity and Worker restart/reconciliation after a simulated crash. Run these checks on the **real approved** deployment topology, not the local Vite demo. Do not mark Production-ready before approval.
 
 ## DB effective permissions and query-plan acceptance (read-only)
 

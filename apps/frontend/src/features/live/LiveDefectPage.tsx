@@ -56,7 +56,7 @@ export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetc
   return <section ref={cardRef} className="live-panel live-line-card" aria-label={`ไลน์ ${section.toUpperCase()}`}>
     <div className="live-line-heading">
       <div>
-        <span className="live-line-kicker">PRODUCTION LINE · {section === 'center' ? '01' : '02'}</span>
+        <span className="live-line-kicker">SECTION· {section === 'center' ? '01' : '02'}</span>
         <h2>{section.toUpperCase()}</h2>
       </div>
       <span className="live-line-small-meta">{snapshot ? `Latest ${snapshot.count} / 30 เบอร์รถ · ทุก Model` : 'Latest 30 เบอร์รถ · ทุก Model'}</span>
@@ -85,10 +85,8 @@ export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetc
     </div>}
     <div className="live-line-meta">
       {snapshot && snapshot.count > 0
-        ? <><span>NG <strong>{snapshot.ng_count} เบอร์รถ</strong></span>
-            {snapshot.unknown_count > 0 && <span className="live-amber">ค่ามาตรฐานผิดปกติ {snapshot.unknown_count} เบอร์รถ</span>}</>
+        ? snapshot.unknown_count > 0 && <span className="live-amber">ข้อมูลการตรวจผิดปกติ {snapshot.unknown_count} เบอร์รถ</span>
         : <span>{snapshot ? 'ไม่มีรายการตรวจครบในรอบนี้' : error ? 'โหลดข้อมูลไม่สำเร็จ' : 'รอข้อมูลการตรวจ'}</span>}
-      {snapshot && <span className="live-line-time">บันทึกผลตรวจล่าสุด: {localStamp(snapshot.latest_registered_at_local)}</span>}
       {lastSuccessfulFetch && <span className="live-line-fetch-time">ดึงข้อมูลสำเร็จ: {new Date(lastSuccessfulFetch).toLocaleTimeString('th-TH',{hour12:false})}</span>}
     </div>
   </section>;
@@ -388,7 +386,7 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
         cardRef={element => {lineRefs.current[section] = element;}}
         onSelect={vehicle => selectVehicle(section, vehicle)} />)}
       <section className="live-panel live-boom-placeholder" aria-label="สถานะ BOOM">
-        <div><span className="live-line-kicker">PRODUCTION LINE · 03</span><h2>BOOM</h2></div>
+        <div><span className="live-line-kicker">SECTION · 03</span><h2>BOOM</h2></div>
         <span><Database size={18} aria-hidden="true"/> Waiting for Data</span>
       </section>
     </div>

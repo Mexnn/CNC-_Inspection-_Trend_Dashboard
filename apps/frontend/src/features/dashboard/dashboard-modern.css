@@ -64,7 +64,8 @@
   .dashboard .dashboard-filters select:open::picker-icon { transform:rotate(225deg) translateY(-2px); }
   .dashboard .dashboard-filters select:disabled::picker-icon { opacity:.55; }
   .dashboard .dashboard-filters select::picker(select) {
-    /* Align the opened menu's LEFT edge with its select, not the browser's default placement. */
+    /* With position-area:none, the implicit select anchor needs an explicit opt-in. */
+    position-anchor:auto;
     position-area:none;
     inset:auto;
     top:anchor(bottom);
@@ -83,8 +84,9 @@
     overflow:auto;
   }
   .dashboard .dashboard-filters select option {
-    display:flex; align-items:center; justify-content:space-between; gap:12px;
-    min-height:42px; padding:10px 12px; border-radius:9px;
+    display:flex; align-items:center; justify-content:flex-start; gap:12px;
+    position:relative; text-align:left;
+    min-height:42px; padding:10px 36px 10px 12px; border-radius:9px;
     background:#fff; color:#29445f; font:inherit; font-weight:600;
     white-space:normal; overflow-wrap:anywhere; cursor:pointer;
   }
@@ -95,7 +97,7 @@
     background:#e7f1fd; color:#174c80; font-weight:800;
   }
   .dashboard .dashboard-filters select option::checkmark {
-    color:#2468a8; margin-left:auto; font-weight:900;
+    position:absolute; right:12px; margin:0; color:#2468a8; font-weight:900;
   }
   .dashboard .dashboard-filters select option[value=""] { color:#6c819a; }
   .dashboard .dashboard-filters select option:disabled {
@@ -188,12 +190,6 @@
 @media(max-width:760px) { .dashboard-selected-point { margin:-6px 18px 16px; } .dashboard .chart-scroll-hint { display:block; } .dashboard .measurement-canvas { overflow-x:auto; overflow-y:hidden; } .dashboard .measurement-canvas-inner { min-width:640px; } .dashboard .workspace-intro,.dashboard .analysis-intro { padding-top:16px; padding-bottom:12px; } .dashboard .chart-table-heading { margin-top:20px; } }
 @media(max-width:600px) { .dashboard .dashboard-filters { grid-template-columns:1fr;padding:15px; } .dashboard .dashboard-filters select { margin-top:7px; } .dashboard .dashboard-filters label { display:block; } .dashboard .analysis-intro { align-items:flex-start;flex-wrap:wrap; } .dashboard .analysis-meta { padding-left:12px; } .dashboard .analysis-meta-label { font-size:.55rem;max-width:90px;white-space:normal;text-align:right; } .dashboard .analysis-meta strong { font-size:1.3rem; } .dashboard .workspace-intro h2 { font-size:1rem; } .dashboard .chart-heading { flex-direction:column; } .dashboard .measurement-canvas { height:260px; } .dashboard .chart-view { min-width:0; } .dashboard .chart-table-wrap { display:block; } .dashboard .chart-pagination { justify-content:center; } .dashboard .chart-pagination-summary { width:100%;text-align:center; } .dashboard .dashboard-title-row { gap:9px; } }
 @media(prefers-reduced-motion:reduce) { .app-shell .sidebar nav button,.dashboard .donut-segment { transition:none; } }
-
-/* Presentation-only outliers, never persisted to the database */
-.measurement-demo-toolbar{display:flex;align-items:center;gap:13px;flex-wrap:wrap;margin:-7px 0 18px}
-.measurement-demo-toolbar .button{font-size:.79rem;padding:8px 13px;min-height:38px;border-radius:10px;color:#2b639b;border-color:#c4dbec}
-.measurement-demo-toolbar .button[aria-pressed=true]{border-color:#ce7e87;background:#fff2f2;color:#a53b4b}
-.measurement-demo-toolbar p{font-size:.78rem;color:#92535d;margin:0;line-height:1.55}
 
 /* Small spatial feedback, not continuously moving decoration or extra KPI cards. */
 @keyframes dashboard-content-enter{

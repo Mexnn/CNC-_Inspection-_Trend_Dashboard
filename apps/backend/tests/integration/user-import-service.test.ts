@@ -81,5 +81,7 @@ test('confirm returns the current state if a racing worker already cleaned the s
 test('empty upload has a specific human-readable message without leaking internals',()=>{
  assert.match(importMessage('EMPTY_IMPORT'),/ไม่มีรายชื่อ/);
  assert.match(importMessage('INVALID_HEADERS'),/employee_id/);
+ assert.equal(importMessage('FULL_NAME_REQUIRED','first_name'),'กรุณากรอกชื่อ');
+ assert.equal(importMessage('FULL_NAME_REQUIRED','last_name'),'กรุณากรอกนามสกุล');
  assert.match(importMessage('INVALID_WORKSHEET_COUNT'),/ชีต/);
 });

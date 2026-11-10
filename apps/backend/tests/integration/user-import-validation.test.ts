@@ -10,6 +10,32 @@ const validate = (rows: readonly DecodedImportRow[], existing: ReadonlySet<strin
   return result;
 };
 
+it('combines separately validated first and last names and rejects missing parts', () => {
+  const result = validate([
+    {excel_row_number:2, employee_id:'001', first_name:' สมชาย ', last_name:' ใจดี '},
+    {excel_row_number:3, employee_id:'002', first_name:'Jane', last_name:''},
+    {excel_row_number:4, employee_id:'003', first_name:'', last_name:'Doe'},
+  ]);
+  assert.equal(result.rows[0].full_name, 'สมชาย ใจดี');
+  assert.equal(result.rows[0].status, 'valid');
+  assert.equal(result.rows[1].status, 'invalid');
+  assert.equal(result.rows[2].status, 'invalid');
+  assert.equal(result.rows[1].errors[0].column, 'last_name');
+  assert.equal(result.rows[2].errors[0].column, 'first_name');
+});
+
+it('validates each name separately and enforces the combined length', () => {
+  const result=validate([
+    {excel_row_number:2,employee_id:'1',first_name:'Jane',last_name:'=unsafe'},
+    {excel_row_number:3,employee_id:'2',first_name:'A'.repeat(100),last_name:'B'.repeat(60)},
+    {excel_row_number:4,employee_id:'3',first_name:123,last_name:'Smith'},
+  ]);
+  assert.ok(result.rows.every(row=>row.status==='invalid'));
+  assert.equal(result.rows[0].errors[0].code,'FORMULA_NOT_ALLOWED');
+  assert.equal(result.rows[1].errors[0].code,'FULL_NAME_TOO_LONG');
+  assert.equal(result.rows[2].errors[0].code,'UNSUPPORTED_CELL');
+});
+
 it('trims text while preserving leading zeros and Thai Unicode names', () => {
   const result = validate([row(' 00001 ', ' สมชาย ใจดี ')]);
   assert.deepEqual(result.rows[0], { excel_row_number: 2, employee_id: '00001', full_name: 'สมชาย ใจดี', status: 'valid', errors: [] });

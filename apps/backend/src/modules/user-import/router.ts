@@ -7,6 +7,7 @@ import { csrfProtection } from '../auth/csrf.js';
 import type { AuthConfig } from '../auth/router.js';
 import { verifyAccessToken } from '../auth/security.js';
 import { ImportProblem } from './contracts.js';
+import type { SafeIncident } from '../system-errors/logger.js';
 import { importMessage, type ImportService } from './service.js';
 import { createImportAdmission, readImportUploadFile, UploadRejected } from './upload.js';
 
@@ -58,9 +59,33 @@ export function userImportRouter(config: AuthConfig, lookup: SessionLookup, serv
   router.use(base, (_request, response) => { response.status(404).json({ error: { code: 'NOT_FOUND' } }); });
   router.use((error: unknown, _request: Request, response: Response, next: NextFunction) => {
     if (!response.locals.requestId) { next(error); return; }
+    // ImportProblems bypass the global 500 handler. Record 5xx here as sanitized
+    // incidents, with the same request ID, so Admin System Errors can find them.
+    const status = error instanceof ImportProblem ? error.httpStatus
+      : error instanceof UploadRejected ? error.code === 'IMPORT_BUSY' ? 429 : error.code === 'FILE_TOO_LARGE' ? 413 : error.code === 'UPLOAD_TIMEOUT' ? 408 : 400
+      : 503;
+    const errorCode = error instanceof ImportProblem ? error.code : 'IMPORT_PROCESSING_FAILED';
+    if (status >= 500) {
+      const writer: unknown = response.app.locals.systemIncidentWriter;
+      if (typeof writer === 'function') {
+        const incident: SafeIncident = {
+          source: 'backend', severity: 'error', errorCode,
+          requestId: response.locals.requestId as string,
+          pagePath: '/api/v1/admin/user-import/batches', httpStatus: status,
+          component: 'user_import',
+        };
+        // Do not turn logging failures into extra 503s or leak upload content.
+        void Promise.resolve().then(() => (writer as (event: SafeIncident) => Promise<boolean>)(incident)).catch(() => {
+          process.stderr.write(JSON.stringify({ event: 'SYSTEM_ERROR_LOG_FALLBACK', code: errorCode, request_id: incident.requestId }) + '\n');
+        });
+      }
+    }
     if (error instanceof ImportProblem) response.status(error.httpStatus).json({ error: { code: error.code }, ...(error.batch ? { data: { batch: error.batch } } : {}) });
-    else if (error instanceof UploadRejected) response.status(error.code === 'IMPORT_BUSY' ? 429 : error.code === 'FILE_TOO_LARGE' ? 413 : error.code === 'UPLOAD_TIMEOUT' ? 408 : 400).json({ error: { code: error.code } });
-    else { process.stderr.write(JSON.stringify({ event: 'IMPORT_PROCESSING_FAILED', request_id: response.locals.requestId }) + '\n'); response.status(503).json({ error: { code: 'IMPORT_PROCESSING_FAILED' } }); }
+    else if (error instanceof UploadRejected) response.status(status).json({ error: { code: error.code } });
+    else {
+      process.stderr.write(JSON.stringify({ event: 'IMPORT_PROCESSING_FAILED', request_id: response.locals.requestId }) + '\n');
+      response.status(503).json({ error: { code: 'IMPORT_PROCESSING_FAILED' } });
+    }
   });
   return router;
 }

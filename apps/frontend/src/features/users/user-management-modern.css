@@ -16,6 +16,34 @@
 
 .counts.user-overview .user-overview-top{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;border:0;padding:0}
 
+/* Keep overview metrics quiet and consistent with the user table. */
+.counts.user-overview{gap:12px;margin:22px 0 28px}
+.counts.user-overview .user-overview-card{padding:16px 19px;min-height:118px;border-radius:12px;box-shadow:0 3px 14px #102d4e08}
+.counts.user-overview .user-overview-card:hover{transform:none}
+.counts.user-overview .user-overview-card strong{font-size:1.8rem;margin:5px 0 2px}
+.user-overview-icon{width:35px;height:35px;border-radius:9px}
+.user-overview-helper{color:#607990}
+
+/* Single-user dialog uses the same form, permissions and status behavior. */
+.user-dialog.account-dialog{width:min(620px,calc(100% - 28px));padding:0;overflow:auto;border-radius:18px}
+.account-dialog-header{display:flex;align-items:flex-start;gap:14px;padding:25px 26px 21px;border-bottom:1px solid #e6edf5}
+.account-dialog-icon{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:12px;background:#eaf3fd;color:#25669e}
+.account-dialog-header>div{flex:1;min-width:0}
+.account-dialog-header h2{margin:0;color:#173451;font-size:1.2rem}
+.account-dialog-header p{margin:5px 0 0;color:#657d93;font-size:.82rem;line-height:1.5}
+.account-dialog-close{display:grid;place-items:center;width:36px;height:36px;flex:none;border:0;border-radius:9px;background:transparent;color:#607a90}
+.account-dialog-close:hover{background:#eef4f9;color:#173e60}
+.account-dialog form{padding:22px 26px 26px}
+.account-form-heading{font-size:.84rem;font-weight:750;color:#1e405e;margin-bottom:4px}
+.account-dialog form label:not(.check-label){margin:16px 0 7px;color:#294660}
+.account-role-help{display:flex;align-items:center;gap:7px;margin:9px 0 0;color:#617b90;font-size:.78rem;line-height:1.5}
+.account-active{align-items:flex-start!important;gap:11px!important;padding:14px;background:#f5f9fc;border:1px solid #e0ebf3;border-radius:10px;color:#29465e}
+.account-active input{margin:4px 0 0;accent-color:#176fc6}
+.account-active strong,.account-active small{display:block}
+.account-active small{margin-top:3px;font-size:.75rem;font-weight:400;color:#637d91}
+.account-dialog .dialog-actions{padding-top:18px;margin-top:22px;border-top:1px solid #e7edf4}
+@media(max-width:600px){.account-dialog-header{padding:19px}.account-dialog form{padding:18px 19px 20px}.counts.user-overview .user-overview-card{min-height:106px;padding:14px}.counts.user-overview .user-overview-card strong{font-size:1.55rem}}
+
 /* User list pagination: applies to desktop rows and mobile cards alike. */
 .user-list-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:16px 0 26px;padding:13px 16px;border:1px solid #dfe8f3;border-radius:12px;background:#fff;color:#46607b}
 .user-page-summary{font-size:.82rem;color:#5c738c}

@@ -304,13 +304,15 @@ it('prevents stale Defect details when a selected Serial leaves the latest windo
   expect(html).not.toContain('S-NO-002');
 });
 
-it('labels saved inspection time separately from successful fetch and displays trend',()=>{
-  const html=renderToStaticMarkup(<LineCard section="center" snapshot={snapshots.center}
-    loading={false} error={null} lastSuccessfulFetch={Date.parse('2026-11-04T09:00:00+07:00')} onSelect={()=>{}}/>);
-  expect(html).toContain('บันทึกผลตรวจล่าสุด: 2026-11-03 09:03:00');
-  expect(html).toContain('ดึงข้อมูลสำเร็จ:');
-  expect(html).toContain('NG <strong>2 เบอร์รถ');
-  expect(html).toContain('Defect Monitoring · ผลตรวจตามเบอร์รถ');
+it('shows fetch time without a last inspection time or NG count on either line',()=>{
+  for (const section of ['center','arm'] as const) {
+    const html=renderToStaticMarkup(<LineCard section={section} snapshot={snapshots[section]}
+      loading={false} error={null} lastSuccessfulFetch={Date.parse('2026-11-04T09:00:00+07:00')} onSelect={()=>{}}/>);
+    expect(html).not.toContain('บันทึกผลตรวจล่าสุด:');
+    expect(html).not.toMatch(/NG <strong>\d+ เบอร์รถ/);
+    expect(html).toContain('ดึงข้อมูลสำเร็จ:');
+    expect(html).toContain('Defect Monitoring · ผลตรวจตามเบอร์รถ');
+  }
 });
 
 it('differentiates API failure from an empty valid snapshot',()=>{

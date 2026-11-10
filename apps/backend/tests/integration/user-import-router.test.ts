@@ -6,6 +6,8 @@ import { createApp } from '../../src/app.js';
 import { createAccessToken, createCsrfToken } from '../../src/modules/auth/security.js';
 import { userImportRouter } from '../../src/modules/user-import/router.js';
 import type { ImportService } from '../../src/modules/user-import/service.js';
+import { ImportProblem } from '../../src/modules/user-import/contracts.js';
+import type { SafeIncident } from '../../src/modules/system-errors/logger.js';
 
 test('upload guards precede intake/service and all rejection envelopes are sanitized', async () => {
   const config = { accessSecret: 'a'.repeat(64), issuer: 'issuer', audience: 'audience', origin: 'http://localhost:5173', csrfSecret: 'b'.repeat(64), secure: false };
@@ -41,4 +43,54 @@ test('upload guards precede intake/service and all rejection envelopes are sanit
     assert.equal((await fetch(base, { method: 'POST', headers, body: body() })).status, 429);
     assert.equal(uploads, 1);
   } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
+});
+
+test('confirm 503 is correlated in System Errors without leaking import data, while 409 is not', async () => {
+  const config = { accessSecret: 'a'.repeat(64), issuer: 'issuer', audience: 'audience', origin: 'http://localhost:5173', csrfSecret: 'b'.repeat(64), secure: false };
+  let failure: 'IMPORT_WORKER_UNAVAILABLE' | 'IMPORT_FILE_INTEGRITY_FAILED' | 'IMPORT_STATE_CONFLICT' | 'unexpected' = 'IMPORT_WORKER_UNAVAILABLE';
+  const incidents: SafeIncident[] = [];
+  const service = { confirm: async () => {
+    if (failure === 'unexpected') throw new Error('PASSWORD-SHOULD-NEVER-APPEAR');
+    throw new ImportProblem(failure, failure === 'IMPORT_STATE_CONFLICT' ? 409 : 503);
+  } } as unknown as ImportService;
+  const app = createApp([userImportRouter(config, async () => ({
+    userId: '1', employeeId: '001', fullName: 'Test', role: 'admin', isActive: true,
+  }), service)]);
+  app.locals.systemIncidentWriter = async (incident: SafeIncident) => { incidents.push(incident); return true; };
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/admin/user-import/batches/7/confirm`;
+  const nonce = 'x'.repeat(43);
+  const headers = {
+    cookie: `access_token=${createAccessToken('1', 'sid', config)}; csrf_nonce=${nonce}`,
+    origin: config.origin,
+    'x-csrf-token': createCsrfToken(nonce, 'sid', config.csrfSecret),
+  };
+  try {
+    for (const expectedCode of ['IMPORT_WORKER_UNAVAILABLE','IMPORT_FILE_INTEGRITY_FAILED','IMPORT_STATE_CONFLICT','unexpected'] as const) {
+      failure = expectedCode;
+      const response = await fetch(base, { method: 'POST', headers });
+      assert.equal(response.status, expectedCode === 'IMPORT_STATE_CONFLICT' ? 409 : 503);
+      const body = await response.json() as { error: {code: string}; request_id: string };
+      assert.equal(body.request_id, response.headers.get('x-request-id'));
+      await new Promise<void>(resolve => setImmediate(resolve));
+      if (expectedCode === 'IMPORT_STATE_CONFLICT') {
+        assert.equal(incidents.length, 2, 'Expected 409 must not become a System Error');
+        continue;
+      }
+      const event = incidents.at(-1)!;
+      assert.equal(incidents.length, expectedCode === 'unexpected' ? 3 : expectedCode === 'IMPORT_WORKER_UNAVAILABLE' ? 1 : 2);
+      assert.equal(event.source, 'backend');
+      assert.equal(event.severity, 'error');
+      assert.equal(event.errorCode, expectedCode === 'unexpected' ? 'IMPORT_PROCESSING_FAILED' : expectedCode);
+      assert.equal(event.httpStatus, 503);
+      assert.equal(event.requestId, body.request_id);
+      assert.equal(event.pagePath, '/api/v1/admin/user-import/batches');
+      assert.equal(event.component, 'user_import');
+      assert.ok(!JSON.stringify(event).includes('PASSWORD-SHOULD-NEVER-APPEAR'));
+      assert.ok(!JSON.stringify(event).includes('/7/confirm'), 'Never log batch identifier as route path');
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
 });

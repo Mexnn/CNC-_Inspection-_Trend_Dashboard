@@ -70,3 +70,13 @@ it('formats Actual, MIN and MAX at exactly four decimals in the measurement tabl
  expect(html).toContain('title="12.35">12.3500</td>');
  expect(html).toContain('STD (0,+0.1)');
 });
+
+it('never replaces inspection measurements with presentation-only Outlier examples',()=>{
+ const sourceRow={...item,actual:'0.5000000000',min:'0.0000000000',max:'1.0000000000',outlier:false,spec_issue:null};
+ const html=renderToStaticMarkup(<MeasurementChart items={[sourceRow]}/>);
+ expect(html).not.toContain('แสดงตัวอย่าง Outlier สำหรับนำเสนอ');
+ expect(html).not.toContain('ปิดตัวอย่าง Outlier');
+ expect(html).not.toContain('measurement-demo-toolbar');
+ expect(html).toContain('title="0.5000000000">0.5000</td>');
+ expect(html).toContain('อยู่ในขอบเขต');
+});

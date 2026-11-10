@@ -56,7 +56,7 @@ async function preflight(bytes: Buffer): Promise<void> {
         }
         if (local === 'dimension' && name.startsWith('xl/worksheets/')) {
           const ref = Object.values(tag.attributes).find(attr => typeof attr !== 'string' && attr.local === 'ref');
-          if (ref && typeof ref !== 'string' && /(?:[C-Z]|[A-Z]{2,})\d+|\d{7,}/.test(ref.value)) reject('UNSAFE_DIMENSION');
+          if (ref && typeof ref !== 'string' && /(?:[D-Z]|[A-Z]{2,})\d+|\d{7,}/.test(ref.value)) reject('UNSAFE_DIMENSION');
         }
       };
       xml.onclosetag = () => { depth--; };
@@ -88,17 +88,20 @@ async function decode(bytes: Buffer): Promise<DecodedImportRow[]> {
   if (workbook.worksheets.length !== 1) reject('INVALID_WORKSHEET_COUNT');
   const sheet = workbook.worksheets[0];
   const header = sheet.getRow(1);
-  if (header.getCell(1).value !== 'employee_id' || header.getCell(2).value !== 'full_name' || header.cellCount > 2) reject('INVALID_HEADERS');
+  const legacy = header.getCell(1).value === 'employee_id' && header.getCell(2).value === 'full_name' && header.cellCount === 2;
+  const split = header.getCell(1).value === 'employee_id' && header.getCell(2).value === 'first_name' && header.getCell(3).value === 'last_name' && header.cellCount === 3;
+  if (!legacy && !split) reject('INVALID_HEADERS');
   const rows: DecodedImportRow[] = [];
   sheet.eachRow({ includeEmpty: false }, (row, number) => {
     if (number === 1) return;
-    if (row.cellCount > 2) reject('UNSUPPORTED_CELL');
+    if (row.cellCount > (split ? 3 : 2)) reject('UNSUPPORTED_CELL');
     const employee_id = row.getCell(1).value;
-    const full_name = row.getCell(2).value;
-    if ([employee_id, full_name].some(value => typeof value === 'string' && value.length > 1000)) reject('UNSUPPORTED_CELL');
+    const first = row.getCell(2).value;
+    const last = split ? row.getCell(3).value : null;
+    if ([employee_id, first, last].some(value => typeof value === 'string' && value.length > 1000)) reject('UNSUPPORTED_CELL');
     const blank = (value: unknown) => value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
-    if (blank(employee_id) && blank(full_name)) return;
-    rows.push({ excel_row_number: number, employee_id, full_name });
+    if (blank(employee_id) && blank(first) && blank(last)) return;
+    rows.push(split ? {excel_row_number:number, employee_id, first_name:first, last_name:last} : {excel_row_number:number, employee_id, full_name:first});
     if (rows.length > 5000) reject('TOO_MANY_ROWS');
   });
   if (rows.length === 0) reject('EMPTY_IMPORT');

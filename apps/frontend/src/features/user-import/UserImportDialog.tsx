@@ -31,7 +31,7 @@ export function UserImportDialog({userId,initialBatch,onClose,onHistory,onExpire
    <div className="import-template-card">
      <div className="import-template-header">
        <span className="import-template-icon"><FileSpreadsheet size={24} aria-hidden="true"/></span>
-       <div><strong>Excel Template สำหรับเพิ่มผู้ใช้</strong><p>ดาวน์โหลดไฟล์แม่แบบที่จัดรูปแบบไว้ กรอกเฉพาะรหัสพนักงานและชื่อ-นามสกุล บัญชีใหม่จะได้รับสิทธิ์ Viewer</p></div>
+       <div><strong>Excel Template สำหรับเพิ่มผู้ใช้</strong><p>กรอกทั้งรหัสพนักงาน ชื่อ และนามสกุลแยกคอลัมน์ โดยชื่อเต็มรวมกันไม่เกิน 150 ตัวอักษร บัญชีใหม่จะได้รับสิทธิ์ Viewer</p><p>ไฟล์ Template แบบเดิมที่รวมชื่อ-นามสกุลยังใช้งานได้</p></div>
      </div>
      <button type="button" className="button secondary" disabled={busy} onClick={download}><Download size={17} aria-hidden="true"/>ดาวน์โหลด Template</button>
    </div>
