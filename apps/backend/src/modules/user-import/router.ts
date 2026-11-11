@@ -75,6 +75,7 @@ export function userImportRouter(config: AuthConfig, lookup: SessionLookup, serv
           component: 'user_import',
         };
         // Do not turn logging failures into extra 503s or leak upload content.
+        response.locals.systemIncidentRecorded = true;
         void Promise.resolve().then(() => (writer as (event: SafeIncident) => Promise<boolean>)(incident)).catch(() => {
           process.stderr.write(JSON.stringify({ event: 'SYSTEM_ERROR_LOG_FALLBACK', code: errorCode, request_id: incident.requestId }) + '\n');
         });

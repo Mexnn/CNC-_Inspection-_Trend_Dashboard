@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { ClipboardCopy, Eye, ShieldCheck } from 'lucide-react';
 import { SystemErrorDebugModal } from './SystemErrorDebugModal';
 import type { SystemErrorRecord } from './system-error-service';
-import { diagnoseSystemError, diagnosticContext, formatErrorDebugInfo } from './system-error-diagnostics';
+import { diagnoseSystemError, diagnosticContext, formatErrorDebugInfo, errorSeverityLabel, errorSourceLabel } from './system-error-diagnostics';
 
 const thaiTime = (value: string) => new Intl.DateTimeFormat('th-TH', {
   timeZone: 'Asia/Bangkok', dateStyle: 'medium', timeStyle: 'short',
@@ -70,8 +70,8 @@ export function SystemErrorDetail({ record, onClose }: {
         {([
           ['เลขอ้างอิง', record.error_log_id],
           ['เวลาที่เกิด', thaiTime(record.occurred_at)],
-          ['ระดับความรุนแรง', record.severity],
-          ['แหล่งที่มา', record.source],
+          ['ระดับความรุนแรง', errorSeverityLabel(record.severity)],
+          ['แหล่งที่มา', errorSourceLabel(record.source)],
           ['Request ID', record.request_id ?? 'ไม่มีข้อมูล'],
           ['เส้นทาง', record.page_path ?? 'ไม่มีข้อมูล'],
           ['HTTP Status', record.http_status?.toString() ?? 'ไม่มีข้อมูล'],

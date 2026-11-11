@@ -1,6 +1,7 @@
 import { ApiError } from '../../lib/account-service';
 export type SystemErrorRecord={error_log_id:string;occurred_at:string;severity:string;source:string;error_code:string|null;message_th:string;request_id:string|null;page_path:string|null;http_status:number|null;safe_context:Record<string,string|boolean>|null};
-export type ErrorFilters={severity?:string;source?:string;error_code?:string;from?:string;to?:string;cursor?:string;limit?:number};
+export type ErrorFilters={severity?:string;source?:string;error_code?:string;from?:string;to?:string;cursor?:string;page?:number};
+export type ErrorListPage={items:SystemErrorRecord[];next_cursor:string|null;total_items:number;total_pages:number;page:number;page_size:number};
 export class ReportError extends Error {constructor(public readonly status:number,public readonly code:string){super('ไม่สามารถโหลดรายงาน System Errors ได้ กรุณาลองอีกครั้ง');}}
 async function get<T>(path:string,params?:Record<string,string>,signal?:AbortSignal):Promise<T>{
  const query=new URLSearchParams(params),response=await fetch(path+(query.size?'?'+query:''),{credentials:'same-origin',cache:'no-store',signal});
@@ -9,6 +10,9 @@ async function get<T>(path:string,params?:Record<string,string>,signal?:AbortSig
 }
 const base='/api/v1/admin/system-errors';
 export const systemErrorService={
- list:(filters:ErrorFilters,signal:AbortSignal)=>get<{items:SystemErrorRecord[];next_cursor:string|null}>(base,Object.fromEntries(Object.entries(filters).filter((entry):entry is [string,string]=>typeof entry[1]==='string'&&entry[1]!=='')),signal),
+ list:(filters:ErrorFilters,signal:AbortSignal)=>get<ErrorListPage>(base,Object.fromEntries(
+  Object.entries(filters).filter((entry):entry is [string,string|number]=>typeof entry[1]==='string'||typeof entry[1]==='number')
+   .filter(([,value])=>value!=='' && value!==undefined).map(([key,value])=>[key,String(value)])
+ ),signal),
  detail:(id:string,signal:AbortSignal)=>get<SystemErrorRecord>(base+'/'+encodeURIComponent(id),undefined,signal)
 };

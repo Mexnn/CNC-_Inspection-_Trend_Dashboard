@@ -2,6 +2,7 @@ import express from 'express';
 import helmet from 'helmet';
 import type { Router } from 'express';
 import { errorHandler } from './middleware/error-handler.js';
+import { systemErrorMonitor } from './middleware/system-error-monitor.js';
 
 export function createApp(
   routers: Router[] = [],
@@ -13,6 +14,7 @@ export function createApp(
   if (options.autoPublicOrigin) app.set('trust proxy', options.trustedProxyIps ?? ['127.0.0.1', '::1']);
   // A dual HTTP/HTTPS factory hostname must not be forced to HTTPS by HSTS.
   app.use(helmet(options.allowHttpProduction ? { strictTransportSecurity: false } : {}));
+  app.use(systemErrorMonitor);
   app.use(express.json({ limit: '32kb' }));
   app.get('/health/live', (_request, response) => {
     response.status(200).json({ status: 'ok' });

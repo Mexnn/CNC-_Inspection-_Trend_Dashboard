@@ -39,6 +39,7 @@ export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:Read
    const requestId=response.locals.requestId as string;
    if(typeof writer==='function'){
     const incident:SafeIncident={source:'database',severity:'error',errorCode:'DASHBOARD_QUERY_FAILED',requestId,pagePath:request.path,httpStatus:500};
+    response.locals.systemIncidentRecorded=true;
     void (writer as (incident:SafeIncident)=>Promise<void>)(incident).catch(()=>{process.stderr.write(JSON.stringify({event:'DASHBOARD_QUERY_FAILED',request_id:requestId})+'\\n');});
    } else process.stderr.write(JSON.stringify({event:'DASHBOARD_QUERY_FAILED',request_id:requestId})+'\\n');
    response.status(500).json({error:{code:'DASHBOARD_QUERY_FAILED'}});
@@ -74,7 +75,8 @@ export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:Read
     const writer: unknown = response.app.locals.systemIncidentWriter;
     if (typeof writer === 'function') {
       const incident: SafeIncident = { source: 'database', severity: 'error', errorCode: 'DASHBOARD_QUERY_FAILED', requestId: response.locals.requestId as string, pagePath: request.path, httpStatus: 500 };
-      void (writer as (incident: SafeIncident) => Promise<void>)(incident).catch(() => { process.stderr.write(JSON.stringify({event:'DASHBOARD_QUERY_FAILED',request_id:response.locals.requestId})+'\n'); });
+      response.locals.systemIncidentRecorded=true;
+    void (writer as (incident: SafeIncident) => Promise<void>)(incident).catch(() => { process.stderr.write(JSON.stringify({event:'DASHBOARD_QUERY_FAILED',request_id:response.locals.requestId})+'\n'); });
     } else process.stderr.write(JSON.stringify({event:'DASHBOARD_QUERY_FAILED',request_id:response.locals.requestId})+'\n');
     error(500,'DASHBOARD_QUERY_FAILED','ไม่สามารถอ่านข้อมูล Dashboard ได้');
    }
@@ -106,7 +108,8 @@ export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:Read
     if (typeof writer === 'function') {
      const incident:SafeIncident={source:'database',severity:'error',errorCode:'DASHBOARD_QUERY_FAILED',
       requestId,pagePath:request.path,httpStatus:500};
-     void (writer as (incident:SafeIncident)=>Promise<void>)(incident).catch(()=>{});
+     response.locals.systemIncidentRecorded=true;
+    void (writer as (incident:SafeIncident)=>Promise<void>)(incident).catch(()=>{});
     }
     response.status(500).json({error:{code:'DASHBOARD_QUERY_FAILED'}});
    }

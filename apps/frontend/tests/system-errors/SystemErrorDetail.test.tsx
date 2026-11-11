@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { SystemErrorDetail } from '../../src/features/system-errors/SystemErrorDetail';
 import { SystemErrorDebugReport } from '../../src/features/system-errors/SystemErrorDebugModal';
-import { diagnoseSystemError, diagnosticContext, formatErrorDebugInfo } from '../../src/features/system-errors/system-error-diagnostics';
+import { diagnoseSystemError, diagnosticContext, formatErrorDebugInfo, errorSeverityLabel, errorSourceLabel } from '../../src/features/system-errors/system-error-diagnostics';
 import type { SystemErrorRecord } from '../../src/features/system-errors/system-error-service';
 
 const incident: SystemErrorRecord = {
@@ -27,7 +27,25 @@ it('labels known event emitters as investigation starting points, not proven fai
   expect(view.emitter).toBe('apps/frontend/src/lib/client-telemetry.ts');
   expect(view.componentFile).toBe('apps/frontend/src/features/system-errors/');
   expect(formatErrorDebugInfo(incident)).toContain('Request ID: req_9');
-});it('keeps unknown codes and missing evidence truthful', () => {
+});it('explains import worker and storage failures in Thai without inventing exception details', () => {
+  const events = [
+    ['IMPORT_WORKER_UNAVAILABLE', 'Worker', 'Import Worker'],
+    ['IMPORT_PROCESSING_FAILED', 'นำเข้าผู้ใช้', 'Batch'],
+    ['IMPORT_FILE_INTEGRITY_FAILED', 'ไฟล์นำเข้า', 'ไฟล์'],
+    ['IMPORT_STORAGE_FAILED', 'จัดเก็บ', 'Storage'],
+    ['TELEMETRY_STORAGE_UNAVAILABLE', 'Browser', 'PostgreSQL'],
+  ];
+  for (const [code, meaning, guidance] of events) {
+    const diagnosis = diagnoseSystemError({...incident,error_code:code});
+    expect(diagnosis.meaning).toContain(meaning);
+    expect(diagnosis.guidance).toContain(guidance);
+    expect(diagnosis.emitter).toBeTruthy();
+  }
+  expect(errorSeverityLabel('critical')).toBe('ร้ายแรง (Critical)');
+  expect(errorSourceLabel('database')).toBe('ฐานข้อมูล (Database)');
+  expect(formatErrorDebugInfo(incident)).toContain('หน้าเว็บ (Frontend)');
+});
+it('keeps unknown codes and missing evidence truthful', () => {
   const unknown = {...incident,error_code:null,request_id:null,safe_context:null};
   const text = formatErrorDebugInfo(unknown);
   expect(text).toContain('ไม่มีรหัส');

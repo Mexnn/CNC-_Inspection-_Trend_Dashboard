@@ -5,8 +5,8 @@ import { installClientTelemetry } from './lib/client-telemetry';
 import '@fontsource-variable/noto-sans-thai';
 import './styles/index.css';
 
+installClientTelemetry();
+
 const root = document.getElementById('root');
 if (!root) throw new Error('Root element not found');
-
-installClientTelemetry();
 createRoot(root).render(<StrictMode><App /></StrictMode>);

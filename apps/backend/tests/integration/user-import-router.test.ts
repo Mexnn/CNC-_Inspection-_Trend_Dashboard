@@ -45,7 +45,7 @@ test('upload guards precede intake/service and all rejection envelopes are sanit
   } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
 });
 
-test('confirm 503 is correlated in System Errors without leaking import data, while 409 is not', async () => {
+test('confirm 503 is correlated in System Errors and 409 is captured as warning without leaking import data', async () => {
   const config = { accessSecret: 'a'.repeat(64), issuer: 'issuer', audience: 'audience', origin: 'http://localhost:5173', csrfSecret: 'b'.repeat(64), secure: false };
   let failure: 'IMPORT_WORKER_UNAVAILABLE' | 'IMPORT_FILE_INTEGRITY_FAILED' | 'IMPORT_STATE_CONFLICT' | 'unexpected' = 'IMPORT_WORKER_UNAVAILABLE';
   const incidents: SafeIncident[] = [];
@@ -75,11 +75,17 @@ test('confirm 503 is correlated in System Errors without leaking import data, wh
       assert.equal(body.request_id, response.headers.get('x-request-id'));
       await new Promise<void>(resolve => setImmediate(resolve));
       if (expectedCode === 'IMPORT_STATE_CONFLICT') {
-        assert.equal(incidents.length, 2, 'Expected 409 must not become a System Error');
+        assert.equal(incidents.length, 3, 'HTTP 409 is recorded as an operational warning');
+        const warning=incidents.at(-1)!;
+        assert.equal(warning.errorCode,'IMPORT_STATE_CONFLICT');
+        assert.equal(warning.severity,'warning');
+        assert.equal(warning.httpStatus,409);
+        assert.equal(warning.pagePath,'/api/v1/admin/user-import/batches/_id/confirm');
+        assert.equal(warning.requestId,body.request_id);
         continue;
       }
       const event = incidents.at(-1)!;
-      assert.equal(incidents.length, expectedCode === 'unexpected' ? 3 : expectedCode === 'IMPORT_WORKER_UNAVAILABLE' ? 1 : 2);
+      assert.equal(incidents.length, expectedCode === 'unexpected' ? 4 : expectedCode === 'IMPORT_WORKER_UNAVAILABLE' ? 1 : 2);
       assert.equal(event.source, 'backend');
       assert.equal(event.severity, 'error');
       assert.equal(event.errorCode, expectedCode === 'unexpected' ? 'IMPORT_PROCESSING_FAILED' : expectedCode);

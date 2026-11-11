@@ -1,7 +1,8 @@
 import type { PrismaClient } from '../../generated/prisma/client.js';
-export type ErrorFilters = { severity?:'warning'|'error'|'critical'; source?:'frontend'|'backend'|'database'|'worker'; error_code?:string; from?:string; to?:string; cursor?:string; limit:number };
+export type ErrorFilters = { severity?:'warning'|'error'|'critical'; source?:'frontend'|'backend'|'database'|'worker'; error_code?:string; from?:string; to?:string; cursor?:string; page?:number; limit:number };
 export type ErrorRecord = { error_log_id:string; occurred_at:string; severity:string; source:string; error_code:string|null; message_th:string; request_id:string|null; page_path:string|null; http_status:number|null; safe_context:Record<string,string|boolean>|null };
-export interface SystemErrorStore { list(filters:ErrorFilters):Promise<{items:ErrorRecord[];next_cursor:string|null}>; detail(id:string):Promise<ErrorRecord|null>; }
+export type ErrorListResult = {items:ErrorRecord[];next_cursor:string|null;total_items?:number;total_pages?:number;page?:number;page_size?:number};
+export interface SystemErrorStore { list(filters:ErrorFilters):Promise<ErrorListResult>; detail(id:string):Promise<ErrorRecord|null>; }
 const allowedKeys = new Set(['section','point_id','batch_id','operation','component','retryable']);
 function sanitizedContext(input:unknown):Record<string,string|boolean>|null {
  if(!input || typeof input!=='object'||Array.isArray(input))return null;
@@ -23,6 +24,18 @@ export function createSystemErrorRepository(db:PrismaClient):SystemErrorStore{
  return {
   async list(filters){
    const where={...(filters.severity?{severity:filters.severity}:{}),...(filters.source?{source:filters.source}:{}),...(filters.error_code?{errorCode:filters.error_code}:{}),...(filters.cursor?{errorLogId:{lt:BigInt(filters.cursor)}}:{}),...(filters.from||filters.to?{occurredAt:{...(filters.from?{gte:dateBoundary(filters.from)}:{}),...(filters.to?{lte:dateBoundary(filters.to,true)}:{})}}:{})};
+   if (filters.page !== undefined) {
+    // Numbered pagination intentionally uses a fixed 15-row page; cursor mode remains
+    // available for older consumers. Count and rows use the identical safe filters.
+    const pageSize=15;
+    const total=await db.systemErrorLog.count({where});
+    const totalPages=Math.max(1,Math.ceil(total/pageSize));
+    const page=Math.max(1,Math.min(filters.page,totalPages));
+    const rows=await db.systemErrorLog.findMany({
+     where,select,orderBy:{errorLogId:'desc'},skip:(page-1)*pageSize,take:pageSize
+    });
+    return {items:rows.map(serialize),next_cursor:null,total_items:total,total_pages:totalPages,page,page_size:pageSize};
+   }
    const rows=await db.systemErrorLog.findMany({where,select,orderBy:{errorLogId:'desc'},take:filters.limit+1});
    const page=rows.slice(0,filters.limit);
    return {items:page.map(serialize),next_cursor:rows.length>filters.limit?page.at(-1)?.errorLogId.toString()??null:null};

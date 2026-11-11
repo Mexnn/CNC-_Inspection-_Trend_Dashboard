@@ -13,7 +13,8 @@ import { dashboardRouter } from './modules/dashboard/router.js';
 import { userImportTemplateRouter } from './modules/user-import/template.js';
 import { systemErrorsRouter } from './modules/system-errors/router.js';
 import { createSystemErrorRepository } from './modules/system-errors/repository.js';
-import { createSystemErrorLogger } from './modules/system-errors/logger.js';
+import { createSystemErrorLogger, startIncidentRecovery } from './modules/system-errors/logger.js';
+import { createIncidentSpool } from './modules/system-errors/spool.js';
 import { clientTelemetryRouter } from './modules/system-errors/telemetry.js';
 import { userImportRouter } from './modules/user-import/router.js';
 import { createImportRepository } from './modules/user-import/repository.js';
@@ -25,6 +26,10 @@ import { IMPORT_API_LOCK, reconcileValidating } from './modules/user-import/reco
 let startupStep = 'configuration';
 async function main() {
   loadCentralEnv();
+  const incidentSpool = createIncidentSpool();
+  process.once('uncaughtExceptionMonitor', () => {
+    incidentSpool.enqueueFatalSync({source:'backend',severity:'critical',errorCode:'BACKEND_UNCAUGHT_EXCEPTION'});
+  });
   const config = validateConfig(process.env);
   const sharedPassword = readFileSync(config.passwordFile, 'utf8');
   if (!sharedPassword || Buffer.byteLength(sharedPassword, 'utf8') > 72) throw new Error('Invalid password configuration');
@@ -46,7 +51,8 @@ async function main() {
   startupStep = 'import-storage';
   const imports = createImportService(createImportRepository(db), await createImportStorage(process.env.CNC_IMPORT_DIRECTORY));
   apiLock.assertAlive();
-  const incidentWriter = createSystemErrorLogger(db);
+  const incidentWriter = createSystemErrorLogger(db,incidentSpool);
+  const stopIncidentRecovery = startIncidentRecovery(incidentWriter);
   const app = createApp([userImportRouter(config, auth.lookup, imports), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, {query: (sql,values)=>db.$queryRawUnsafe(sql,...values)}), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, createSystemErrorRepository(db)), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, trustedProxyIps: config.trustedProxyIps });
   app.locals.systemIncidentWriter = incidentWriter;
   startupStep = 'http-listener';
@@ -55,16 +61,21 @@ async function main() {
   const server = app.listen(config.port, config.apiBindHost, () => {
     process.stdout.write(`Backend listening on port ${config.port}\n`);
     try { worker = startManagedWorker(); }
-    catch { process.stderr.write('User import worker could not start; user import confirmation is unavailable.\n'); }
+    catch {
+      void incidentWriter({source:'worker',severity:'critical',errorCode:'IMPORT_WORKER_START_FAILED'});
+      process.stderr.write('User import worker could not start; user import confirmation is unavailable.\n');
+    }
   });
-  apiLock.onLost(() => { worker?.stop(); server.close(); process.stderr.write('API process lock lost; stopping.\n'); process.exitCode = 1; void db.$disconnect(); });
-  const shutdown = () => { worker?.stop(); server.close(() => { void apiLock.close().finally(() => db.$disconnect()); }); };
+  apiLock.onLost(() => { void incidentWriter({source:'backend',severity:'critical',errorCode:'API_PROCESS_LOCK_LOST'}); stopIncidentRecovery(); worker?.stop(); server.close(); process.stderr.write('API process lock lost; stopping.\n'); process.exitCode = 1; void db.$disconnect(); });
+  const shutdown = () => { stopIncidentRecovery(); worker?.stop(); server.close(() => { void apiLock.close().finally(() => db.$disconnect()); }); };
   process.once('SIGINT', shutdown); process.once('SIGTERM', shutdown);
-  server.once('error', () => { worker?.stop(); void apiLock.close().finally(() => db.$disconnect()); process.stderr.write('API listener failed.\n'); process.exitCode = 1; });
+  server.once('error', () => { void incidentWriter({source:'backend',severity:'critical',errorCode:'BACKEND_LISTENER_FAILED'}); stopIncidentRecovery(); worker?.stop(); void apiLock.close().finally(() => db.$disconnect()); process.stderr.write('API listener failed.\n'); process.exitCode = 1; });
   } catch (error) { await apiLock.close(); await db.$disconnect(); throw error; }
 }
 
-main().catch(() => {
+main().catch(async () => {
+  // Startup can fail before PostgreSQL or the normal incident logger exists.
+  await createIncidentSpool().enqueue({source:'backend',severity:'critical',errorCode:'BACKEND_STARTUP_FAILED',component:startupStep});
   process.stderr.write('Backend startup failed at ' + startupStep + '; check private configuration and database availability.\n');
   process.exitCode = 1;
 });

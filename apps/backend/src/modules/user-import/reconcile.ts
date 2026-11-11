@@ -1,4 +1,5 @@
 import type { PrismaClient, Prisma, UserImportBatch } from '../../generated/prisma/client.js';
+import { createIncidentSpool } from '../system-errors/spool.js';
 
 export const IMPORT_LEADER_LOCK = 833109402;
 export const IMPORT_READY_LOCK = 833109404;
@@ -27,7 +28,10 @@ export async function safeImportLog(db: PrismaClient, code: string, batchId?: st
   const safeCode = ['IMPORT_WORKER_FAILED','IMPORT_RECONCILED','IMPORT_CLEANUP_FAILED','IMPORT_COUNTER_CORRUPTION'].includes(code) ? code : 'IMPORT_WORKER_FAILED';
   const context = batchId && /^[1-9][0-9]{0,18}$/.test(batchId) ? { batch_id: batchId } : {};
   try { await db.$executeRaw`INSERT INTO system_error_logs(source,error_code,message_th,safe_context) VALUES ('worker',${safeCode},'งานนำเข้าหยุดทำงาน กรุณาตรวจสอบประวัติ',${JSON.stringify(context)}::jsonb)`; }
-  catch { process.stderr.write(JSON.stringify({ event: safeCode, ...context }) + '\n'); }
+  catch {
+    await createIncidentSpool().enqueue({source:'worker',severity:safeCode==='IMPORT_CLEANUP_FAILED'?'warning':'error',errorCode:safeCode,component:'user_import'});
+    process.stderr.write(JSON.stringify({ event: safeCode, ...context }) + '\n');
+  }
 }
 export async function reconcileImport(db: PrismaClient, id: bigint, pid: number, code = 'IMPORT_RECONCILED') {
   return db.$transaction(async tx => {

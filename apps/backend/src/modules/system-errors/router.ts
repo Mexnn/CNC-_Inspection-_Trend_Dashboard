@@ -12,8 +12,8 @@ const query=z.strictObject({
  source:z.enum(['frontend','backend','database','worker']).optional(),
  error_code:z.string().regex(/^[A-Z0-9_]{1,70}$/).optional(),
  from:z.iso.date().optional(),to:z.iso.date().optional(),
- cursor:id.optional(),limit:z.coerce.number().int().min(1).max(100).default(25)
-}).refine(value=>!value.from||!value.to||value.from<=value.to);
+ cursor:id.optional(),page:z.coerce.number().int().min(1).max(100000).optional(),limit:z.coerce.number().int().min(1).max(100).default(25)
+}).refine(value=>(!value.from||!value.to||value.from<=value.to) && !(value.page!==undefined && value.cursor!==undefined));
 export function systemErrorsRouter(config:AccessConfig,lookup:SessionLookup,store:SystemErrorStore){
  const router=Router();
  router.use(base,(_req,res,next)=>{res.locals.requestId=randomUUID();res.set('Cache-Control','no-store').set('X-Request-ID',res.locals.requestId as string);next();},requireSession(config,lookup),requireAdmin);

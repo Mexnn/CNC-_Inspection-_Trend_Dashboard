@@ -22,6 +22,7 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, request, respo
   const writer: unknown = response.app.locals.systemIncidentWriter;
   if (typeof writer === 'function') {
     const incident: SafeIncident = { source: 'backend', severity: 'error', errorCode: 'INTERNAL_ERROR', requestId, pagePath: request.path, httpStatus: 500 };
+    response.locals.systemIncidentRecorded = true;
     void (writer as (incident: SafeIncident) => Promise<void>)(incident).catch(() => {
       process.stderr.write(JSON.stringify({ event: 'SYSTEM_ERROR_LOG_FALLBACK', code: 'INTERNAL_ERROR', request_id: requestId }) + '\n');
     });
