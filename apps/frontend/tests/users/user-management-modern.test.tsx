@@ -1,15 +1,20 @@
 import { expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { UserManagement } from '../../src/features/users/UserManagement';
-it('renders role/account summary as accessible navy cards without changing account filters',()=>{
+it('renders one restrained account overview strip with all four unchanged counts',()=>{
  const html=renderToStaticMarkup(<UserManagement users={[
   {user_id:'1',employee_id:'00001',full_name:'Demo Admin',role:'admin',is_active:true,last_login:null},
   {user_id:'2',employee_id:'00002',full_name:'Demo Viewer',role:'viewer',is_active:true,last_login:null}
  ]} loading={false} error={null} onRefresh={()=>{}} onAdd={()=>{}} onEdit={()=>{}} />);
- expect(html).toContain('user-overview-card');
- expect(html).toContain('tone-admin');
- expect(html).toContain('tone-viewer');
- expect(html).toContain('tone-active');
+ expect(html).toContain('class="user-admin-stat-strip"');
+ expect((html.match(/class="user-admin-stat"/g)??[])).toHaveLength(4);
+ expect(html).not.toContain('user-overview-card');
+ expect(html).not.toContain('user-overview-icon');
+ expect(html).toContain('สรุปจากรายชื่อผู้ใช้ในระบบ');
+ expect(html).toMatch(/ผู้ใช้ทั้งหมด.*?>2<\/dd>/s);
+ expect(html).toMatch(/ผู้ดูแลระบบ.*?>1<\/dd>/s);
+ expect(html).toMatch(/ผู้ดูข้อมูล.*?>1<\/dd>/s);
+ expect(html).toMatch(/เปิดใช้งาน.*?>2<\/dd>/s);
  expect(html).toContain('รายชื่อผู้ใช้งาน');
  expect(html).toContain('2');
 });
@@ -23,8 +28,13 @@ it('renders a refresh action and the first 15 accounts plus direct page picker f
  expect(html).toContain('รีเฟรชรายชื่อ');
  expect(html).toContain('aria-label="รีเฟรชรายชื่อผู้ใช้"');
  expect(html).toContain('aria-label="เลือกหน้ารายชื่อผู้ใช้"');
+ expect(html).toContain('aria-label="หน้า 3"');
+ expect(html).toContain('aria-current="page"');
+ expect(html).toContain('user-admin-panel');
+ expect(html).toContain('aria-haspopup="listbox"');
+ expect(html).not.toContain('<select');
  expect(html).toContain('แสดง 1–15 จาก 31 บัญชีที่ตรงเงื่อนไข');
- expect(html).toContain('<option value="3">3</option>');
+ expect(html).toContain('aria-label="หน้า 3"');
  expect(html).toContain('00015');
  expect(html).not.toContain('00016');
  expect((html.match(/<tbody>/g)||[]).length).toBe(1);

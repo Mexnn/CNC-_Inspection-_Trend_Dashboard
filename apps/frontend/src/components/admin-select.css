@@ -1,0 +1,16 @@
+/* Shared Admin Select: System Errors, User Management, and account dialogs. */
+.admin-select-field{display:flex;flex-direction:column;position:relative;gap:8px;min-width:0;color:#536b76;font-size:.8rem;font-weight:650}
+.admin-select-label{font-size:.8rem;line-height:1.55}
+.admin-select-root{position:relative;min-width:0}
+.admin-select-trigger{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;padding:0 11px;border:1px solid #cadbe9;border-radius:11px;background:#fff;color:#264159;font:inherit;font-size:.83rem;font-weight:570;text-align:left;cursor:pointer;box-shadow:0 1px 2px #163c5f07;transition:border-color .15s,box-shadow .15s,background-color .15s}
+.admin-select-trigger>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.admin-select-trigger svg{flex:none;color:#63819b}
+.admin-select-trigger:hover:not(:disabled){background:#f9fcff;border-color:#98b8d2}
+.admin-select-trigger:focus-visible,.admin-select-root.is-open .admin-select-trigger{outline:none;border-color:#397db6;box-shadow:0 0 0 3px #397db61f}
+.admin-select-trigger:disabled{opacity:.55;cursor:not-allowed}
+.admin-select-menu{position:absolute;top:calc(100% + 8px);left:0;z-index:45;min-width:100%;width:max-content;max-width:min(320px,calc(100vw - 30px));max-height:280px;overflow:auto;padding:5px;background:#fff;border:1px solid #d8e5f0;border-radius:13px;box-shadow:0 18px 50px #1f486120,0 4px 12px #17354d0a}
+.admin-select-option{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;min-height:38px;padding:9px 11px;border:0;border-radius:8px;background:transparent;color:#355069;font:inherit;font-size:.82rem;text-align:left;cursor:pointer;white-space:nowrap}
+.admin-select-option svg{flex:none;color:#2b78ae}
+.admin-select-option:hover,.admin-select-option:focus-visible{outline:none;background:#edf5fc}
+.admin-select-option.is-selected{color:#1a5b8e;background:#eaf3fb;font-weight:740}
+@media(max-width:650px){.admin-select-trigger{min-height:46px}.admin-select-menu{width:100%;min-width:0}}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Role, User, UserInput } from '../../lib/account-service';
 import { ShieldCheck, UserRound, X } from 'lucide-react';
+import { AdminSelect } from '../../components/AdminSelect';
 import './user-management-modern.css';
 type Props = { user: User | null; busy: boolean; error: string | null; onClose: () => void; onSave: (data: UserInput) => void };
 export function UserDialog({ user, busy, error, onClose, onSave }: Props) {
@@ -20,7 +21,9 @@ export function UserDialog({ user, busy, error, onClose, onSave }: Props) {
       <div className="account-form-heading">ข้อมูลบัญชี</div>
       <label htmlFor="user-employee">รหัสพนักงาน</label><input id="user-employee" type="text" inputMode="numeric" pattern="[0-9]+" maxLength={100} required value={employeeId} onChange={e => setEmployeeId(e.target.value)} />
       <label htmlFor="user-name">ชื่อ-นามสกุล</label><input id="user-name" type="text" maxLength={150} required value={fullName} onChange={e => setFullName(e.target.value)} />
-      <label htmlFor="user-role">สิทธิ์การใช้งาน (Role)</label><select id="user-role" value={role} onChange={e => setRole(e.target.value as Role)}><option value="viewer">Viewer</option><option value="admin">Admin</option></select>
+      <AdminSelect id="user-role" label="สิทธิ์การใช้งาน (Role)" value={role}
+       options={[{value:'viewer',label:'Viewer · ผู้ดูข้อมูล'},{value:'admin',label:'Admin · ผู้ดูแลระบบ'}]}
+       disabled={busy} onChange={value=>setRole(value as Role)}/>
       <p className="account-role-help"><ShieldCheck size={15} aria-hidden="true"/>{role === 'admin' ? 'Admin: จัดการผู้ใช้และดูข้อมูล' : 'Viewer: เข้าดูข้อมูลตามสิทธิ์'}</p>
       {user && <label className="check-label account-active"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /><span><strong>เปิดใช้งานบัญชี</strong><small>อนุญาตให้ผู้ใช้นี้เข้าสู่ระบบ</small></span></label>}
       {error && <p className="error" role="alert">{error}</p>}
