@@ -9,10 +9,12 @@ type Props = {
  pagination: Pagination;
  currentRows: number;
  onPage: (page: number) => void;
+ unitName?: string;
+ navigationLabel?: string;
 };
 
 /** Shares page-number logic and visual language with the Admin System Errors report. */
-export function UserImportHistoryPagination({ pagination, currentRows, onPage }: Props) {
+export function UserImportHistoryPagination({ pagination, currentRows, onPage, unitName = 'Batch', navigationLabel = 'เลือกหน้าประวัติการเพิ่มผู้ใช้' }: Props) {
  const [jump, setJump] = useState('');
  const inputId = useId();
  const { page } = pagination;
@@ -23,11 +25,11 @@ export function UserImportHistoryPagination({ pagination, currentRows, onPage }:
  const last = currentRows ? first + currentRows - 1 : 0;
  const validJump = /^\d+$/.test(jump) && Number(jump) >= 1 && Number(jump) <= totalPages;
 
- return <nav className="import-history-pagination" aria-label="เลือกหน้าประวัติการเพิ่มผู้ใช้">
+ return <nav className="import-history-pagination" aria-label={navigationLabel}>
   <span className="import-history-page-count" aria-live="polite">
    {totalItems === undefined
-    ? `${currentRows} Batch ในหน้านี้`
-    : `แสดง ${first}–${last} จาก ${totalItems} Batch`}
+    ? `${currentRows} ${unitName} ในหน้านี้`
+    : `แสดง ${first}–${last} จาก ${totalItems} ${unitName}`}
   </span>
   <div className="import-history-page-buttons">
    <button type="button" aria-label="หน้าก่อนหน้า" disabled={page <= 1} onClick={() => onPage(page - 1)}>
