@@ -240,12 +240,6 @@
 }
 
 /* Clear guidance and accessible inline validation for manually created employee IDs. */
-.account-dialog .account-employee-help{
- margin:7px 0 0;
- color:#668198;
- font-size:.76rem;
- line-height:1.65;
-}
 .account-dialog .account-employee-error{
  margin:8px 0 0;
  padding:9px 11px;

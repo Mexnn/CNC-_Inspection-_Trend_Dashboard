@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Role, User, UserInput } from '../../lib/account-service';
 import { ShieldCheck, UserRound, X } from 'lucide-react';
 import { AdminSelect } from '../../components/AdminSelect';
-import { NEW_EMPLOYEE_ID_HELP, validateNewEmployeeId } from './employee-id-validation';
+import { validateNewEmployeeId } from './employee-id-validation';
 import './user-management-modern.css';
 type Props = { user: User | null; busy: boolean; error: string | null; onClose: () => void; onSave: (data: UserInput) => void };
 export function UserDialog({ user, busy, error, onClose, onSave }: Props) {
@@ -41,10 +41,9 @@ export function UserDialog({ user, busy, error, onClose, onSave }: Props) {
        pattern={user ? '[0-9]+' : '[0-9]{1,5}'}
        maxLength={user ? 100 : undefined}
        aria-invalid={!user && Boolean(employeeIdError)}
-       aria-describedby={!user ? 'user-employee-help user-employee-error' : undefined}
+       aria-describedby={!user && employeeIdError ? 'user-employee-error' : undefined}
        required value={employeeId} onChange={e => changeEmployeeId(e.target.value)}
        onBlur={() => { if (!user && !employeeIdError) setEmployeeIdError(validateNewEmployeeId(employeeId)); }} />
-      {!user && <p id="user-employee-help" className="account-employee-help">{NEW_EMPLOYEE_ID_HELP}</p>}
       {!user && employeeIdError && <p id="user-employee-error" className="account-employee-error" role="alert">{employeeIdError}</p>}
       <label htmlFor="user-name">ชื่อ-นามสกุล</label><input id="user-name" type="text" maxLength={150} required value={fullName} onChange={e => setFullName(e.target.value)} />
       <AdminSelect id="user-role" label="สิทธิ์การใช้งาน (Role)" value={role}

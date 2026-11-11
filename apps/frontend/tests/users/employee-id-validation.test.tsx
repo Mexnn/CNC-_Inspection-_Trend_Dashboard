@@ -2,7 +2,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { UserDialog } from '../../src/features/users/UserDialog';
 import {
- NEW_EMPLOYEE_ID_HELP,
  NEW_EMPLOYEE_ID_TOO_LONG,
  NEW_EMPLOYEE_ID_DIGITS_ONLY,
  NEW_EMPLOYEE_ID_REQUIRED,
@@ -21,17 +20,18 @@ it('rejects six-digit IDs without silently truncating, nonnumeric IDs and missin
  expect(validateNewEmployeeId('000001')).toBe(NEW_EMPLOYEE_ID_TOO_LONG);
  expect(validateNewEmployeeId('001x')).toBe(NEW_EMPLOYEE_ID_DIGITS_ONLY);
  expect(validateNewEmployeeId('０００００')).toBe(NEW_EMPLOYEE_ID_DIGITS_ONLY);
- expect(validateNewEmployeeId('')).toBe(NEW_EMPLOYEE_ID_REQUIRED);
+ expect(validateNewEmployeeId('')).toBe('กรุณากรอกรหัสพนักงาน');
+ expect(NEW_EMPLOYEE_ID_REQUIRED).toBe('กรุณากรอกรหัสพนักงาน');
 });
 
-it('explains the exact limit in Thai beside the new account field with alert accessibility', () => {
+it('keeps the new-user form free of permanent help copy and preserves five-digit validation', () => {
  const html = renderToStaticMarkup(<UserDialog user={null} busy={false} error={null}
   onSave={()=>{}} onClose={()=>{}}/>);
  expect(html).toContain('id="user-employee"');
  expect(html).toContain('pattern="[0-9]{1,5}"');
- expect(html).toContain('aria-describedby="user-employee-help user-employee-error"');
- expect(html).toContain(NEW_EMPLOYEE_ID_HELP);
- expect(html).toContain('รหัส 000000 ใช้ไม่ได้');
+ expect(html).not.toContain('user-employee-help');
+ expect(html).not.toContain('กรอกตัวเลข 0–9 ได้ไม่เกิน 5 หลัก');
+ expect(html).not.toContain('รหัส 000000 ใช้ไม่ได้');
  expect(html).toContain('inputMode="numeric"');
 });
 
@@ -42,5 +42,5 @@ it('keeps legacy long IDs editable in existing-user dialog without changing logi
  expect(html).toContain('value="009100"');
  expect(html).toContain('maxLength="100"');
  expect(html).toContain('pattern="[0-9]+"');
- expect(html).not.toContain(NEW_EMPLOYEE_ID_HELP);
+ expect(html).not.toContain('user-employee-help');
 });
