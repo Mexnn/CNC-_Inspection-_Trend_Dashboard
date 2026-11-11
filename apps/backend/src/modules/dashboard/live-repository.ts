@@ -36,7 +36,7 @@ const defect = (point: Point, section: Section) => point.kind === 'choice'
 
 /**
  * Live view: 30 most recent complete vehicles per Section across all models.
- * Reuses the approved per-point mapping, latest-per-serial-first, completeness
+ * Reuses the approved per-point mapping, latest-per-(Model,Serial)-first, completeness
  * and OK/NG rules without changing selectionSql for Detailed Analysis.
  */
 export function liveSql(section: Section): string {
@@ -55,7 +55,7 @@ export function liveSql(section: Section): string {
     SELECT ${columns}, BTRIM(${quote(mapping.serial)}) AS serial,
       BTRIM(${quote(mapping.model)}) AS model,
       ROW_NUMBER() OVER (
-        PARTITION BY BTRIM(${quote(mapping.serial)})
+        PARTITION BY BTRIM(${quote(mapping.model)}),BTRIM(${quote(mapping.serial)})
         ORDER BY sys_regist_time DESC,rep_top_id DESC
       ) AS rn
     FROM ${mapping.table}

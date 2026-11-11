@@ -14,7 +14,9 @@ it('builds read-only live SQL for both real source tables, latest per Serial, al
     assert.match(sql,/^WITH ranked AS/);
     assert.ok(sql.includes(registry[section].table));
     assert.match(sql,/ROW_NUMBER\(\) OVER/);
-    assert.match(sql,/PARTITION BY BTRIM/);
+    assert.ok(sql.includes(`PARTITION BY BTRIM("${registry[section].model}"),BTRIM("${registry[section].serial}")`),
+      'Same Serial in a different Model is a different vehicle; repeat documents select latest within Model+Serial');
+    assert.match(sql,/ORDER BY sys_regist_time DESC,rep_top_id DESC/);
     assert.match(sql,/WHERE rn=1 AND/);
     assert.match(sql,/LIMIT 30/);
     assert.match(sql,/FROM selected ORDER BY selected\.sys_regist_time,selected\.rep_top_id/);
