@@ -15,7 +15,7 @@
     "worker": "tsx src/worker.ts",
     "worker:production": "node dist/worker.js",
     "generate": "prisma generate --schema prisma/schema.prisma",
-    "dev": "tsx watch src/server.ts",
+    "dev": "tsx watch --include \"src/**/*.ts\" src/server.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "tsx --test --test-concurrency=1 tests/integration/*.test.ts tests/setup/*.test.mjs",
     "build": "tsc -p tsconfig.build.json"
