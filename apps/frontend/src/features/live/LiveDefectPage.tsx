@@ -184,7 +184,7 @@ export function SelectedVehiclePanel({ selection, position, onOpenDetailed }: {
     <div className="live-panel-heading">
       <div><h2 id="live-selected-title">รายละเอียดเบอร์รถที่เลือก</h2><p>กดจุดบนกราฟเพื่อดูว่าพบ Defect ที่จุดใด</p></div>
     </div>
-    {!selection ? <div className="live-no-data live-select-hint">กดจุด NG สีแดงบนกราฟเพื่อดูจุด Defect</div> : <>
+    {!selection ? <div className="live-no-data live-select-hint">กดจุดบนกราฟเพื่อดูรายละเอียดผลตรวจของเบอร์รถ</div> : <>
       <div className="live-selected-summary">
         <span className={`live-result-tag is-${selection.vehicle.status}`}>{statusText(selection.vehicle.status)}</span>
         <div className="live-selected-serial">{selection.vehicle.serial}</div>
@@ -203,7 +203,7 @@ export function SelectedVehiclePanel({ selection, position, onOpenDetailed }: {
           </div>
         : <div className="live-selected-clear">
             {selection.vehicle.status === 'unknown'
-              ? 'ค่า MIN/MAX ของบางจุดไม่ถูกต้อง จึงยังไม่สามารถสรุปผล OK/NG ของคันนี้ได้'
+              ? 'ข้อมูลการตรวจบางจุดผิดปกติ จึงยังไม่สามารถสรุปผล OK/NG ของคันนี้ได้'
               : 'ไม่พบ Defect ในจุดตรวจที่มีข้อมูลครบ'}
           </div>}
       <button className="live-deep-link" type="button" onClick={onOpenDetailed}>
@@ -393,7 +393,7 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
     {selection && <VehicleDetailDrawer item={displayItem} missing={!selectedItem}
       position={position} onClose={closeDrawer} onOpenDetailed={() => { closeDrawer(); onOpenDetailed(); }} />}
     <footer className="live-data-note"><Clock3 size={14} aria-hidden="true"/>
-      Snapshot จาก PostgreSQL ทุก 15 วินาที · เลือกผลตรวจล่าสุดต่อเบอร์รถ (Serial) แล้วกรองเฉพาะข้อมูลตรวจครบ · สูงสุด 30 เบอร์รถต่อไลน์
+      Snapshot จาก PostgreSQL ทุก 15 วินาที · เลือกเอกสารล่าสุดตามคู่ Model + Serial ก่อนตรวจความครบถ้วน · สูงสุด 30 เบอร์รถต่อไลน์
     </footer>
   </main>;
 }

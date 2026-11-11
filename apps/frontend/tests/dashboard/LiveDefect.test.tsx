@@ -267,6 +267,12 @@ it('removes ranking highlight when the Serial leaves latest-30 and shows a truth
   expect(html).not.toContain('is-rank-highlighted');
 });
 
+it('offers the detail panel for any graph point, not only NG',()=>{
+  const html=renderToStaticMarkup(<SelectedVehiclePanel selection={null} position={0} onOpenDetailed={()=>{}}/>);
+  expect(html).toContain('กดจุดบนกราฟเพื่อดูรายละเอียดผลตรวจของเบอร์รถ');
+  expect(html).not.toContain('กดจุด NG สีแดงบนกราฟ');
+});
+
 it('shows all failed inspection points for one clicked Serial',()=>{
   const html=renderToStaticMarkup(<SelectedVehiclePanel selection={{section:'center',vehicle:centerVehicles[1]}}
     position={2} onOpenDetailed={()=>{}}/>);
@@ -284,7 +290,14 @@ it('keeps OK and abnormal specifications distinct instead of fabricating NG',()=
     position={5} onOpenDetailed={()=>{}}/>);
   expect(ok).toContain('ไม่พบ Defect ในจุดตรวจที่มีข้อมูลครบ');
   expect(invalid).toContain('ไม่สามารถสรุปผล OK/NG');
+  expect(invalid).toContain('ข้อมูลการตรวจบางจุดผิดปกติ');
+  expect(invalid).not.toContain('ค่า MIN/MAX ของบางจุดไม่ถูกต้อง');
   expect(invalid).not.toContain('รอตรวจสอบ');
+  const invalidActual:LiveVehicle={...vehicle(6,'unknown'),invalid_bounds:false};
+  const actualHtml=renderToStaticMarkup(<SelectedVehiclePanel selection={{section:'center',vehicle:invalidActual}}
+    position={6} onOpenDetailed={()=>{}}/>);
+  expect(actualHtml).toContain('ข้อมูลการตรวจบางจุดผิดปกติ');
+  expect(actualHtml).not.toContain('ค่า MIN/MAX ของบางจุดไม่ถูกต้อง');
 });
 
 it('keeps an accessible click-triggered Side Drawer with the actual Serial',()=>{
@@ -340,5 +353,7 @@ it('keeps Ranking failure messages, BOOM waiting and 15-second polling separate'
   expect(page).toContain('Waiting for Data');
   expect(page).toContain('15 วินาที');
   expect(page).toContain('รวมทุก Model');
+  expect(page).toContain('เลือกเอกสารล่าสุดตามคู่ Model + Serial ก่อนตรวจความครบถ้วน');
+  expect(page).not.toContain('เลือกผลตรวจล่าสุดต่อเบอร์รถ (Serial)');
   expect(page).not.toContain('role="dialog"');
 });
