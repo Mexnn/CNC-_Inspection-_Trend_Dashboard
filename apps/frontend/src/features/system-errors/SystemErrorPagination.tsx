@@ -1,21 +1,9 @@
 import { useId, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { numberedPages } from '../../lib/numbered-pages';
 
 export const SYSTEM_ERROR_PAGE_SIZE = 15;
-export function numberedPages(page: number,totalPages: number):(number|'ellipsis')[] {
- if (totalPages <= 7) return Array.from({length:totalPages},(_,i)=>i+1);
- const range = new Set<number>([1,totalPages]);
- for(let n = Math.max(1,page-1); n <= Math.min(totalPages,page+1); n++) range.add(n);
- if (page <= 3) for(let n=1;n<=4;n++) range.add(n);
- if (page >= totalPages-2) for(let n=totalPages-3;n<=totalPages;n++) range.add(n);
- const sorted = [...range].sort((a,b)=>a-b);
- const result:(number|'ellipsis')[]=[];
- sorted.forEach((number,index)=>{
-  if (index > 0 && number - sorted[index-1] > 1) result.push('ellipsis');
-  result.push(number);
- });
- return result;
-}
+export { numberedPages } from '../../lib/numbered-pages';
 type Props = {page:number;totalPages:number;totalItems:number;busy:boolean;onPage:(page:number)=>void};
 export function SystemErrorPagination({page,totalPages,totalItems,busy,onPage}:Props) {
  const [jump,setJump] = useState('');
