@@ -37,10 +37,10 @@ export function UserManagement({users,loading,error,onRefresh,onAdd,onEdit,onImp
  const updateFilters=(next:UserFilters)=>{setFilters(next);setRequestedPage(1);};
  const resetFilters=()=>updateFilters({search:'',role:'all',status:'all'});
  const counts=[
-  {label:'ผู้ใช้ทั้งหมด',count:users.length,helper:'บัญชีในระบบ'},
-  {label:'ผู้ดูแลระบบ',count:users.filter(u=>u.role==='admin').length,helper:'Admin'},
-  {label:'ผู้ดูข้อมูล',count:users.filter(u=>u.role==='viewer').length,helper:'Viewer'},
-  {label:'เปิดใช้งาน',count:users.filter(u=>u.is_active).length,helper:'บัญชีที่เข้าใช้งานได้'},
+  {key:'total',label:'ผู้ใช้ทั้งหมด',count:users.length,helper:'บัญชีในระบบ'},
+  {key:'admin',label:'ผู้ดูแลระบบ',count:users.filter(u=>u.role==='admin').length,helper:'Admin'},
+  {key:'viewer',label:'ผู้ดูข้อมูล',count:users.filter(u=>u.role==='viewer').length,helper:'Viewer'},
+  {key:'active',label:'เปิดใช้งาน',count:users.filter(u=>u.is_active).length,helper:'บัญชีที่เข้าใช้งานได้'},
  ] as const;
 
  return <main className="content user-admin-page" aria-labelledby="users-title">
@@ -69,9 +69,9 @@ export function UserManagement({users,loading,error,onRefresh,onAdd,onEdit,onImp
     <span className="user-admin-summary-caption">สรุปจากรายชื่อผู้ใช้ในระบบ</span>
    </div>
    <dl className="user-admin-stat-strip" aria-label="สรุปจำนวนบัญชีผู้ใช้งาน">
-    {counts.map(({label,count,helper})=><div className="user-admin-stat" key={label}>
-     <dt>{label}<span className="user-admin-stat-helper">{helper}</span></dt>
-     <dd>{count.toLocaleString('th-TH')}</dd>
+    {counts.map(({key,label,count,helper})=><div className={'user-admin-stat user-admin-stat-'+key} key={key}>
+     <dt>{label}</dt>
+     <dd><strong>{count.toLocaleString('th-TH')}</strong><span className="user-admin-stat-helper">{helper}</span></dd>
     </div>)}
    </dl>
   </section>}

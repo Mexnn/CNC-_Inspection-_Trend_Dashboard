@@ -1,44 +1,121 @@
-/* Account overview — one restrained operational summary strip, not four feature cards. */
+/* Account overview A+: one cohesive summary, with subtle tonal hierarchy. */
 .user-admin-summary{
- margin:0 0 23px;background:#fff;border:1px solid #dfe7ef;
- border-radius:14px;overflow:hidden;
+ margin:0 0 23px;
+ overflow:hidden;
+ border:1px solid #d9e6f1;
+ border-radius:15px;
+ background:#fff;
+ box-shadow:0 7px 20px -18px rgba(30,75,117,.38);
 }
 .user-admin-summary-heading{
- display:flex;align-items:center;justify-content:space-between;
- gap:12px;padding:13px 21px;border-bottom:1px solid #e6edf3;
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:12px;
+ padding:14px 21px;
+ background:linear-gradient(90deg,#f4f8fc 0%,#fff 86%);
+ border-bottom:1px solid #e1eaf3;
+}
+.user-admin-summary-heading .user-admin-section-label{
+ display:flex;
+ align-items:center;
+ gap:10px;
+}
+.user-admin-summary-heading .user-admin-section-label::before{
+ content:'';
+ width:3px;
+ height:15px;
+ border-radius:3px;
+ background:#397bad;
 }
 .user-admin-summary-caption{font-size:.75rem;color:#7d90a1}
 .user-admin-stat-strip{
- display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
- padding:0;margin:0;
+ display:grid;
+ grid-template-columns:repeat(4,minmax(0,1fr));
+ padding:0;
+ margin:0;
 }
 .user-admin-stat{
- display:flex;align-items:center;justify-content:space-between;
- gap:15px;min-width:0;min-height:88px;padding:17px 22px;
+ --stat-accent:#3c75a5;
+ --stat-tint:#f5f9fd;
+ display:flex;
+ flex-direction:column;
+ align-items:flex-start;
+ justify-content:space-between;
+ gap:10px;
+ min-width:0;
+ min-height:135px;
+ padding:20px 22px 18px;
+ background:linear-gradient(180deg,var(--stat-tint) 0%,#fff 95%);
 }
-.user-admin-stat+.user-admin-stat{border-left:1px solid #e6edf3}
-.user-admin-stat dt{min-width:0;font-size:.81rem;font-weight:720;color:#3f5871;line-height:1.45}
-.user-admin-stat-helper{
- display:block;margin-top:5px;color:#8a9aaa;font-size:.72rem;
- font-weight:450;line-height:1.45;
+.user-admin-stat-admin{--stat-accent:#5d7ea8;--stat-tint:#f7f9fd}
+.user-admin-stat-viewer{--stat-accent:#809bb4;--stat-tint:#f9fbfd}
+.user-admin-stat-active{--stat-accent:#2b8e79;--stat-tint:#f5faf8}
+.user-admin-stat+.user-admin-stat{border-left:1px solid #e2ebf4}
+.user-admin-stat dt{
+ display:flex;
+ align-items:center;
+ gap:8px;
+ min-width:0;
+ font-size:.81rem;
+ font-weight:740;
+ color:#3f5871;
+ line-height:1.45;
+}
+.user-admin-stat dt::before{
+ content:'';
+ flex:none;
+ width:7px;
+ height:7px;
+ border-radius:50%;
+ background:var(--stat-accent);
 }
 .user-admin-stat dd{
- margin:0;flex:none;font-size:1.75rem;font-weight:800;line-height:1.2;
- letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:#183a58;
+ display:flex;
+ flex-direction:column;
+ align-items:flex-start;
+ gap:4px;
+ min-width:0;
+ margin:0;
+ color:#183a58;
+ font-variant-numeric:tabular-nums;
+}
+.user-admin-stat dd strong{
+ font-size:2rem;
+ font-weight:820;
+ line-height:1.12;
+ letter-spacing:-.035em;
+}
+.user-admin-stat-active dd strong{color:#237660}
+.user-admin-stat-helper{
+ display:block;
+ color:#798fa2;
+ font-size:.73rem;
+ font-weight:450;
+ line-height:1.5;
 }
 @media(max-width:1060px){
  .user-admin-stat-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
- .user-admin-stat:nth-child(3){border-left:0;border-top:1px solid #e6edf3}
- .user-admin-stat:nth-child(4){border-top:1px solid #e6edf3}
+ .user-admin-stat:nth-child(3){border-left:0;border-top:1px solid #e2ebf4}
+ .user-admin-stat:nth-child(4){border-top:1px solid #e2ebf4}
 }
 @media(max-width:560px){
- .user-admin-summary-heading{padding:12px 15px}
+ .user-admin-summary-heading{padding:13px 16px}
  .user-admin-summary-caption{display:none}
  .user-admin-stat-strip{grid-template-columns:minmax(0,1fr)}
- .user-admin-stat{min-height:69px;padding:13px 16px}
- .user-admin-stat:nth-child(n){border-left:0;border-top:1px solid #e6edf3}
+ .user-admin-stat{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:10px;
+  min-height:77px;
+  padding:14px 17px;
+ }
+ .user-admin-stat:nth-child(n){border-left:0;border-top:1px solid #e2ebf4}
  .user-admin-stat:first-child{border-top:0}
- .user-admin-stat dd{font-size:1.65rem}
+ .user-admin-stat dd{align-items:flex-end;gap:3px}
+ .user-admin-stat dd strong{font-size:1.7rem}
+ .user-admin-stat-helper{font-size:.68rem;text-align:right}
 }
 
 /* Single-user dialog uses the same form, permissions and status behavior. */

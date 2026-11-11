@@ -7,14 +7,16 @@ it('renders one restrained account overview strip with all four unchanged counts
   {user_id:'2',employee_id:'00002',full_name:'Demo Viewer',role:'viewer',is_active:true,last_login:null}
  ]} loading={false} error={null} onRefresh={()=>{}} onAdd={()=>{}} onEdit={()=>{}} />);
  expect(html).toContain('class="user-admin-stat-strip"');
- expect((html.match(/class="user-admin-stat"/g)??[])).toHaveLength(4);
+ expect((html.match(/class="user-admin-stat user-admin-stat-(?:total|admin|viewer|active)"/g)??[])).toHaveLength(4);
  expect(html).not.toContain('user-overview-card');
  expect(html).not.toContain('user-overview-icon');
  expect(html).toContain('สรุปจากรายชื่อผู้ใช้ในระบบ');
- expect(html).toMatch(/ผู้ใช้ทั้งหมด.*?>2<\/dd>/s);
- expect(html).toMatch(/ผู้ดูแลระบบ.*?>1<\/dd>/s);
- expect(html).toMatch(/ผู้ดูข้อมูล.*?>1<\/dd>/s);
- expect(html).toMatch(/เปิดใช้งาน.*?>2<\/dd>/s);
+ expect(html).toContain('<dt>ผู้ใช้ทั้งหมด</dt><dd><strong>2</strong>');
+ expect(html).toContain('<dt>ผู้ดูแลระบบ</dt><dd><strong>1</strong>');
+ expect(html).toContain('<dt>ผู้ดูข้อมูล</dt><dd><strong>1</strong>');
+ expect(html).toContain('<dt>เปิดใช้งาน</dt><dd><strong>2</strong>');
+ expect(html).toContain('user-admin-stat-active');
+ expect(html).toContain('user-admin-stat-helper');
  expect(html).toContain('รายชื่อผู้ใช้งาน');
  expect(html).toContain('2');
 });
