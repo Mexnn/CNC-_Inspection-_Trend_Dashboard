@@ -2,24 +2,50 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Role, User, UserInput } from '../../lib/account-service';
 import { ShieldCheck, UserRound, X } from 'lucide-react';
 import { AdminSelect } from '../../components/AdminSelect';
+import { NEW_EMPLOYEE_ID_HELP, validateNewEmployeeId } from './employee-id-validation';
 import './user-management-modern.css';
 type Props = { user: User | null; busy: boolean; error: string | null; onClose: () => void; onSave: (data: UserInput) => void };
 export function UserDialog({ user, busy, error, onClose, onSave }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [employeeId, setEmployeeId] = useState(user?.employee_id ?? '');
+  const [employeeIdError, setEmployeeIdError] = useState<string | null>(null);
   const [fullName, setFullName] = useState(user?.full_name ?? '');
   const [role, setRole] = useState<Role>(user?.role ?? 'viewer');
   const [active, setActive] = useState(user?.is_active ?? true);
   useEffect(() => { dialog.current?.showModal(); }, []);
+  function changeEmployeeId(next: string) {
+    // A 6-digit paste is rejected entirely, never silently truncated to a different ID.
+    if (!user && next && validateNewEmployeeId(next)) {
+      setEmployeeIdError(validateNewEmployeeId(next));
+      return;
+    }
+    setEmployeeId(next);
+    setEmployeeIdError(null);
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (/^[0-9]+$/.test(employeeId.trim()) && fullName.trim()) onSave({ employee_id: employeeId.trim(), full_name: fullName.trim(), role, is_active: active });
+    if (!user) {
+      const issue = employeeIdError || validateNewEmployeeId(employeeId);
+      if (issue) { setEmployeeIdError(issue); return; }
+    }
+    if (/^[0-9]+$/.test(employeeId.trim()) && fullName.trim()) {
+      onSave({ employee_id: employeeId.trim(), full_name: fullName.trim(), role, is_active: active });
+    }
   }
   return <dialog ref={dialog} className="user-dialog account-dialog" aria-labelledby="dialog-title" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <div className="account-dialog-header"><span className="account-dialog-icon"><UserRound size={22} aria-hidden="true"/></span><div><h2 id="dialog-title">{user ? 'แก้ไขข้อมูลผู้ใช้' : 'เพิ่มผู้ใช้'}</h2><p>กำหนดข้อมูลและสิทธิ์สำหรับบัญชีผู้ใช้งาน</p></div><button type="button" className="account-dialog-close" aria-label="ปิดหน้าต่าง" disabled={busy} onClick={onClose}><X size={20} aria-hidden="true"/></button></div>
     <form onSubmit={submit}>
       <div className="account-form-heading">ข้อมูลบัญชี</div>
-      <label htmlFor="user-employee">รหัสพนักงาน</label><input id="user-employee" type="text" inputMode="numeric" pattern="[0-9]+" maxLength={100} required value={employeeId} onChange={e => setEmployeeId(e.target.value)} />
+      <label htmlFor="user-employee">รหัสพนักงาน</label>
+      <input id="user-employee" type="text" inputMode="numeric" autoComplete="off"
+       pattern={user ? '[0-9]+' : '[0-9]{1,5}'}
+       maxLength={user ? 100 : undefined}
+       aria-invalid={!user && Boolean(employeeIdError)}
+       aria-describedby={!user ? 'user-employee-help user-employee-error' : undefined}
+       required value={employeeId} onChange={e => changeEmployeeId(e.target.value)}
+       onBlur={() => { if (!user && !employeeIdError) setEmployeeIdError(validateNewEmployeeId(employeeId)); }} />
+      {!user && <p id="user-employee-help" className="account-employee-help">{NEW_EMPLOYEE_ID_HELP}</p>}
+      {!user && employeeIdError && <p id="user-employee-error" className="account-employee-error" role="alert">{employeeIdError}</p>}
       <label htmlFor="user-name">ชื่อ-นามสกุล</label><input id="user-name" type="text" maxLength={150} required value={fullName} onChange={e => setFullName(e.target.value)} />
       <AdminSelect id="user-role" label="สิทธิ์การใช้งาน (Role)" value={role}
        options={[{value:'viewer',label:'Viewer · ผู้ดูข้อมูล'},{value:'admin',label:'Admin · ผู้ดูแลระบบ'}]}

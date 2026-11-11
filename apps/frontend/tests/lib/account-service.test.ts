@@ -32,6 +32,18 @@ it('returns a safe conflict message for a duplicate employee ID', async () => {
   const service = createAccountService(fetcher);
   await expect(service.createUser({employee_id:'00000',full_name:'Admin Test',role:'admin',is_active:true})).rejects.toMatchObject({status:409,code:'EMPLOYEE_ID_DUPLICATE',message:'รหัสพนักงานนี้มีอยู่แล้ว'});
 });
+it('shows a clear Thai message when manual user creation rejects a six-digit employee ID', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(json({user}))
+    .mockResolvedValueOnce(json({csrfToken:'csrf'}))
+    .mockResolvedValueOnce(json({error:{code:'EMPLOYEE_ID_INVALID',message:'Employee ID must contain 1 to 5 digits'}},400));
+  await expect(createAccountService(fetcher).createUser({
+    employee_id:'000000',full_name:'Invalid Example',role:'viewer',is_active:true,
+  })).rejects.toMatchObject({
+    status:400,code:'EMPLOYEE_ID_INVALID',message:'รหัสพนักงานต้องเป็นตัวเลข 0–9 จำนวน 1–5 หลัก เช่น 00000 (ห้ามเกิน 5 หลัก)',
+  });
+});
+
 it('does not refresh forbidden requests', async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(json({error:{code:'FORBIDDEN'}},403));
   await expect(createAccountService(fetcher).listUsers()).rejects.toMatchObject({status:403});

@@ -238,3 +238,26 @@
  .user-admin-primary-actions .button{flex:1;white-space:normal}
  .user-admin-page .user-filters .admin-select-trigger{font-size:.75rem}
 }
+
+/* Clear guidance and accessible inline validation for manually created employee IDs. */
+.account-dialog .account-employee-help{
+ margin:7px 0 0;
+ color:#668198;
+ font-size:.76rem;
+ line-height:1.65;
+}
+.account-dialog .account-employee-error{
+ margin:8px 0 0;
+ padding:9px 11px;
+ border:1px solid #f0cdd4;
+ border-radius:9px;
+ background:#fff5f6;
+ color:#a13e50;
+ font-size:.78rem;
+ font-weight:650;
+ line-height:1.6;
+}
+.account-dialog #user-employee[aria-invalid="true"]{
+ border-color:#d76576;
+ box-shadow:0 0 0 3px rgba(201,72,94,.12);
+}

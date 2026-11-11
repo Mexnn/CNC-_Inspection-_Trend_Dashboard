@@ -3,7 +3,7 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { requireAdmin, requireSession, type SessionLookup } from '../auth/authorization.js';
 import type { AccessConfig } from '../auth/security.js';
-import { createUserSchema, updateUserSchema } from './validation.js';
+import { createUserSchema, newUserEmployeeId, updateUserSchema } from './validation.js';
 
 export type UserDto = { user_id: string; employee_id: string; full_name: string; role: 'admin' | 'viewer'; is_active: boolean; last_login: string | null };
 type CreateUser = z.infer<typeof createUserSchema>;
@@ -45,7 +45,19 @@ export function usersRouter(config: AccessConfig, store: UserStore) {
   });
   router.post('/api/v1/admin/users', async (request, response, next) => {
     const data = createUserSchema.safeParse(request.body);
-    if (!data.success) { response.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'Invalid request' } }); return; }
+    if (!data.success) {
+      if (request.body && typeof request.body === 'object' && 'employee_id' in request.body &&
+        !newUserEmployeeId.safeParse(request.body.employee_id).success) {
+        response.status(400).json({ error: {
+          code: 'EMPLOYEE_ID_INVALID',
+          message: 'Employee ID must contain 1 to 5 digits',
+          message_th: 'รหัสพนักงานต้องเป็นตัวเลข 0–9 จำนวน 1–5 หลัก เช่น 00000 (รหัส 000000 ไม่อนุญาต)',
+        } });
+        return;
+      }
+      response.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'Invalid request' } });
+      return;
+    }
     try { response.status(201).json({ user: await store.create(response.locals.user.userId as string, data.data) }); } catch (error) { next(error); }
   });
   router.patch('/api/v1/admin/users/:id', async (request, response, next) => {
