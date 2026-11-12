@@ -25,6 +25,9 @@ it('builds read-only live SQL for both real source tables, latest per Serial, al
     assert.match(sql,/AS invalid_bounds/);
     assert.ok(!sql.includes('$1'), 'Live view must not require Model/Date filters');
     assert.ok(!/\b(UPDATE|DELETE|INSERT|ALTER|DROP)\b/.test(sql));
+    // Source lifecycle flag semantics are still OPEN in the Project Hub.
+    // An unapproved deleted=0 filter could erase legitimate NULL-valued rows.
+    assert.doesNotMatch(sql,/\bdeleted\b/i);
     for (const point of registry[section].points) {
       assert.ok(sql.includes(point.actual), 'All-point completeness must include every mapped point');
       if (point.kind === 'measurement') {
@@ -67,6 +70,40 @@ it('counts NG by vehicle and point without merging CENTER with ARM', async () =>
   assert.equal(center.vehicles[1].defects.length,2);
   assert.deepEqual([arm.count,arm.ok_count,arm.ng_count,arm.unknown_count],[3,1,1,1]);
   assert.deepEqual(arm.top_defects.map(p=>p.point_id),['a1_lh_x']);
+});
+
+it('single-flights concurrent Live requests per section without reusing old or failed snapshots', async () => {
+  let calls = 0;
+  let release!: (rows: Record<string,unknown>[]) => void;
+  const gate = new Promise<Record<string,unknown>[]>(resolve => { release=resolve; });
+  let fail = false;
+  const db = {
+    query: async <T extends object>(): Promise<T[]> => { throw new Error('Live must prefer bounded query'); },
+    queryLive: async <T extends object>(): Promise<T[]> => {
+      calls++;
+      if (fail) throw new Error('Mock transient query failure');
+      if (calls === 1) return await gate as T[];
+      return [] as T[];
+    },
+  };
+  const repo = createLiveRepository(db);
+  const a = repo.snapshot('center');
+  const b = repo.snapshot('center');
+  const burst = Array.from({length:48},()=>repo.snapshot('center'));
+  assert.strictEqual(a,b,'Both callers must share the identical in-flight Promise');
+  assert.ok(burst.every(request => request===a),'50 concurrent HTTP callers must share one query');
+  assert.equal(calls,1);
+  release([]);
+  const snapshots = await Promise.all([a,b,...burst]);
+  assert.strictEqual(snapshots[0], snapshots[1]);
+  assert.equal(snapshots[0].count,0);
+  await repo.snapshot('center');
+  assert.equal(calls,2,'No TTL or stale response may persist between completed polls');
+  fail = true;
+  await assert.rejects(repo.snapshot('arm'),/transient/);
+  fail = false;
+  await repo.snapshot('arm');
+  assert.equal(calls,4,'Failure must not poison next request');
 });
 
 it('classifies a non-finite Actual as Unknown, without fabricating NG or hiding confirmed other-point NG', async () => {

@@ -85,10 +85,11 @@ type LiveRow = {
 };
 
 export function createLiveRepository(db: ReadDatabase) {
-  return {
-    async snapshot(section: Section): Promise<LiveSnapshot> {
+  // Only coalesce simultaneous work; never serve an earlier snapshot on a later poll.
+  const pending: Partial<Record<Section, Promise<LiveSnapshot>>> = {};
+  async function build(section: Section): Promise<LiveSnapshot> {
       const mapping = registry[section];
-      const rows = await db.query<LiveRow>(liveSql(section), []);
+      const rows = await (db.queryLive ? db.queryLive<LiveRow>(liveSql(section), []) : db.query<LiveRow>(liveSql(section), []));
       const labels = new Map(mapping.points.map(p => [p.point_id, p.label]));
       const counts = new Map<string, number>();
       const vehicles: LiveVehicle[] = rows.map(row => {
@@ -120,6 +121,16 @@ export function createLiveRepository(db: ReadDatabase) {
         vehicles,
         top_defects,
       };
+  }
+  return {
+    snapshot(section: Section): Promise<LiveSnapshot> {
+      if (pending[section]) return pending[section];
+      const work = build(section);
+      pending[section] = work;
+      // Clear on both success and error; a failed request must not poison future polls.
+      const clear = () => { if (pending[section] === work) delete pending[section]; };
+      void work.then(clear, clear);
+      return work;
     },
   };
 }

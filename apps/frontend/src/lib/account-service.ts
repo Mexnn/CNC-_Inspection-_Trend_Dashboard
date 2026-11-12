@@ -1,4 +1,5 @@
 import { reportClientError } from './client-telemetry';
+import { browserRefreshCoordinator, type RefreshCoordinator } from './cross-tab-refresh';
 export type Role = 'admin' | 'viewer';
 export type User = { user_id: string; employee_id: string; full_name: string; role: Role; is_active: boolean; last_login: string | null };
 export type UserInput = Pick<User, 'employee_id' | 'full_name' | 'role'> & { is_active: boolean };
@@ -22,7 +23,9 @@ export class ApiError extends Error {
   }
 }
 type Fetcher = typeof fetch;
-export function createAccountService(fetcher: Fetcher = fetch): AccountService {
+/** Coordinates refresh-token rotation between tabs without changing server replay protections. */
+export function createAccountService(fetcher: Fetcher = fetch, coordinator?: RefreshCoordinator): AccountService {
+  const crossTabRefresh = coordinator ?? browserRefreshCoordinator();
   let refreshInFlight: Promise<Session> | null = null;
   let sessionInFlight: Promise<Session | null> | null = null;
   async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -43,9 +46,19 @@ export function createAccountService(fetcher: Fetcher = fetch): AccountService {
   }
   function refresh(): Promise<Session> {
     if (!refreshInFlight) refreshInFlight = (async () => {
-      const result = await mutation<{user: Session}>('/api/v1/auth/refresh', 'POST');
-      await csrf();
-      return result.user;
+      const rotate = async (): Promise<Session> => {
+        const result = await mutation<{user: Session}>('/api/v1/auth/refresh', 'POST');
+        await csrf();
+        return result.user;
+      };
+      if (!crossTabRefresh) return rotate();
+      return crossTabRefresh(async () => {
+        // Another tab may already have rotated the shared HttpOnly cookie.
+        // Recheck under the exclusive lock so a stale tab never replays it.
+        try { return (await request<{user: Session}>('/api/v1/auth/me')).user; }
+        catch (error) { if (!(error instanceof ApiError) || error.status !== 401) throw error; }
+        return rotate();
+      });
     })().finally(() => { refreshInFlight = null; });
     return refreshInFlight;
   }

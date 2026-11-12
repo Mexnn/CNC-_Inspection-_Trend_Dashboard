@@ -10,6 +10,7 @@ import { authRouter } from './modules/auth/router.js';
 import { createUserStore } from './modules/users/store.js';
 import { usersRouter } from './modules/users/router.js';
 import { dashboardRouter } from './modules/dashboard/router.js';
+import type { ReadDatabase } from './modules/dashboard/contracts.js';
 import { userImportTemplateRouter } from './modules/user-import/template.js';
 import { systemErrorsRouter } from './modules/system-errors/router.js';
 import { createSystemErrorRepository } from './modules/system-errors/repository.js';
@@ -53,7 +54,17 @@ async function main() {
   apiLock.assertAlive();
   const incidentWriter = createSystemErrorLogger(db,incidentSpool);
   const stopIncidentRecovery = startIncidentRecovery(incidentWriter);
-  const app = createApp([userImportRouter(config, auth.lookup, imports), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, {query: (sql,values)=>db.$queryRawUnsafe(sql,...values)}), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, createSystemErrorRepository(db)), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, trustedProxyIps: config.trustedProxyIps });
+  const dashboardDb: ReadDatabase = {
+    query: <T extends object>(sql: string, values: unknown[]) => db.$queryRawUnsafe<T[]>(sql, ...values),
+    // PostgreSQL enforces its own timeout even if the browser disconnects.
+    // SET LOCAL is scoped to this read-only Live statement transaction only.
+    queryLive: <T extends object>(sql: string, values: unknown[]) => db.$transaction(async tx => {
+      await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+      await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '6500ms'");
+      return tx.$queryRawUnsafe<T[]>(sql, ...values);
+    }, {maxWait:1_000, timeout:7_500}),
+  };
+  const app = createApp([userImportRouter(config, auth.lookup, imports), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, dashboardDb), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, createSystemErrorRepository(db)), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, trustedProxyIps: config.trustedProxyIps });
   app.locals.systemIncidentWriter = incidentWriter;
   startupStep = 'http-listener';
   // Backend is private; LAN browsers access it through the Frontend's same-origin /api proxy.

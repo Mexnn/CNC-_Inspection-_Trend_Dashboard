@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAccountService } from '../../src/lib/account-service';
+import type { RefreshCoordinator } from '../../src/lib/cross-tab-refresh';
 
 afterEach(() => vi.restoreAllMocks());
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), {status, headers:{'Content-Type':'application/json'}});
@@ -56,6 +57,46 @@ it('shares a session recovery across simultaneous checks', async () => {
   expect(sessions.map(session => session?.employee_id)).toEqual(['00000','00000']);
   expect(fetcher).toHaveBeenCalledTimes(5);
 });
+it('serializes concurrent stale refreshes across tabs and rechecks the shared cookie under the lock', async () => {
+  let predecessor = Promise.resolve();
+  const coordinate: RefreshCoordinator = async work => {
+    const previous = predecessor;
+    let release!: () => void;
+    predecessor = new Promise<void>(resolve => { release = resolve; });
+    await previous;
+    try { return await work(); } finally { release(); }
+  };
+  let accessExpired = true;
+  let refreshCount = 0;
+  const fetcher = vi.fn(async (path: RequestInfo | URL) => {
+    const url = String(path);
+    if (url === '/api/v1/auth/me') return accessExpired ? json({}, 401) : json({user});
+    if (url === '/api/v1/auth/csrf') return json({csrfToken:'test'});
+    if (url === '/api/v1/auth/refresh') {
+      refreshCount++;
+      if (!accessExpired) return json({error:{code:'UNAUTHENTICATED'}},401);
+      accessExpired = false; // The same cookie jar is shared by both browser tabs.
+      return json({user});
+    }
+    throw new Error('Unexpected fetch path: '+url);
+  }) as unknown as typeof fetch;
+  const first = createAccountService(fetcher, coordinate);
+  const second = createAccountService(fetcher, coordinate);
+  const [left,right] = await Promise.all([first.currentSession(), second.currentSession()]);
+  expect(left?.employee_id).toBe('00000');
+  expect(right?.employee_id).toBe('00000');
+  expect(refreshCount).toBe(1);
+});
+
+it('does not rotate a token when a cross-tab session recheck fails with server error', async () => {
+  const coordinate: RefreshCoordinator = async work => work();
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(json({},401))
+    .mockResolvedValueOnce(json({},503));
+  await expect(createAccountService(fetcher,coordinate).currentSession()).rejects.toMatchObject({status:503});
+  expect(fetcher.mock.calls.map(call => call[0])).toEqual(['/api/v1/auth/me','/api/v1/auth/me']);
+});
+
 it('returns signed out after the absolute session is rejected without retrying indefinitely', async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(json({},401)).mockResolvedValueOnce(json({csrfToken:'before'})).mockResolvedValueOnce(json({error:{code:'UNAUTHENTICATED'}},401));
   expect(await createAccountService(fetcher).currentSession()).toBeNull();
