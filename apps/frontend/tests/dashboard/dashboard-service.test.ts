@@ -25,3 +25,30 @@ it('requests only the visible month and keeps period availability separate from 
  expect(String(fetcher.mock.calls[0][0])).toContain('calendar-month?section=center&month=2026-10');
  expect(String(fetcher.mock.calls[1][0])).toContain('period-availability?section=center&from=2026-10-23&to=2026-10-27');
 });
+
+it('does not begin session recovery when a Live 401 arrives after the request was cancelled',async()=>{
+ const {accountService}=await import('../../src/lib/account-service');
+ const auth=vi.spyOn(accountService,'currentSession').mockResolvedValue({user_id:'1',employee_id:'00001',full_name:'QA',role:'viewer',is_active:true});
+ const controller=new AbortController();
+ const fetcher=vi.fn(async()=>{controller.abort(new DOMException('Aborted','AbortError'));return new Response('',{status:401});});
+ try{await expect(createDashboardService(fetcher).live('center',controller.signal)).rejects.toMatchObject({name:'AbortError'});
+ expect(fetcher).toHaveBeenCalledTimes(1);expect(auth).not.toHaveBeenCalled();
+ }finally{auth.mockRestore();}
+});
+it('does not retry a stale Live 401 when cancellation happens during asynchronous recovery',async()=>{
+ const {accountService}=await import('../../src/lib/account-service');
+ const controller=new AbortController();
+ const auth=vi.spyOn(accountService,'currentSession').mockImplementation(async()=>{controller.abort(new DOMException('Aborted','AbortError'));return {user_id:'1',employee_id:'00001',full_name:'QA',role:'viewer',is_active:true};});
+ const fetcher=vi.fn(async()=>new Response('',{status:401}));
+ try{await expect(createDashboardService(fetcher).live('arm',controller.signal)).rejects.toMatchObject({name:'AbortError'});
+ expect(fetcher).toHaveBeenCalledTimes(1);expect(auth).toHaveBeenCalledTimes(1);
+ }finally{auth.mockRestore();}
+});
+it('retains one successful dashboard retry after a genuine non-aborted 401 recovery',async()=>{
+ const {accountService}=await import('../../src/lib/account-service');
+ const auth=vi.spyOn(accountService,'currentSession').mockResolvedValue({user_id:'1',employee_id:'00001',full_name:'QA',role:'viewer',is_active:true});
+ const fetcher=vi.fn().mockResolvedValueOnce(new Response('',{status:401})).mockResolvedValueOnce(new Response(JSON.stringify({data:{count:30}}),{status:200}));
+ try{expect((await createDashboardService(fetcher).live('center',new AbortController().signal)).count).toBe(30);
+ expect(fetcher).toHaveBeenCalledTimes(2);expect(auth).toHaveBeenCalledTimes(1);
+ }finally{auth.mockRestore();}
+});
