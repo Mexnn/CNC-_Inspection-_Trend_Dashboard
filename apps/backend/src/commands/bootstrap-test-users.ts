@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { hash } from 'bcrypt';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createPrismaDbAdapter } from '../config/db-adapter.js';
 import { validateConfig } from '../config/config.js';
 import { loadCentralEnv } from '../config/load-env.js';
 import { PrismaClient } from '../generated/prisma/client.js';
@@ -21,7 +21,7 @@ async function main() {
   if (!secret || Buffer.byteLength(secret, 'utf8') > 72) throw new Error('Invalid password configuration');
   const adminHash = await hash(secret, 12);
   const viewerHash = await hash(secret, 12);
-  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: config.databaseUrl }) });
+  const db = new PrismaClient({ adapter: createPrismaDbAdapter(config.databaseUrl) });
   try {
     const identity = await db.$queryRaw<{ db: string; address: string; port: number; marker: string; owner: string }[]>`SELECT current_database() AS db, host(inet_server_addr()) AS address, inet_server_port() AS port, shobj_description(oid, 'pg_database') AS marker, pg_get_userbyid(datdba) AS owner FROM pg_database WHERE datname = current_database()`;
     const info = identity[0];

@@ -6,6 +6,8 @@ import { diagnoseSystemError, errorSeverityLabel, errorSourceLabel } from './sys
 const thaiDate = new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'medium' });
 const thaiClock = new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
+const priorityLabels={context:'ตรวจสอบบริบท',review:'ควรตรวจสอบ',urgent:'เร่งตรวจ'} as const;
+const categoryLabels={authentication:'Authentication',authorization:'Security',database:'Database',worker:'Worker',frontend:'Frontend',application:'Application'} as const;
 const severityNames: Record<string, string> = {
   warning: 'เฝ้าระวัง',
   error: 'ข้อผิดพลาด',
@@ -101,6 +103,7 @@ export function SystemErrorTable({ items, onOpen }: Props) {
                 <td className="system-errors-event-cell">
                   <code className="system-errors-event-code">{item.error_code ?? 'ไม่มีรหัสเหตุการณ์'}</code>
                   <span className="system-error-thai-meaning">{explanation}</span>
+                  {item.category && item.priority && <span className={'system-health-classification '+item.priority} title="การจัดประเภทเพื่อช่วยตรวจสอบ ไม่ใช่สถานะปิดเหตุการณ์">{categoryLabels[item.category]} · {priorityLabels[item.priority]}</span>}
                 </td>
                 <td className="system-errors-severity-cell">
                   <span className={'system-severity system-severity-compact ' + item.severity} title={errorSeverityLabel(item.severity)}>

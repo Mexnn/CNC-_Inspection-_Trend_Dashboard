@@ -8,7 +8,7 @@ import { systemErrorsRouter } from '../../src/modules/system-errors/router.js';
 import { createSystemErrorRepository, type ErrorRecord as SystemErrorRecord, type SystemErrorStore } from '../../src/modules/system-errors/repository.js';
 import { createSystemErrorLogger } from '../../src/modules/system-errors/logger.js';
 const config={accessSecret:'a'.repeat(64),issuer:'qa',audience:'qa',origin:'http://localhost:5173',csrfSecret:'b'.repeat(64),secure:false};
-const example:SystemErrorRecord={error_log_id:'12',occurred_at:'2026-10-30T02:00:00.000Z',severity:'error',source:'backend',error_code:'INTERNAL_ERROR',message_th:'พบข้อผิดพลาดในระบบ',request_id:'qa-request-id',page_path:'/api/v1/dashboard',http_status:500,safe_context:{section:'center'}};
+const example:SystemErrorRecord={error_log_id:'12',occurred_at:'2026-10-30T02:00:00.000Z',severity:'error',source:'backend',error_code:'INTERNAL_ERROR',message_th:'พบข้อผิดพลาดในระบบ',request_id:'qa-request-id',page_path:'/api/v1/dashboard',http_status:500,safe_context:{section:'center'},category:'application',priority:'urgent'};
 test('system-errors reporting is admin-only, read-only and validates filters',async()=>{
  let role:'admin'|'viewer'='viewer',alive=true,queries=0;
  const store:SystemErrorStore={list:async(filters)=>{queries++;return filters.page===2 ? {items:[example],next_cursor:null,total_items:16,total_pages:2,page:2,page_size:15} : {items:[example],next_cursor:null};},detail:async(id)=>{queries++;return id==='12'?example:null;}};
@@ -19,6 +19,7 @@ test('system-errors reporting is admin-only, read-only and validates filters',as
   role='admin';alive=false;assert.equal((await fetch(base,{headers})).status,401);alive=true;
   for(const query of ['?limit=0','?limit=101','?source=unknown','?severity=warning&unexpected=1','?cursor=-1','?page=0','?page=-1','?page=abc','?page=1&cursor=12','?from=2026-10-31&to=2026-10-01'])assert.equal((await fetch(base+query,{headers})).status,400,query);
   assert.equal(queries,0);
+  assert.equal((await fetch(base+'/overview',{headers})).status,503,'legacy stores without overview must fail safely, not bypass Admin auth');
   const result=await fetch(base+'?limit=25&source=backend',{headers});assert.equal(result.status,200);
   const body=await result.json() as {data:{items:SystemErrorRecord[];next_cursor:string|null}};assert.equal(body.data.items[0].error_log_id,'12');
   const numbered=await fetch(base+'?page=2',{headers});assert.equal(numbered.status,200);

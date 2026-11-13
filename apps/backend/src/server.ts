@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { startManagedWorker } from './managed-worker.js';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createPrismaDbAdapter } from './config/db-adapter.js';
 import { createApp } from './app.js';
 import { assertRuntimeDatabaseIdentity, runtimeDatabaseIdentitySQL, validateConfig, type DatabaseIdentity } from './config/config.js';
 import { loadCentralEnv } from './config/load-env.js';
@@ -35,7 +35,7 @@ async function main() {
   const sharedPassword = readFileSync(config.passwordFile, 'utf8');
   if (!sharedPassword || Buffer.byteLength(sharedPassword, 'utf8') > 72) throw new Error('Invalid password configuration');
   startupStep = 'database-connection';
-  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: config.databaseUrl }) });
+  const db = new PrismaClient({ adapter: createPrismaDbAdapter(config.databaseUrl) });
   await db.$connect();
   startupStep = 'database-identity';
   const identity = await db.$queryRawUnsafe<DatabaseIdentity[]>(runtimeDatabaseIdentitySQL);

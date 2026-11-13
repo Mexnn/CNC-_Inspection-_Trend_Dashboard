@@ -4,6 +4,8 @@ import { SystemErrorDebugModal } from './SystemErrorDebugModal';
 import type { SystemErrorRecord } from './system-error-service';
 import { diagnoseSystemError, diagnosticContext, formatErrorDebugInfo, errorSeverityLabel, errorSourceLabel } from './system-error-diagnostics';
 
+const priorityLabels={context:'ตรวจสอบบริบท',review:'ควรตรวจสอบ',urgent:'เร่งตรวจ'} as const;
+const categoryLabels={authentication:'Authentication',authorization:'Security',database:'Database',worker:'Worker',frontend:'Frontend',application:'Application'} as const;
 const thaiTime = (value: string) => new Intl.DateTimeFormat('th-TH', {
   timeZone: 'Asia/Bangkok', dateStyle: 'medium', timeStyle: 'short',
 }).format(new Date(value));
@@ -49,6 +51,7 @@ export function SystemErrorDetail({ record, onClose }: {
         <span className="system-error-evidence-label">ERROR CODE · บันทึกจาก PostgreSQL</span>
         <pre aria-label="รหัสข้อผิดพลาด"><code>{record.error_code ?? 'ไม่มีรหัสข้อผิดพลาดในเหตุการณ์นี้'}</code></pre>
         <p>{diagnosis?.meaning}</p>
+        <p className="system-health-context-note">ประเภทและลำดับการตรวจสอบไม่ได้หมายความว่าเหตุการณ์ได้รับการแก้ไขหรือปิดแล้ว</p>
         <div className="system-error-evidence-actions">
           <button className="button secondary system-error-view" type="button" onClick={() => setExpanded(true)}>
             <Eye size={15} aria-hidden="true"/> ดูข้อมูลเพิ่มเติม
@@ -71,6 +74,8 @@ export function SystemErrorDetail({ record, onClose }: {
           ['เลขอ้างอิง', record.error_log_id],
           ['เวลาที่เกิด', thaiTime(record.occurred_at)],
           ['ระดับความรุนแรง', errorSeverityLabel(record.severity)],
+          ['ประเภทเหตุการณ์',record.category?categoryLabels[record.category]:'ยังไม่ได้จำแนก'],
+          ['แนวทางจัดลำดับ',record.priority?priorityLabels[record.priority]:'ยังไม่ได้จำแนก'],
           ['แหล่งที่มา', errorSourceLabel(record.source)],
           ['Request ID', record.request_id ?? 'ไม่มีข้อมูล'],
           ['เส้นทาง', record.page_path ?? 'ไม่มีข้อมูล'],

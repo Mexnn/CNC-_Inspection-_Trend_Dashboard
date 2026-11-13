@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { createPrismaDbAdapter } from './config/db-adapter.js';
 import { assertRuntimeDatabaseIdentity, runtimeDatabaseIdentitySQL, validateConfig, type DatabaseIdentity } from './config/config.js';
 import { loadCentralEnv } from './config/load-env.js';
 import { PrismaClient } from './generated/prisma/client.js';
@@ -17,7 +17,7 @@ async function main() {
     incidentSpool.enqueueFatalSync({source:'worker',severity:'critical',errorCode:'WORKER_UNCAUGHT_EXCEPTION'});
   });
   const config = validateConfig(process.env);
-  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: config.databaseUrl }) });
+  const db = new PrismaClient({ adapter: createPrismaDbAdapter(config.databaseUrl) });
   const report=createSystemErrorLogger(db,incidentSpool);
   let stopRecovery:undefined|(()=>void);
   try {
