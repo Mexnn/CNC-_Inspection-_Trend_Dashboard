@@ -286,3 +286,37 @@
 .system-errors-page-jump button{min-height:35px;padding:5px 11px;border:1px solid #c5dbea;border-radius:8px;background:#edf5fc;color:#236493;font:inherit;font-weight:750;cursor:pointer}
 .system-errors-page-jump button:disabled{opacity:.4;cursor:not-allowed}
 @media(max-width:650px){.system-errors-page-jump{justify-content:center;width:100%}}
+
+/* System Health V2: auditable overview with status values backed by the actual API. */
+.system-health-summary{border:1px solid #dfe9ec;border-radius:18px;background:#fff;padding:22px;margin-top:18px;box-shadow:0 5px 19px #18384408}
+.system-health-statusline{display:flex;align-items:center;gap:9px;color:#244b6c;font-size:.86rem;flex-wrap:wrap}
+.system-health-statusline span{margin-left:auto;color:#667e90;font-size:.76rem;font-weight:450}
+.system-health-cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:11px;margin-top:16px}
+.system-health-card{display:flex;flex-direction:column;align-items:flex-start;gap:7px;padding:17px 14px;border:1px solid #dce6f0;border-radius:12px;background:#f6f9fc;color:#44637a;min-width:0}
+.system-health-card svg{color:#3a6a93}
+.system-health-card span{font-size:.76rem;font-weight:600}
+.system-health-card strong{font-size:.94rem;color:#193b55;overflow-wrap:anywhere}
+.system-health-note{margin:13px 0 0;font-size:.74rem;line-height:1.6;color:#5a7286}
+.system-health-unavailable{font-size:.8rem;color:#ae4d3c;margin:12px 0 0}
+.system-health-views{display:flex;gap:9px;flex-wrap:wrap;margin:0 0 18px}
+.system-health-views button{padding:9px 13px;border:1px solid #d7e3ed;border-radius:9px;font:inherit;font-size:.81rem;font-weight:650;color:#47627a;background:#f7faff;cursor:pointer}
+.system-health-views button.active{background:#1d4b73;border-color:#1d4b73;color:#fff}
+.system-health-views button:focus-visible{outline:3px solid #8bb8ed;outline-offset:2px}
+.system-health-classification{display:inline-block;margin-top:7px;font-size:.72rem;font-weight:700;border-radius:6px;padding:4px 7px;background:#edf4fa;color:#34607b}
+.system-health-classification.review{background:#fff4df;color:#865e14}
+.system-health-classification.urgent{background:#ffebef;color:#a32944}
+.system-health-context-note{font-size:.76rem;color:#4c6c80}
+@media(max-width:1200px){.system-health-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:680px){.system-health-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.system-health-summary{padding:16px}.system-health-statusline span{margin-left:0}}
+
+.system-health-patterns{border-top:1px solid #e2eaf2;margin-top:15px;padding-top:14px}
+.system-health-patterns h3{font-size:.84rem;color:#254b69;margin:0 0 10px}
+.system-health-patterns h3 small{font-weight:450;font-size:.74rem;color:#6b8093;margin-left:7px}
+.system-health-pattern-list{display:grid;gap:7px}
+.system-health-pattern{display:flex;align-items:center;gap:12px;padding:9px 10px;border:1px solid #e1e9f0;border-radius:8px;background:#fafcfe}
+.system-health-pattern>div{min-width:0;flex:1}
+.system-health-pattern strong{display:block;font-size:.78rem;color:#25445e;overflow-wrap:anywhere}
+.system-health-pattern div span{display:block;font-size:.72rem;color:#6d8192;margin-top:3px;overflow-wrap:anywhere}
+.system-health-pattern-count{font-weight:700;font-size:.76rem;color:#526f81;white-space:nowrap}
+.system-health-pattern button{cursor:pointer;border:1px solid #cddfeb;color:#285d84;background:white;border-radius:7px;padding:7px 10px;font-size:.74rem}
+@media(max-width:640px){.system-health-pattern{align-items:flex-start;flex-wrap:wrap}.system-health-pattern button{margin-left:auto}}

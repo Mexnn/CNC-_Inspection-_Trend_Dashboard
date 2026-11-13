@@ -1,7 +1,7 @@
 import { useEffect,useState } from 'react';
-import { AlertCircle,ArrowRight,RefreshCw,ShieldAlert } from 'lucide-react';
+import { AlertCircle,ArrowRight,RefreshCw,ShieldAlert,Activity,Database,Server,HardDrive } from 'lucide-react';
 import { ApiError } from '../../lib/account-service';
-import { systemErrorService,type SystemErrorRecord,type ErrorFilters } from './system-error-service';
+import { systemErrorService,type SystemErrorRecord,type ErrorFilters,type SystemHealthOverview } from './system-error-service';
 import { SystemErrorDetail } from './SystemErrorDetail';
 import { SystemErrorTable } from './SystemErrorTable';
 import { SystemErrorSelect } from './SystemErrorSelect';
@@ -20,12 +20,14 @@ const sourceOptions=[
 ];
 export function SystemErrorsPage({onExpired}:{onExpired:()=>void}){
  const [draft,setDraft]=useState<ErrorFilters>({}),[filters,setFilters]=useState<ErrorFilters>({}),[page,setPage]=useState(1);
+ const [view,setView]=useState<'all'|'attention'|'authentication'>('attention');
+ const [overview,setOverview]=useState<SystemHealthOverview|null>(null),[overviewError,setOverviewError]=useState(false);
  const [items,setItems]=useState<SystemErrorRecord[]>([]),[total,setTotal]=useState(0),[totalPages,setTotalPages]=useState(1);
  const [selected,setSelected]=useState<string|null>(null),[detail,setDetail]=useState<SystemErrorRecord|null>(null),[reload,setReload]=useState(0),[busy,setBusy]=useState(true),[failure,setFailure]=useState('');
  useEffect(()=>{
   const controller=new AbortController();
   setBusy(true);setFailure('');
-  void systemErrorService.list({...filters,page},controller.signal).then(data=>{
+  void systemErrorService.list({...filters,view,page},controller.signal).then(data=>{
    if (controller.signal.aborted)return;
    if (data.page_size!==SYSTEM_ERROR_PAGE_SIZE || !Number.isInteger(data.total_items) || !Number.isInteger(data.total_pages) || !Number.isInteger(data.page)) {
     throw new Error('Unexpected System Errors pagination response');
@@ -38,7 +40,18 @@ export function SystemErrorsPage({onExpired}:{onExpired:()=>void}){
    else setFailure('ไม่สามารถอ่านรายงานได้ โปรดลองอีกครั้ง');
   }).finally(()=>{if(!controller.signal.aborted)setBusy(false);});
   return()=>controller.abort();
- },[page,filters,reload,onExpired]);
+ },[page,filters,view,reload,onExpired]);
+ useEffect(()=>{
+  const controller=new AbortController();
+  setOverviewError(false);setOverview(null);
+  void systemErrorService.overview(controller.signal).then(data=>{if(!controller.signal.aborted)setOverview(data);})
+   .catch(error=>{
+    if(controller.signal.aborted)return;
+    setOverview(null);setOverviewError(true);
+    if(error instanceof ApiError && error.status===401)onExpired();
+   });
+  return()=>controller.abort();
+ },[reload,onExpired]);
  useEffect(()=>{
   if(!selected){setDetail(null);return;}
   const controller=new AbortController();
@@ -49,6 +62,11 @@ export function SystemErrorsPage({onExpired}:{onExpired:()=>void}){
   });
   return()=>controller.abort();
  },[selected,onExpired]);
+ function switchView(next:'all'|'attention'|'authentication'){setView(next);setPage(1);setSelected(null);}
+ function openPattern(error_code:string,source:string){
+  const updated={...filters,error_code,source};
+  setDraft(updated);setFilters(updated);setView('all');setPage(1);setSelected(null);
+ }
  function apply(){setPage(1);setSelected(null);setFilters({...draft});setReload(x=>x+1);}
  function clearFilters(){setDraft({});setFilters({});setPage(1);setSelected(null);setReload(x=>x+1);}
  function changePage(requested:number){if(busy || requested<1 || requested>totalPages || requested===page)return;setSelected(null);setPage(requested);}
@@ -59,6 +77,26 @@ export function SystemErrorsPage({onExpired}:{onExpired:()=>void}){
  });
  return <main className="content system-errors-page">
   <div className="system-errors-heading"><div><span className="eyebrow">OPERATIONS / SYSTEM HEALTH</span><h1>บันทึกข้อผิดพลาดระบบ</h1><p className="muted">ค้นหาเหตุการณ์ทางเทคนิคสำหรับ Admin · อ่านอย่างเดียว · แสดงข้อมูลที่ผ่านการจำกัดความอ่อนไหว</p></div><div className="system-errors-symbol"><ShieldAlert size={30}/></div></div>
+  <section className="system-health-summary" aria-label="ภาพรวมสุขภาพระบบ">
+   <div className="system-health-statusline"><Activity size={17}/><strong>ภาพรวมจากหลักฐานที่ตรวจสอบได้</strong><span>{overview ? 'ตรวจล่าสุด '+new Intl.DateTimeFormat('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'short',timeStyle:'short'}).format(new Date(overview.checked_at)) : 'กำลังรอผลตรวจบริการ'}</span></div>
+   {overviewError && <p className="system-health-unavailable" role="status">ไม่สามารถตรวจสถานะบริการและสรุปประวัติได้ในขณะนี้</p>}
+   <div className="system-health-cards">
+    <div className="system-health-card"><Server size={20}/><span>Backend API</span><strong>{overview?.services.backend==='responding'?'ตอบสนอง':'ยังยืนยันไม่ได้'}</strong></div>
+    <div className="system-health-card"><Database size={20}/><span>PostgreSQL</span><strong>{overview?.services.database==='responding'?'อ่านข้อมูลได้':'ยังยืนยันไม่ได้'}</strong></div>
+    <div className="system-health-card"><HardDrive size={20}/><span>Import Worker</span><strong>{overview?.services.worker==='responding'?'ตอบสนอง':'ยังยืนยันไม่ได้'}</strong></div>
+    <div className="system-health-card"><ShieldAlert size={20}/><span>ประวัติที่ควรตรวจสอบ</span><strong>{overview?overview.attention.toLocaleString('th-TH'):'—'}</strong></div>
+    <div className="system-health-card"><AlertCircle size={20}/><span>Critical ในประวัติ</span><strong>{overview?overview.critical.toLocaleString('th-TH'):'—'}</strong></div>
+   </div>
+   <p className="system-health-note">จำนวนเป็นประวัติสะสม ไม่ยืนยันว่าเหตุการณ์ยังดำเนินอยู่ · Worker ยังไม่มี Health Probe ที่ยืนยันได้ · เวลาในฐานข้อมูลอยู่ระหว่างตรวจสอบความคลาดเคลื่อน</p>
+   {!!overview?.patterns?.length && <div className="system-health-patterns">
+    <h3>รูปแบบเหตุการณ์ที่พบซ้ำ <small>จาก {overview.sample_size} รายการล่าสุด ไม่ใช่จำนวนทั้งฐานข้อมูล</small></h3>
+    <div className="system-health-pattern-list">{overview.patterns.map(pattern=><div className="system-health-pattern" key={pattern.error_code+pattern.source+(pattern.path??'')}>
+     <div><strong>{pattern.error_code}</strong><span>{pattern.source} · {pattern.path??'ไม่ระบุเส้นทาง'}</span></div>
+     <span className="system-health-pattern-count">{pattern.count} ครั้ง</span>
+     <button type="button" onClick={()=>openPattern(pattern.error_code,pattern.source)} aria-label={'ค้นหาตามรหัส '+pattern.error_code}>ค้นหาตามรหัส</button>
+    </div>)}</div>
+   </div>}
+  </section>
   <section className="system-errors-panel" aria-label="ตัวกรองบันทึกข้อผิดพลาด"><div className="system-errors-panel-title"><span>01 / ค้นหาข้อมูล</span><button className="secondary button" type="button" onClick={()=>{setReload(v=>v+1);setSelected(null);}}><RefreshCw size={15}/> รีเฟรช</button></div>
    <form className="system-errors-filters" onSubmit={event=>{event.preventDefault();apply();}}>
     <SystemErrorSelect label="ระดับความรุนแรง" value={draft.severity??''} options={severityOptions} onChange={value=>update('severity',value)}/>
@@ -71,6 +109,9 @@ export function SystemErrorsPage({onExpired}:{onExpired:()=>void}){
    </form>
   </section>
   <section className="system-errors-panel" aria-label="รายการข้อผิดพลาด" id="system-error-results">
+   <nav className="system-health-views" aria-label="มุมมองเหตุการณ์">
+    {([{id:'attention',label:'ควรตรวจสอบ'},{id:'all',label:'ประวัติทั้งหมด'},{id:'authentication',label:'Authentication'}] as const).map(option=><button type="button" key={option.id} className={view===option.id?'active':''} aria-pressed={view===option.id} onClick={()=>switchView(option.id)}>{option.label}</button>)}
+   </nav>
    <div className="system-errors-panel-title"><span>02 / ผลลัพธ์</span><span className="muted" aria-live="polite">{busy?'กำลังโหลด':total+' รายการทั้งหมด · '+SYSTEM_ERROR_PAGE_SIZE+' รายการต่อหน้า'}</span></div>
    {failure&&<p className="error" role="alert">{failure}</p>}
    {busy?<div className="system-errors-state" role="status">กำลังดึงข้อมูล…</div>:!items.length?<div className="system-errors-state"><AlertCircle size={24}/><p>ไม่มีรายการตามเงื่อนไขที่เลือก</p></div>:<SystemErrorTable items={items} onOpen={setSelected}/>}

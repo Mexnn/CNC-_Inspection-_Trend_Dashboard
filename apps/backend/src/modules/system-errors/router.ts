@@ -8,6 +8,7 @@ import type { SystemErrorStore } from './repository.js';
 const base='/api/v1/admin/system-errors';
 const id=z.string().refine(value=>/^[1-9][0-9]{0,18}$/.test(value) && BigInt(value)<=9223372036854775807n);
 const query=z.strictObject({
+ view:z.enum(['all','attention','authentication']).optional(),
  severity:z.enum(['warning','error','critical']).optional(),
  source:z.enum(['frontend','backend','database','worker']).optional(),
  error_code:z.string().regex(/^[A-Z0-9_]{1,70}$/).optional(),
@@ -20,6 +21,12 @@ export function systemErrorsRouter(config:AccessConfig,lookup:SessionLookup,stor
  router.use(base,rateLimit({windowMs:900_000,limit:150,standardHeaders:'draft-8',legacyHeaders:false,keyGenerator:(_req,res)=>res.locals.user.userId as string}));
  router.get(base,async(req,res)=>{const parsed=query.safeParse(req.query);if(!parsed.success){res.status(400).json({error:{code:'INVALID_REQUEST',message_th:'เงื่อนไขการค้นหาไม่ถูกต้อง'},request_id:res.locals.requestId});return;}
   try {const data=await store.list(parsed.data);res.json({data,meta:{request_id:res.locals.requestId}});}catch{res.status(503).json({error:{code:'SYSTEM_ERROR_REPORT_UNAVAILABLE',message_th:'ไม่สามารถอ่านรายงานได้'},request_id:res.locals.requestId});}
+ });
+ router.get(base+'/overview',async(req,res)=>{
+  if(Object.keys(req.query).length){res.status(400).json({error:{code:'INVALID_REQUEST'},request_id:res.locals.requestId});return;}
+  if(!store.overview){res.status(503).json({error:{code:'SYSTEM_HEALTH_UNAVAILABLE'},request_id:res.locals.requestId});return;}
+  try{const overview=await store.overview();res.json({data:overview,meta:{request_id:res.locals.requestId}});}
+  catch{res.status(503).json({error:{code:'SYSTEM_HEALTH_UNAVAILABLE'},request_id:res.locals.requestId});}
  });
  router.get(base+'/:id',async(req,res)=>{if(Object.keys(req.query).length){res.status(400).json({error:{code:'INVALID_REQUEST'},request_id:res.locals.requestId});return;}
   const parsed=id.safeParse(req.params.id);if(!parsed.success){res.status(400).json({error:{code:'INVALID_REQUEST'},request_id:res.locals.requestId});return;}

@@ -8,7 +8,7 @@ import { systemErrorsRouter } from '../../src/modules/system-errors/router.js';
 import { createSystemErrorRepository, type ErrorRecord as SystemErrorRecord, type SystemErrorStore } from '../../src/modules/system-errors/repository.js';
 import { createSystemErrorLogger } from '../../src/modules/system-errors/logger.js';
 const config={accessSecret:'a'.repeat(64),issuer:'qa',audience:'qa',origin:'http://localhost:5173',csrfSecret:'b'.repeat(64),secure:false};
-const example:SystemErrorRecord={error_log_id:'12',occurred_at:'2026-10-30T02:00:00.000Z',severity:'error',source:'backend',error_code:'INTERNAL_ERROR',message_th:'พบข้อผิดพลาดในระบบ',request_id:'qa-request-id',page_path:'/api/v1/dashboard',http_status:500,safe_context:{section:'center'}};
+const example:SystemErrorRecord={error_log_id:'12',occurred_at:'2026-10-30T02:00:00.000Z',severity:'error',source:'backend',error_code:'INTERNAL_ERROR',message_th:'พบข้อผิดพลาดในระบบ',request_id:'qa-request-id',page_path:'/api/v1/dashboard',http_status:500,safe_context:{section:'center'},category:'application',priority:'urgent'};
 test('system-errors reporting is admin-only, read-only and validates filters',async()=>{
  let role:'admin'|'viewer'='viewer',alive=true,queries=0;
  const store:SystemErrorStore={list:async(filters)=>{queries++;return filters.page===2 ? {items:[example],next_cursor:null,total_items:16,total_pages:2,page:2,page_size:15} : {items:[example],next_cursor:null};},detail:async(id)=>{queries++;return id==='12'?example:null;}};
