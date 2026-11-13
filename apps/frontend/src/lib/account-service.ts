@@ -4,6 +4,8 @@ export type Role = 'admin' | 'viewer';
 export type User = { user_id: string; employee_id: string; full_name: string; role: Role; is_active: boolean; last_login: string | null };
 export type UserInput = Pick<User, 'employee_id' | 'full_name' | 'role'> & { is_active: boolean };
 export type Session = { user_id: string; employee_id: string; full_name: string; role: Role; is_active: boolean };
+export type SessionTiming = { accessRemainingMs: number; sessionRemainingMs: number };
+export const PROACTIVE_REFRESH_MARGIN_MS = 120_000;
 export interface AccountService {
   currentSession(): Promise<Session | null>;
   login(employeeId: string, password: string): Promise<Session>;
@@ -11,6 +13,9 @@ export interface AccountService {
   listUsers(): Promise<User[]>;
   createUser(user: UserInput): Promise<void>;
   updateUser(id: string, user: UserInput): Promise<void>;
+  /** Optional so existing injected Test/Mock AccountService implementations remain compatible. */
+  getSessionTiming?(): SessionTiming | null;
+  proactiveRefresh?(): Promise<Session | null>;
 }
 export function parseRetryAfter(value: string | null, now = Date.now()): number | null {
   if (!value) return null;
@@ -22,12 +27,48 @@ export class ApiError extends Error {
     super(code === 'LOGIN_COOLDOWN' ? 'กรอกรหัสผ่านผิดเกิน 50 ครั้ง บัญชีนี้พักการเข้าสู่ระบบชั่วคราว 5 นาที' : code === 'INVALID_CREDENTIALS' ? 'รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง' : code === 'EMPLOYEE_ID_DUPLICATE' ? 'รหัสพนักงานนี้มีอยู่แล้ว' : code === 'EMPLOYEE_ID_INVALID' ? 'รหัสพนักงานต้องเป็นตัวเลข 0–9 จำนวน 1–5 หลัก เช่น 00000 (ห้ามเกิน 5 หลัก)' : code === 'LAST_ACTIVE_ADMIN' ? 'ไม่สามารถระงับหรือเปลี่ยนสิทธิ์ Admin คนสุดท้ายได้' : status === 401 ? 'Session หมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง' : status === 403 ? 'คุณไม่มีสิทธิ์ดำเนินการ หรือคำขอหมดอายุ กรุณาลองอีกครั้ง' : status === 429 ? (retryAfterSeconds ? `คำขอเข้าสู่ระบบมากเกินไป กรุณารอประมาณ ${Math.ceil(retryAfterSeconds / 60)} นาที` : 'คำขอมากเกินไป กรุณารอแล้วลองใหม่') : 'ไม่สามารถดำเนินการได้ กรุณาลองอีกครั้ง');
   }
 }
+export class RefreshOutcomeUnknownError extends Error {
+  constructor() {
+    super('ไม่สามารถยืนยันผลการต่ออายุ Session ได้ กรุณาตรวจสอบการเชื่อมต่อ');
+    this.name = 'RefreshOutcomeUnknownError';
+  }
+}
 type Fetcher = typeof fetch;
-/** Coordinates refresh-token rotation between tabs without changing server replay protections. */
+type AuthEnvelope = { user: Session; access_expires_at?: string; session_expires_at?: string; server_time?: string };
+/** Server-signed expiry metadata converted to relative TTL to ignore client/server wall clock skew. */
+export function timingFromEnvelope(data: AuthEnvelope, roundTripMs: number): SessionTiming | null {
+  const access=Date.parse(data.access_expires_at ?? ''),session=Date.parse(data.session_expires_at ?? ''),server=Date.parse(data.server_time ?? '');
+  if (![access,session,server].every(Number.isFinite) || session < server) return null;
+  const networkBudget=Math.max(0,roundTripMs);
+  return {accessRemainingMs:Math.max(0,Math.min(access,session)-server-networkBudget),sessionRemainingMs:Math.max(0,session-server-networkBudget)};
+}
+/** Coordinates refresh-token rotation; no JWT/Refresh Token/Session secret is readable by frontend JS. */
 export function createAccountService(fetcher: Fetcher = fetch, coordinator?: RefreshCoordinator): AccountService {
   const crossTabRefresh = coordinator ?? browserRefreshCoordinator();
   let refreshInFlight: Promise<Session> | null = null;
   let sessionInFlight: Promise<Session | null> | null = null;
+  let authEpoch=0;
+  let cachedUser: Session | null=null;
+  let accessDeadlineMs: number | null=null;
+  let sessionDeadlineMs: number | null=null;
+  let uncertainRotation=false;
+
+  function clearTiming() { accessDeadlineMs=null; sessionDeadlineMs=null; cachedUser=null; }
+  function observeTiming(data: AuthEnvelope, startedAt: number) {
+    const parsed=timingFromEnvelope(data, Math.max(0,Date.now()-startedAt));
+    if (!parsed) return;
+    const nextAccess=Date.now()+parsed.accessRemainingMs;
+    const nextSession=Date.now()+parsed.sessionRemainingMs;
+    // A delayed /me response from before rotation must not overwrite a fresher deadline.
+    if (sessionDeadlineMs!==null && Math.abs(sessionDeadlineMs-nextSession)<5_000
+      && accessDeadlineMs!==null && nextAccess+5_000<accessDeadlineMs) return;
+    accessDeadlineMs=nextAccess;sessionDeadlineMs=nextSession;cachedUser=data.user;
+    if (parsed.accessRemainingMs>PROACTIVE_REFRESH_MARGIN_MS) uncertainRotation=false;
+  }
+  const getSessionTiming=():SessionTiming | null=>
+    accessDeadlineMs===null||sessionDeadlineMs===null?null:
+      {accessRemainingMs:Math.max(0,accessDeadlineMs-Date.now()),sessionRemainingMs:Math.max(0,sessionDeadlineMs-Date.now())};
+
   async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     const response = await fetcher(path, { ...options, credentials: 'same-origin', cache: 'no-store' });
     if (!response.ok) {
@@ -39,65 +80,126 @@ export function createAccountService(fetcher: Fetcher = fetch, coordinator?: Ref
     }
     return response.status === 204 ? undefined as T : await response.json() as T;
   }
-  async function csrf() { return (await request<{csrfToken: string}>('/api/v1/auth/csrf')).csrfToken; }
-  async function mutation<T>(path: string, method: 'POST' | 'PATCH', body?: unknown): Promise<T> {
-    const token = await csrf();
-    return request<T>(path, { method, headers: { 'X-CSRF-Token': token, ...(body === undefined ? {} : { 'Content-Type':'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  async function csrf(signal?: AbortSignal) {
+    return (await request<{csrfToken: string}>('/api/v1/auth/csrf', {signal})).csrfToken;
   }
-  function refresh(): Promise<Session> {
-    if (!refreshInFlight) refreshInFlight = (async () => {
-      const rotate = async (): Promise<Session> => {
-        const result = await mutation<{user: Session}>('/api/v1/auth/refresh', 'POST');
-        await csrf();
-        return result.user;
-      };
-      if (!crossTabRefresh) return rotate();
-      return crossTabRefresh(async () => {
-        // Another tab may already have rotated the shared HttpOnly cookie.
-        // Recheck under the exclusive lock so a stale tab never replays it.
-        try { return (await request<{user: Session}>('/api/v1/auth/me')).user; }
-        catch (error) { if (!(error instanceof ApiError) || error.status !== 401) throw error; }
-        return rotate();
-      });
-    })().finally(() => { refreshInFlight = null; });
+  async function mutation<T>(path: string, method: 'POST' | 'PATCH', body?: unknown, signal?: AbortSignal): Promise<T> {
+    const token=await csrf(signal);
+    return request<T>(path, {method,signal,headers:{'X-CSRF-Token':token,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  }
+  async function readSession() {
+    const epoch=authEpoch,started=Date.now();
+    const result=await request<AuthEnvelope>('/api/v1/auth/me');
+    if(epoch!==authEpoch)throw new Error('SESSION_CHANGED_DURING_REFRESH');
+    observeTiming(result,started);
+    cachedUser=result.user;
+    return result;
+  }
+  function ensureEpoch(epoch: number) {
+    if(epoch!==authEpoch) throw new Error('SESSION_CHANGED_DURING_REFRESH');
+  }
+  function refresh(minimumRemainingMs=0):Promise<Session> {
+    if (!refreshInFlight) {
+      const epoch=authEpoch;
+      refreshInFlight=(async()=>{
+        const rotate=async()=>{
+          if(uncertainRotation) throw new RefreshOutcomeUnknownError();
+          ensureEpoch(epoch);
+          const started=Date.now();
+          let data:AuthEnvelope;
+          try{
+            const signal=AbortSignal.timeout(10_000);
+            data=await mutation<AuthEnvelope>('/api/v1/auth/refresh','POST',undefined,signal);
+          }catch(error){
+            // An unknown POST outcome may already have rotated the HttpOnly cookie.
+            // Never automatically replay that possibly consumed refresh token.
+            if (!(error instanceof ApiError) || error.status>=500) {
+              uncertainRotation=true;throw new RefreshOutcomeUnknownError();
+            }
+            throw error;
+          }
+          ensureEpoch(epoch);
+          observeTiming(data,started);
+          cachedUser=data.user;
+          await csrf().catch(()=>{ /* Next protected mutation obtains its own nonce. */ });
+          ensureEpoch(epoch);
+          return data.user;
+        };
+        const underLock=async()=>{
+          ensureEpoch(epoch);
+          try{
+            const current=await readSession();
+            ensureEpoch(epoch);
+            const timing=getSessionTiming();
+            if(minimumRemainingMs===0 || (timing&&timing.accessRemainingMs>minimumRemainingMs)) return current.user;
+            if(uncertainRotation) throw new RefreshOutcomeUnknownError();
+          }catch(error){
+            if(!(error instanceof ApiError) || error.status!==401) throw error;
+          }
+          ensureEpoch(epoch);
+          return rotate();
+        };
+        return crossTabRefresh?crossTabRefresh(underLock):rotate();
+      })().finally(()=>{refreshInFlight=null;});
+    }
     return refreshInFlight;
   }
-  async function authenticated<T>(action: () => Promise<T>): Promise<T> {
-    try { return await action(); } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 401) throw error;
+  async function authenticated<T>(action:()=>Promise<T>):Promise<T> {
+    try{return await action();}
+    catch(error){
+      if(!(error instanceof ApiError)||error.status!==401)throw error;
       await refresh();
-      return action();
+      return action(); // Exactly one retry.
     }
   }
-  async function ensureSession() { return authenticated(() => request<{user: Session}>('/api/v1/auth/me')); }
+  async function ensureSession(){return authenticated(readSession);}
   return {
-    currentSession() {
-      if (!sessionInFlight) sessionInFlight = (async () => {
-        try { return (await ensureSession()).user; }
-        catch (error) { if (error instanceof ApiError && error.status === 401) return null; throw error; }
-      })().finally(() => { sessionInFlight = null; });
+    getSessionTiming,
+    async proactiveRefresh(){
+      const timing=getSessionTiming();
+      // An older Backend without the expiry contract must not trigger blind rotations on focus.
+      if(!timing){
+        if(cachedUser)return cachedUser;
+        try{return (await ensureSession()).user;}
+        catch(error){if(error instanceof ApiError&&error.status===401)return null;throw error;}
+      }
+      if(timing.accessRemainingMs>PROACTIVE_REFRESH_MARGIN_MS && cachedUser) return cachedUser;
+      try { return await refresh(PROACTIVE_REFRESH_MARGIN_MS); }
+      catch(error){if(error instanceof ApiError&&error.status===401){clearTiming();return null;}throw error;}
+    },
+    currentSession(){
+      if(!sessionInFlight)sessionInFlight=(async()=>{
+        try{return (await ensureSession()).user;}
+        catch(error){if(error instanceof ApiError&&error.status===401){clearTiming();return null;}throw error;}
+      })().finally(()=>{sessionInFlight=null;});
       return sessionInFlight;
     },
-    async login(employeeId, password) {
-      const result = await mutation<{user: Session}>('/api/v1/auth/login', 'POST', {employee_id: employeeId, password});
-      await csrf();
-      return result.user;
+    async login(employeeId,password){
+      const epoch=++authEpoch;
+      clearTiming();uncertainRotation=false;
+      const started=Date.now();
+      const data=await mutation<AuthEnvelope>('/api/v1/auth/login','POST',{employee_id:employeeId,password});
+      ensureEpoch(epoch);observeTiming(data,started);cachedUser=data.user;
+      await csrf();ensureEpoch(epoch);return data.user;
     },
-    async logout() { await mutation('/api/v1/auth/logout', 'POST'); await csrf(); },
-    async listUsers() {
-      const users: User[] = []; let cursor: string | null = null;
-      const seen = new Set<string>();
+    async logout(){
+      ++authEpoch;clearTiming();uncertainRotation=false;
+      await mutation('/api/v1/auth/logout','POST');
+      await csrf();
+    },
+    async listUsers(){
+      const users:User[]=[];let cursor:string|null=null;const seen=new Set<string>();
       do {
-        const params = new URLSearchParams({limit: '100'}); if (cursor) params.set('cursor', cursor);
-        const page: {users: User[]; next_cursor: string | null} = await authenticated(() => request(`/api/v1/admin/users?${params}`));
-        users.push(...page.users); cursor = page.next_cursor;
-        if (cursor && seen.has(cursor)) throw new Error('ไม่สามารถโหลดรายชื่อผู้ใช้ครบได้');
-        if (cursor) seen.add(cursor);
-      } while (cursor);
+        const params=new URLSearchParams({limit:'100'});if(cursor)params.set('cursor',cursor);
+        const page:{users:User[];next_cursor:string|null}=await authenticated(()=>request('/api/v1/admin/users?'+params));
+        users.push(...page.users);cursor=page.next_cursor;
+        if(cursor&&seen.has(cursor))throw new Error('ไม่สามารถโหลดรายชื่อผู้ใช้ครบได้');
+        if(cursor)seen.add(cursor);
+      }while(cursor);
       return users;
     },
-    async createUser(user) { await ensureSession(); await mutation('/api/v1/admin/users', 'POST', {employee_id:user.employee_id, full_name:user.full_name, role:user.role}); },
-    async updateUser(id, user) { await ensureSession(); await mutation(`/api/v1/admin/users/${encodeURIComponent(id)}`, 'PATCH', user); },
+    async createUser(user){await ensureSession();await mutation('/api/v1/admin/users','POST',{employee_id:user.employee_id,full_name:user.full_name,role:user.role});},
+    async updateUser(id,user){await ensureSession();await mutation('/api/v1/admin/users/'+encodeURIComponent(id),'PATCH',user);},
   };
 }
-export const accountService: AccountService = createAccountService();
+export const accountService: AccountService=createAccountService();

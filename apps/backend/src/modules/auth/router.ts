@@ -6,7 +6,7 @@ import { resolvePublicRequest, type PublicRequestConfig } from './public-request
 import { createLoginFailureMonitor } from './login-monitor.js';
 import { createLoginCooldown } from './login-cooldown.js';
 import { requireSession, type AuthenticatedUser, type SessionLookup } from './authorization.js';
-import { createAccessToken, verifyAccessToken, type AccessConfig } from './security.js';
+import { createAccessToken, verifyAccessToken, accessTokenExpiresAt, type AccessConfig } from './security.js';
 
 type Session = { user: AuthenticatedUser; sessionId: string; refreshToken: string; expiresAt: Date };
 export interface AuthStore {
@@ -26,9 +26,13 @@ function setCookies(request: Request, response: Response, session: Session, conf
   if (!context) throw new Error('Untrusted proxy context');
   const remaining = Math.max(0, session.expiresAt.getTime() - Date.now());
   const common = { httpOnly: true, secure: context.secure, sameSite: 'lax' as const };
-  response.cookie('access_token', createAccessToken(session.user.userId, session.sessionId, config), { ...common, path: '/api/v1', maxAge: Math.min(900_000, remaining) });
+  const token = createAccessToken(session.user.userId, session.sessionId, config);
+  const jwtExpiry = accessTokenExpiresAt(token, config);
+  const accessExpiryMs = Math.min(jwtExpiry ? Date.parse(jwtExpiry) : Date.now(), session.expiresAt.getTime());
+  response.cookie('access_token', token, { ...common, path: '/api/v1', maxAge: Math.min(900_000, remaining) });
   response.cookie('refresh_token', session.refreshToken, { ...common, path: '/api/v1/auth', maxAge: remaining });
   response.clearCookie('csrf_nonce', { ...common, path: '/api/v1' });
+  return { access_expires_at: new Date(accessExpiryMs).toISOString(), session_expires_at: session.expiresAt.toISOString(), server_time: new Date().toISOString() };
 }
 
 function clearCookies(request: Request, response: Response, config: AuthConfig) {
@@ -77,15 +81,15 @@ export function authRouter(config: AuthConfig, store: AuthStore) {
       }
       response.status(401).json({ error: { code: 'INVALID_CREDENTIALS', message: 'Invalid credentials' } }); return;
     }
-    setCookies(request, response, result.session, config);
-    response.json({ user: publicUser(result.session.user) });
+    const timing = setCookies(request, response, result.session, config);
+    response.json({ user: publicUser(result.session.user), ...timing });
   });
   router.post('/api/v1/auth/refresh', refreshIpLimiter, async (request, response) => {
     const token: unknown = request.cookies?.refresh_token;
     const session = typeof token === 'string' ? await store.refresh(token) : null;
     if (!session) { clearCookies(request, response, config); response.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } }); return; }
-    setCookies(request, response, session, config);
-    response.json({ user: publicUser(session.user) });
+    const timing = setCookies(request, response, session, config);
+    response.json({ user: publicUser(session.user), ...timing });
   });
   router.post('/api/v1/auth/logout', async (request, response) => {
     const token: unknown = request.cookies?.refresh_token;
@@ -95,8 +99,12 @@ export function authRouter(config: AuthConfig, store: AuthStore) {
     clearCookies(request, response, config);
     response.sendStatus(204);
   });
-  router.get('/api/v1/auth/me', requireSession(config, store.lookup), (_request, response) => {
-    response.json({ user: publicUser(response.locals.user as AuthenticatedUser) });
+  router.get('/api/v1/auth/me', requireSession(config, store.lookup), (request, response) => {
+    const user = response.locals.user as AuthenticatedUser;
+    const access = typeof request.cookies?.access_token === 'string' ? accessTokenExpiresAt(request.cookies.access_token, config) : null;
+    const session = user.sessionExpiresAt;
+    const effective = access ? new Date(Math.min(Date.parse(access), session?.getTime() ?? Infinity)).toISOString() : null;
+    response.json({ user: publicUser(user), ...(effective ? { access_expires_at: effective } : {}), ...(session ? { session_expires_at: session.toISOString() } : {}), server_time: new Date().toISOString() });
   });
   return router;
 }

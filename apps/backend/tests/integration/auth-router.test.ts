@@ -63,7 +63,13 @@ it('sets scoped HTTP-only cookies and rotates the CSRF nonce after login', async
     const result = await fetch(`${base}/api/v1/auth/login`, { method: 'POST', headers: { origin: 'http://localhost:5173', cookie, 'content-type': 'application/json', 'x-csrf-token': token }, body: JSON.stringify({ employee_id: '00001', password: 'test-password' }) });
     assert.equal(result.status, 200);
     assert.equal(result.headers.get('cache-control'), 'no-store');
-    assert.deepEqual(await result.json(), { user: { user_id: '2', employee_id: '00001', full_name: 'Viewer', role: 'viewer', is_active: true } });
+    const payload = await result.json() as { user: { user_id: string; employee_id: string; full_name: string; role: string; is_active: boolean }; access_expires_at: string; session_expires_at: string; server_time: string };
+    assert.deepEqual(payload.user, { user_id: '2', employee_id: '00001', full_name: 'Viewer', role: 'viewer', is_active: true });
+    const accessTtl=Date.parse(payload.access_expires_at)-Date.parse(payload.server_time);
+    const sessionTtl=Date.parse(payload.session_expires_at)-Date.parse(payload.server_time);
+    assert.ok(accessTtl>12*60_000 && accessTtl<=900_000, 'JWT expiry metadata is measured against the server, not the browser clock');
+    assert.ok(sessionTtl>7*3600_000 && sessionTtl<=8*3600_000, 'absolute session expiry remains eight hours');
+    assert.ok(payload.access_expires_at && payload.session_expires_at && payload.server_time);
     const cookies = result.headers.getSetCookie();
     assert.ok(cookies.some((item) => item.startsWith('access_token=') && item.includes('HttpOnly') && item.includes('Path=/api/v1;')));
     assert.ok(cookies.some((item) => item.startsWith('refresh_token=') && item.includes('HttpOnly') && item.includes('Path=/api/v1/auth;')));
@@ -179,4 +185,44 @@ it('limits repeated failed refresh requests independently of Login cooldown and 
   const login=await fetch(base+'/api/v1/auth/login',{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({employee_id:'00001',password:'incorrect'})});
   assert.equal(login.status,401,'The refresh limiter must not cause Login lockout');
  } finally {await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+});
+
+it('exposes only non-secret time metadata on authenticated refresh and me without extending absolute expiry',async()=>{
+  const user={userId:'2',employeeId:'00001',fullName:'Viewer',role:'viewer' as const,isActive:true};
+  const fixedExpiry=new Date(Date.now()+8*3600_000);
+  const store:AuthStore={
+    login:async()=>({user,sessionId:'session-qa',refreshToken:'qa-refresh',expiresAt:fixedExpiry}),
+    refresh:async()=>({user,sessionId:'session-qa',refreshToken:'qa-rotated-refresh',expiresAt:fixedExpiry}),
+    logout:async()=>{},
+    lookup:async()=>({...user,sessionExpiresAt:fixedExpiry}),
+  };
+  const config={origin:'http://localhost:5173',csrfSecret:'b'.repeat(64),secure:false,accessSecret:'a'.repeat(64),issuer:'issuer',audience:'audience'};
+  const app=express();app.use(express.json());app.use(authRouter(config,store));
+  const server=app.listen(0,'127.0.0.1');await once(server,'listening');
+  const base='http://127.0.0.1:'+(server.address() as AddressInfo).port;
+  try{
+    const csrf=await fetch(base+'/api/v1/auth/csrf',{headers:{cookie:'refresh_token=session-qa.qa-refresh'}});
+    const token=(await csrf.json() as {csrfToken:string}).csrfToken;
+    const nonce=csrf.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(nonce);
+    const refreshed=await fetch(base+'/api/v1/auth/refresh',{method:'POST',headers:{origin:config.origin,cookie:'refresh_token=session-qa.qa-refresh; '+nonce,'x-csrf-token':token}});
+    assert.equal(refreshed.status,200);
+    const body=await refreshed.json() as Record<string,unknown>;
+    assert.deepEqual(body.user,{user_id:'2',employee_id:'00001',full_name:'Viewer',role:'viewer',is_active:true});
+    assert.equal(body.session_expires_at,fixedExpiry.toISOString());
+    assert.ok(typeof body.server_time==='string'&&typeof body.access_expires_at==='string');
+    assert.equal(Object.prototype.hasOwnProperty.call(body,'refresh_token'),false);
+    assert.equal(Object.prototype.hasOwnProperty.call(body,'access_token'),false);
+    const accessCookie=refreshed.headers.getSetCookie().find(c=>c.startsWith('access_token='))?.split(';')[0];
+    assert.ok(accessCookie);
+    const me=await fetch(base+'/api/v1/auth/me',{headers:{cookie:accessCookie}});
+    assert.equal(me.status,200);
+    const meBody=await me.json() as Record<string,unknown>;
+    assert.equal(meBody.session_expires_at,fixedExpiry.toISOString());
+    assert.ok(Date.parse(String(meBody.access_expires_at))<=Date.parse(String(meBody.session_expires_at)));
+    assert.equal(meBody.server_time===undefined,false);
+    assert.equal(me.headers.get('cache-control'),'no-store');
+  }finally{
+    await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+  }
 });
