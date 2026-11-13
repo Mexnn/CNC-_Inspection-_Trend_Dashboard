@@ -51,6 +51,31 @@ export function liveSql(section: Section): string {
     [`(${nonFinite(p.min)} OR ${nonFinite(p.max)} OR ${quote(p.min)} > ${quote(p.max)})`]).join(' OR ') || 'false';
   const invalidMeasurements = mapping.points.flatMap(p => p.kind === 'choice' ? [] :
     [nonFinite(p.actual)]).join(' OR ') || 'false';
+  // PROPOSED: rank only keys + completeness, then fetch measurement payload for 30 rows.
+  if (section === 'arm') {
+    const keys = `BTRIM(${quote(mapping.model)}),BTRIM(${quote(mapping.serial)})`;
+    return `WITH ranked AS (
+      SELECT DISTINCT ON (${keys}) rep_top_id,sys_regist_time,
+        BTRIM(${quote(mapping.serial)}) AS serial,
+        BTRIM(${quote(mapping.model)}) AS model,
+        (${mapping.points.map(p => complete(p, section)).join(' AND ')}) AS is_complete
+      FROM ${mapping.table}
+      WHERE sys_regist_time IS NOT NULL
+        AND NULLIF(BTRIM(${quote(mapping.serial)}),'') IS NOT NULL
+        AND NULLIF(BTRIM(${quote(mapping.model)}),'') IS NOT NULL
+      ORDER BY ${keys},sys_regist_time DESC,rep_top_id DESC
+    ), selected AS (
+      SELECT * FROM ranked WHERE is_complete IS TRUE
+      ORDER BY sys_regist_time DESC,rep_top_id DESC LIMIT 30
+    )
+    SELECT selected.rep_top_id::text,selected.serial,selected.model,
+      to_char(selected.sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,
+      ARRAY_REMOVE(ARRAY[${ngFlags}],NULL)::text[] AS ng_point_ids,
+      (${invalidFlags}) AS invalid_bounds,
+      (${invalidMeasurements}) AS invalid_measurement
+    FROM selected JOIN ${mapping.table} src ON src.rep_top_id=selected.rep_top_id
+    ORDER BY selected.sys_regist_time,selected.rep_top_id`;
+  }
   return `WITH ranked AS (
     SELECT ${columns}, BTRIM(${quote(mapping.serial)}) AS serial,
       BTRIM(${quote(mapping.model)}) AS model,
