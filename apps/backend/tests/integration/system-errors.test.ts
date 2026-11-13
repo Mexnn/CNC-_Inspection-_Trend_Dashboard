@@ -19,6 +19,7 @@ test('system-errors reporting is admin-only, read-only and validates filters',as
   role='admin';alive=false;assert.equal((await fetch(base,{headers})).status,401);alive=true;
   for(const query of ['?limit=0','?limit=101','?source=unknown','?severity=warning&unexpected=1','?cursor=-1','?page=0','?page=-1','?page=abc','?page=1&cursor=12','?from=2026-10-31&to=2026-10-01'])assert.equal((await fetch(base+query,{headers})).status,400,query);
   assert.equal(queries,0);
+  assert.equal((await fetch(base+'/overview',{headers})).status,503,'legacy stores without overview must fail safely, not bypass Admin auth');
   const result=await fetch(base+'?limit=25&source=backend',{headers});assert.equal(result.status,200);
   const body=await result.json() as {data:{items:SystemErrorRecord[];next_cursor:string|null}};assert.equal(body.data.items[0].error_log_id,'12');
   const numbered=await fetch(base+'?page=2',{headers});assert.equal(numbered.status,200);

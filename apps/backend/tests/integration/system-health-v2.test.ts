@@ -37,7 +37,9 @@ test('V2 repository paginates on server using the selected event view, not the c
   count:async (args?:unknown)=>{whereSamples.push(args);return countFor(args as Parameters<typeof countFor>[0]);},
   findMany:async(args:unknown)=>{whereSamples.push(args);return [row];},
   findUnique:async()=>row,
- }};
+ },
+ $queryRaw:async()=>[{ready:true}]
+ };
  const repo=createSystemErrorRepository(fake as never);
  const a=await repo.list({view:'attention',page:1,limit:25});
  assert.equal(a.total_items,15);
@@ -63,7 +65,7 @@ test('V2 repository paginates on server using the selected event view, not the c
  assert.equal(overview.critical,3);
  assert.equal(overview.services.backend,'responding');
  assert.equal(overview.services.database,'responding');
- assert.equal(overview.services.worker,'unknown','do not invent a Worker heartbeat');
+ assert.equal(overview.services.worker,'ready','only both live PostgreSQL readiness/leader locks prove Worker readiness');
  assert.equal(overview.sample_size,1);
  assert.deepEqual(overview.patterns.map(p=>[p.error_code,p.count]),[['UNAUTHENTICATED',1]]);
 });
@@ -75,7 +77,7 @@ test('V2 overview requires a live Admin session and does not allow query paramet
  const store:SystemErrorStore={
   list:async()=>({items:[],next_cursor:null,total_items:0,total_pages:1,page:1,page_size:15}),
   detail:async()=>null,
-  overview:async()=>{calls++;return overview;}
+  overview:async function(this:SystemErrorStore){assert.equal(this,store,'overview callback must retain repository instance binding');calls++;return overview;}
  };
  const app=createApp([systemErrorsRouter(config,async()=>({userId:'1',employeeId:'00001',fullName:'QA',role,isActive:true}),store)]);
  const server=app.listen(0,'127.0.0.1');await once(server,'listening');
@@ -96,4 +98,18 @@ test('V2 overview requires a live Admin session and does not allow query paramet
   assert.deepEqual(payload.data,overview);
   assert.equal(calls,1);
  }finally{await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
+});
+
+test('Worker readiness is explicitly not-ready without both locks, and unknown on probe failure',async()=>{
+ const fake={
+  systemErrorLog:{
+   count:async()=>0,
+   findMany:async()=>[],
+  },
+  $queryRaw:async()=>[{ready:false}],
+ };
+ const repo=createSystemErrorRepository(fake as never);
+ assert.equal((await repo.overview!()).services.worker,'not_ready');
+ fake.$queryRaw=async()=>{throw Error('permission unavailable');};
+ assert.equal((await repo.overview!()).services.worker,'unknown');
 });

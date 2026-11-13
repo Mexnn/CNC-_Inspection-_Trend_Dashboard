@@ -83,11 +83,11 @@ export function SystemErrorsPage({onExpired}:{onExpired:()=>void}){
    <div className="system-health-cards">
     <div className="system-health-card"><Server size={20}/><span>Backend API</span><strong>{overview?.services.backend==='responding'?'ตอบสนอง':'ยังยืนยันไม่ได้'}</strong></div>
     <div className="system-health-card"><Database size={20}/><span>PostgreSQL</span><strong>{overview?.services.database==='responding'?'อ่านข้อมูลได้':'ยังยืนยันไม่ได้'}</strong></div>
-    <div className="system-health-card"><HardDrive size={20}/><span>Import Worker</span><strong>{overview?.services.worker==='responding'?'ตอบสนอง':'ยังยืนยันไม่ได้'}</strong></div>
+    <div className="system-health-card"><HardDrive size={20}/><span>Import Worker</span><strong>{overview?.services.worker==='ready'?'พร้อมรับงาน (ยืนยัน Lock)':overview?.services.worker==='not_ready'?'ไม่พบ Worker พร้อมรับงาน':'ยังยืนยันไม่ได้'}</strong></div>
     <div className="system-health-card"><ShieldAlert size={20}/><span>ประวัติที่ควรตรวจสอบ</span><strong>{overview?overview.attention.toLocaleString('th-TH'):'—'}</strong></div>
     <div className="system-health-card"><AlertCircle size={20}/><span>Critical ในประวัติ</span><strong>{overview?overview.critical.toLocaleString('th-TH'):'—'}</strong></div>
    </div>
-   <p className="system-health-note">จำนวนเป็นประวัติสะสม ไม่ยืนยันว่าเหตุการณ์ยังดำเนินอยู่ · Worker ยังไม่มี Health Probe ที่ยืนยันได้ · เวลาในฐานข้อมูลอยู่ระหว่างตรวจสอบความคลาดเคลื่อน</p>
+   <p className="system-health-note">จำนวนเป็นประวัติสะสม ไม่ยืนยันว่าเหตุการณ์ยังดำเนินอยู่ · สถานะ Worker ตรวจจาก Leader + Readiness Lock ของ PostgreSQL ไม่ใช่การรับรองว่าทุก Import สำเร็จ · เวลาบันทึกก่อนการแก้ Prisma UTC อาจคลาดเคลื่อน 7 ชั่วโมง · ไม่ปรับประวัติย้อนหลังโดยอัตโนมัติ</p>
    {!!overview?.patterns?.length && <div className="system-health-patterns">
     <h3>รูปแบบเหตุการณ์ที่พบซ้ำ <small>จาก {overview.sample_size} รายการล่าสุด ไม่ใช่จำนวนทั้งฐานข้อมูล</small></h3>
     <div className="system-health-pattern-list">{overview.patterns.map(pattern=><div className="system-health-pattern" key={pattern.error_code+pattern.source+(pattern.path??'')}>

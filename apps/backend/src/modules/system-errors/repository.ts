@@ -1,10 +1,11 @@
 import type { PrismaClient } from '../../generated/prisma/client.js';
+import { IMPORT_LEADER_LOCK, IMPORT_READY_LOCK } from '../user-import/reconcile.js';
 import {classifyIncident, routineAuthCheck, type IncidentCategory, type IncidentPriority, type IncidentView} from './classification.js';
 export type ErrorFilters = { view?:IncidentView; severity?:'warning'|'error'|'critical'; source?:'frontend'|'backend'|'database'|'worker'; error_code?:string; from?:string; to?:string; cursor?:string; page?:number; limit:number };
 export type ErrorRecord = { error_log_id:string; occurred_at:string; severity:string; source:string; error_code:string|null; message_th:string; request_id:string|null; page_path:string|null; http_status:number|null; safe_context:Record<string,string|boolean>|null; category:IncidentCategory; priority:IncidentPriority };
 export type ErrorListResult = {items:ErrorRecord[];next_cursor:string|null;total_items?:number;total_pages?:number;page?:number;page_size?:number};
 export type SystemHealthPattern = {error_code:string; source:string; path:string|null; count:number; category:IncidentCategory; priority:IncidentPriority};
-export type SystemHealthOverview = { total:number; attention:number; routine_auth:number; critical:number; checked_at:string; services:{backend:'responding'; database:'responding'; worker:'unknown'}; sample_size:number; patterns:SystemHealthPattern[] };
+export type SystemHealthOverview = { total:number; attention:number; routine_auth:number; critical:number; checked_at:string; services:{backend:'responding'; database:'responding'; worker:'ready'|'not_ready'|'unknown'}; sample_size:number; patterns:SystemHealthPattern[] };
 export interface SystemErrorStore { list(filters:ErrorFilters):Promise<ErrorListResult>; detail(id:string):Promise<ErrorRecord|null>; overview?():Promise<SystemHealthOverview>; }
 // SQL NOT over nullable columns yields UNKNOWN. Explicit NULL branches retain Worker/Frontend incidents.
 export const attentionWhere = {OR:[{NOT:routineAuthCheck},{errorCode:null},{pagePath:null},{httpStatus:null}]};
@@ -69,7 +70,23 @@ export function createSystemErrorRepository(db:PrismaClient):SystemErrorStore{
     else groups.set(key,{error_code,source,path,count:1,...classifyIncident({errorCode:error_code,source,pagePath:path,severity:entry.severity,httpStatus:entry.httpStatus})});
    }
    const patterns=[...groups.values()].sort((a,b)=>b.count-a.count||a.error_code.localeCompare(b.error_code)).slice(0,5);
-   return {total,attention,routine_auth,critical,checked_at:new Date().toISOString(),services:{backend:'responding',database:'responding',worker:'unknown'},sample_size:latest.length,patterns};
+   // The Worker publishes both advisory locks only after startup reconciliation and readiness.
+   // One live PID must hold leader+ready; no database writes or fabricated "green" heartbeat.
+   let worker:'ready'|'not_ready'|'unknown';
+   try {
+    const locks=await db.$queryRaw<{ready:boolean}[]>`
+     SELECT EXISTS (
+      SELECT 1 FROM pg_locks readiness
+      JOIN pg_locks leader ON leader.pid=readiness.pid
+       AND leader.database=readiness.database AND leader.locktype='advisory'
+       AND leader.granted AND leader.classid=0 AND leader.objid=${IMPORT_LEADER_LOCK}::oid AND leader.objsubid=1
+      WHERE readiness.locktype='advisory' AND readiness.granted
+       AND readiness.classid=0 AND readiness.objid=${IMPORT_READY_LOCK}::oid AND readiness.objsubid=1
+       AND readiness.database=(SELECT oid FROM pg_database WHERE datname=current_database())
+     ) AS ready`;
+    worker=locks[0]?.ready===true?'ready':locks[0]?.ready===false?'not_ready':'unknown';
+   } catch { worker='unknown'; }
+   return {total,attention,routine_auth,critical,checked_at:new Date().toISOString(),services:{backend:'responding',database:'responding',worker},sample_size:latest.length,patterns};
   }
  };
 }
