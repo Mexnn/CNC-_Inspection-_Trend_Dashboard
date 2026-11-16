@@ -66,6 +66,28 @@ it('rises to 1 for NG and returns to 0 without reclassifying valid results',()=>
   expect(html.match(/live-trend-edge is-ok/g)).toHaveLength(1);
 });
 
+it('draws A+ original diagonal segments with restrained NG emphasis and separate real markers',()=>{
+  const rows=[vehicle(1,'ok'),vehicle(2,'ng',[point]),vehicle(3,'ng',[point]),vehicle(4,'ok')];
+  const html=renderToStaticMarkup(<DefectTrendChart section="arm" vehicles={rows} onSelect={()=>{}}/>);
+  const edges=[...html.matchAll(/<line class="live-trend-edge [^"]+"[^>]*>/g)].map(match=>match[0]);
+  expect(edges).toHaveLength(3);
+  expect(edges[0]).toMatch(/class="live-trend-edge is-ng"[^>]*y1="118"[^>]*y2="22"/);
+  expect(edges[1]).toMatch(/class="live-trend-edge is-ng"[^>]*y1="22"[^>]*y2="22"/);
+  expect(edges[2]).toMatch(/class="live-trend-edge is-ng"[^>]*y1="22"[^>]*y2="118"/);
+  expect(html).not.toContain('live-trend-step-segment');
+  expect(html.match(/class="live-trend-point /g)).toHaveLength(4);
+  expect(html).not.toContain('live-trend-counts');
+});
+
+it('keeps unknown points separate from A+ line segments without adding summary chips',()=>{
+  const html=renderToStaticMarkup(<DefectTrendChart section="center"
+    vehicles={[vehicle(1,'ng',[point]),vehicle(2,'unknown'),vehicle(3,'ok')]} onSelect={()=>{}}/>);
+  expect(html).not.toContain('class="live-trend-edge');
+  expect(html).toContain('class="live-trend-point is-unknown"');
+  expect(html).toContain('! = ข้อมูลการตรวจผิดปกติ (ไม่ใช่ 0/1)');
+  expect(html).not.toContain('live-trend-counts');
+});
+
 it('leaves malformed MIN/MAX out of 0/1 and breaks chart lines across it',()=>{
   const html=renderToStaticMarkup(<DefectTrendChart section="center"
     vehicles={[vehicle(1,'ok'),vehicle(2,'unknown'),vehicle(3,'ng',[point])]} onSelect={()=>{}}/>);

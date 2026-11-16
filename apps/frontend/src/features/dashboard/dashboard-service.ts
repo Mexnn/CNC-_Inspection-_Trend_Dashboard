@@ -2,6 +2,7 @@ import { accountService, ApiError } from '../../lib/account-service';
 import { reportClientError } from '../../lib/client-telemetry';
 import type { DashboardResult, RangeResult, CalendarDay, PeriodAvailability, Point, Section, SectionId } from './dashboard-types';
 import type { LiveSnapshot } from '../live/live-types';
+import type { DistributionGroupOption, DistributionSnapshot } from '../process-capability/distribution-types';
 export class DashboardError extends Error {
  constructor(public readonly status:number, public readonly code:string, public readonly requestId:string | null, message:string) { super(message); }
 }
@@ -34,6 +35,8 @@ export function createDashboardService(fetcher:typeof fetch=fetch) {
   calendarMonth:async(section:SectionId,month:string,signal:AbortSignal)=>(await get<{days:CalendarDay[]}>('calendar-month',{section,month},signal)).days,
   periodAvailability:(section:SectionId,from:string,to:string,signal:AbortSignal)=>get<PeriodAvailability>('period-availability',{section,from,to},signal),
   models:async(section:SectionId,date:string,signal:AbortSignal)=>(await get<{models:string[]}>('models',{section,date},signal)).models,
+  distributionGroups:async(section:'center'|'arm',signal:AbortSignal)=>(await get<{groups:DistributionGroupOption[]}>('distribution-groups',{section},signal)).groups,
+  distribution:(section:'center'|'arm',date:string,model:string,signal:AbortSignal)=>get<DistributionSnapshot>('distribution',{section,date,model},signal),
   points:async(section:SectionId,signal:AbortSignal)=>(await get<{points:Point[]}>('points',{section},signal)).points,
   result:(section:SectionId,date:string,model:string,point_id:string,signal:AbortSignal)=>get<DashboardResult>('result',{section,date,model,point_id},signal),
   modelsRange:async(section:SectionId,from:string,to:string,signal:AbortSignal)=>(await get<{models:string[]}>('models-range',{section,from,to},signal)).models,

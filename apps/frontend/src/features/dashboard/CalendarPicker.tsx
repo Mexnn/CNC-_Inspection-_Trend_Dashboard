@@ -7,6 +7,7 @@ type Props = {
  section: SectionId | ''; months: string[]; period: PeriodMode; from: string; to: string;
  onRange: (mode: PeriodMode, from: string, to: string) => void;
  onSessionExpired: () => void;
+ dayOnly?: boolean;
 };
 export const calendarLabels: Record<PeriodMode, string> = {
  day: 'รายวัน', week: 'รายสัปดาห์', month: 'รายเดือน', custom: 'กำหนดเอง',
@@ -80,7 +81,7 @@ export function CalendarPicker(p: Props) {
  },[openedWithSection,p.section,visibleMonth,retry,p.onSessionExpired]);
  const openPicker = () => {
   if (open) {setOpen(false);return;}
-  setMode(p.period);setAnchor(p.from);setStart(p.from);setEnd(p.to);
+  setMode(p.dayOnly?'day':p.period);setAnchor(p.from);setStart(p.from);setEnd(p.to);
   setChooseEnd(false);setInspected('');
   setVisibleMonth(p.from.slice(0,7)||p.months[0]||asISO(new Date()).slice(0,7));
   setOpen(true);
@@ -108,11 +109,11 @@ export function CalendarPicker(p: Props) {
   </button>
   {open && <div className="calendar-popover" role="dialog" aria-label="เลือกวันที่และช่วงเวลา">
    <strong>เลือกช่วงเวลาการตรวจ</strong>
-   <div className="period-options" role="group" aria-label="รูปแบบช่วงเวลา">
+   {!p.dayOnly && <div className="period-options" role="group" aria-label="รูปแบบช่วงเวลา">
     {(['day','week','month','custom'] as const).map(item=>
      <button type="button" key={item} className={mode===item?'selected':''}
       aria-pressed={mode===item} onClick={()=>setMode(item)}>{calendarLabels[item]}</button>)}
-   </div>
+   </div>}
    <div className="calendar-month-toolbar">
     <button type="button" aria-label="เดือนก่อนหน้า" onClick={()=>setVisibleMonth(changeMonth(visibleMonth,-1))}><ChevronLeft size={18}/></button>
     <strong>{monthNames[month-1]} {year+543}</strong>

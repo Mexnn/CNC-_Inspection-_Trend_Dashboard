@@ -1,0 +1,82 @@
+import { registry, type Point, type Section } from './point-registry.js';
+import { selectionSql } from './repository.js';
+import type { ReadDatabase } from './contracts.js';
+
+type Measurement=Extract<Point,{kind:'measurement'}>;
+export type DistributionSection=Section;
+type GroupDefinition={id:string;label:string;components:Array<{id:string;label:string}>};
+
+const measurements:Record<Section,Measurement[]> = {
+  center:registry.center.points.filter((p):p is Measurement=>p.kind==='measurement'),
+  arm:registry.arm.points.filter((p):p is Measurement=>p.kind==='measurement'),
+};
+function component(section:Section,id:string,label:string){
+  if(!measurements[section].some(p=>p.point_id===id))
+    throw new Error('Unmapped distribution measurement: '+section+'/'+id);
+  return {id,label};
+}
+function pointLabel(section:Section,id:string){
+  const p=measurements[section].find(point=>point.point_id===id);
+  if(!p)throw new Error('Missing mapped source inspection: '+section+'/'+id);
+  return p.label.split(' — ')[0];
+}
+export const distributionGroups:GroupDefinition[]=[
+ {id:'c5',label:pointLabel('center','c5_x'),components:[component('center','c5_x','X'),component('center','c5_y','Y')]},
+ {id:'c6_1',label:pointLabel('center','c6_1_lh'),components:[component('center','c6_1_lh','LH'),component('center','c6_1_rh','RH')]},
+ {id:'c6_2',label:pointLabel('center','c6_2_thickness'),components:[component('center','c6_2_thickness','ความหนา')]},
+ {id:'c7',label:pointLabel('center','c7_lh'),components:[component('center','c7_lh','LH'),component('center','c7_rh','RH')]},
+];
+export const armDistributionGroups:GroupDefinition[]=[
+ ...['Top boss','Idler boss','Center boss','Bracket A','Bracket B'].map((_,i)=>{
+  const id='a'+(i+1),first=id+'_lh_x';
+  return {id,label:pointLabel('arm',first),components:[
+   component('arm',id+'_lh_x','LH · X'),component('arm',id+'_lh_y','LH · Y'),
+   component('arm',id+'_rh_x','RH · X'),component('arm',id+'_rh_y','RH · Y'),
+  ]};
+ }),
+ ...[6,7,8].map(i=>{const id='a'+i+'_width';return {id:'a'+i,label:pointLabel('arm',id),components:[component('arm',id,'ความกว้าง')]};}),
+ ...[9,10,11].map(i=>{const id='a'+i;return {id,label:pointLabel('arm',id+'_gap_lh'),components:[
+  component('arm',id+'_gap_lh','LH'),component('arm',id+'_gap_rh','RH'),
+ ]};}),
+];
+for(const section of ['center','arm'] as const){
+ const selected=(section==='center'?distributionGroups:armDistributionGroups).flatMap(g=>g.components.map(p=>p.id));
+ const all=measurements[section].map(p=>p.point_id);
+ if(selected.length!==all.length||new Set(selected).size!==all.length||all.some(id=>!selected.includes(id)))
+  throw new Error('Distribution group/registry mismatch: '+section);
+}
+
+export type DistributionSnapshot={
+ section:Section;date:string;model:string;count:number;
+ vehicles:Array<{reportId:string;serial:string;registeredAt:string}>;
+ groups:Array<{id:string;label:string;components:Array<{id:string;label:string;
+  samples:Array<{reportId:string;actual:string|null;min:string|null;std:string|null;max:string|null}>;
+ }>;}>;
+};
+const quote=(column:string)=>'"'+column+'"';
+export function createDistributionRepository(db:ReadDatabase){
+ return {
+  groups:(section:Section)=>section==='center'?distributionGroups:armDistributionGroups,
+  async snapshot(section:Section,date:string,model:string):Promise<DistributionSnapshot>{
+   const points=measurements[section];
+   const projections=points.flatMap((point,i)=>[
+    `${quote(point.actual)}::text AS a${i}`,
+    `${quote(point.min)}::text AS lo${i}`,
+    `${quote(point.std)}::text AS st${i}`,
+    `${quote(point.max)}::text AS hi${i}`,
+   ]);
+   const sql=selectionSql(section)+
+    ` SELECT rep_top_id::text AS report_id,serial,to_char(sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,${projections.join(',')} FROM selected ORDER BY sys_regist_time ASC,rep_top_id ASC`;
+   const rows=await db.query<Record<string,string|null>>(sql,[date,model]);
+   const vehicles=rows.map(row=>({reportId:String(row.report_id),serial:String(row.serial),registeredAt:String(row.registered_at_local)}));
+   const groups=this.groups(section).map(group=>({...group,components:group.components.map(component=>{
+    const index=points.findIndex(point=>point.point_id===component.id);
+    return {...component,samples:rows.map(row=>({
+     reportId:String(row.report_id),actual:row['a'+index]??null,
+     min:row['lo'+index]??null,std:row['st'+index]??null,max:row['hi'+index]??null,
+    }))};
+   })}));
+   return {section,date,model,count:vehicles.length,vehicles,groups};
+  },
+ };
+}

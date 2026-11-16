@@ -6,6 +6,7 @@ import type { AccessConfig } from '../auth/security.js';
 import { registry, type Section } from './point-registry.js';
 import { createDashboardService } from './service.js';
 import { createLiveRepository } from './live-repository.js';
+import { createDistributionRepository } from './distribution-repository.js';
 import type { ReadDatabase } from './contracts.js';
 import type { SafeIncident } from '../system-errors/logger.js';
 const section=z.enum(['center','arm','boom']);
@@ -16,7 +17,7 @@ const rangeBase=z.strictObject({section,from:date,to:date});
 const rangeQuery=rangeBase.extend({model:z.string().trim().min(1).max(300),point_id:z.string().min(1).max(80)});
 const rangeValid=(from:string,to:string)=>{const days=(Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000;return days>=0&&days<366;};
 export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:ReadDatabase){
- const router=Router(),service=createDashboardService(db),live=createLiveRepository(db);
+ const router=Router(),service=createDashboardService(db),live=createLiveRepository(db),distribution=createDistributionRepository(db);
  router.use('/api/v1/dashboard',(request,response,next)=>{
   response.locals.requestId=randomUUID();response.set('Cache-Control','no-store');
   const json=response.json.bind(response);
@@ -42,6 +43,22 @@ export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:Read
     response.locals.systemIncidentRecorded=true;
     void (writer as (incident:SafeIncident)=>Promise<void>)(incident).catch(()=>{process.stderr.write(JSON.stringify({event:'DASHBOARD_QUERY_FAILED',request_id:requestId})+'\\n');});
    } else process.stderr.write(JSON.stringify({event:'DASHBOARD_QUERY_FAILED',request_id:requestId})+'\\n');
+   response.status(500).json({error:{code:'DASHBOARD_QUERY_FAILED'}});
+  }
+ });
+ // Authenticated read-only Distribution: owner-approved CENTER + ARM, no Source writes.
+ router.get('/api/v1/dashboard/distribution-groups',(request,response)=>{
+  const parsed=z.strictObject({section:z.enum(['center','arm'])}).safeParse(request.query);
+  if(!parsed.success){response.status(422).json({error:{code:'SECTION_NOT_AVAILABLE'}});return;}
+  response.json({data:{groups:distribution.groups(parsed.data.section)},meta:{request_id:response.locals.requestId}});
+ });
+ router.get('/api/v1/dashboard/distribution',async(request,response)=>{
+  const parsed=z.strictObject({section:z.enum(['center','arm']),date,model:z.string().trim().min(1).max(300)}).safeParse(request.query);
+  if(!parsed.success){response.status(400).json({error:{code:'INVALID_QUERY'}});return;}
+  try{
+   const {section:selected,date:day,model}=parsed.data;
+   response.json({data:await distribution.snapshot(selected,day,model),meta:{request_id:response.locals.requestId}});
+  }catch{
    response.status(500).json({error:{code:'DASHBOARD_QUERY_FAILED'}});
   }
  });

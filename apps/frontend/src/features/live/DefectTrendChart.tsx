@@ -53,7 +53,7 @@ export function DefectTrendChart({ section, vehicles, selectedId, rankingHighlig
               const previous = vehicles[index];
               if (defectValue(previous.status) === null || defectValue(vehicle.status) === null) return null;
               return <line key={`edge-${previous.rep_top_id}-${vehicle.rep_top_id}`}
-                className={previous.status === 'ng' || vehicle.status === 'ng' ? 'live-trend-edge is-ng' : 'live-trend-edge is-ok'}
+                className={`live-trend-edge ${previous.status === 'ng' || vehicle.status === 'ng' ? 'is-ng' : 'is-ok'}`}
                 x1={xFraction(index, vehicles.length) * PLOT_WIDTH} y1={yPosition(previous.status)}
                 x2={xFraction(index + 1, vehicles.length) * PLOT_WIDTH} y2={yPosition(vehicle.status)}/>;
             })}
