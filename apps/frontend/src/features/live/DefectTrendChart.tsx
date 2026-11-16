@@ -1,4 +1,5 @@
 import type { LiveVehicle } from './live-types';
+import './defect-trend-axes.css';
 
 type Section = 'center' | 'arm';
 
@@ -33,7 +34,7 @@ export function DefectTrendChart({ section, vehicles, selectedId, rankingHighlig
   return <div className={`live-trend-wrap${rankingHighlightedId && vehicles.some(vehicle => vehicle.rep_top_id === rankingHighlightedId) ? ' is-ranking-focused' : ''}`}>
     <div className="live-trend-intro">
       <strong>Defect Monitoring · ผลตรวจตามเบอร์รถ</strong>
-      <span>แกน Y: 0 ปกติ / 1 พบ Defect</span>
+      <span><b className="live-trend-axis-title">แกน Y · สถานะ</b> แกน Y: 0 ปกติ / 1 พบ Defect</span>
     </div>
     <div className="live-trend-frame" role="group"
       aria-label={`${section.toUpperCase()} กราฟผลตรวจ 30 เบอร์รถล่าสุด แสดงครบในกรอบเดียว`}>
@@ -46,6 +47,7 @@ export function DefectTrendChart({ section, vehicles, selectedId, rankingHighlig
           <svg className="live-trend-svg" width="100%" height={GRAPH_HEIGHT}
             viewBox={`0 0 ${PLOT_WIDTH} ${GRAPH_HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
             <line className="live-trend-guide" x1="0" y1={PLOT_TOP} x2={PLOT_WIDTH} y2={PLOT_TOP}/>
+            <line className="live-trend-y-axis" x1="0" y1={PLOT_TOP} x2="0" y2={PLOT_BOTTOM}/>
             <line className="live-trend-axis" x1="0" y1={PLOT_BOTTOM} x2={PLOT_WIDTH} y2={PLOT_BOTTOM}/>
             {vehicles.slice(1).map((vehicle, index) => {
               const previous = vehicles[index];
@@ -85,7 +87,7 @@ export function DefectTrendChart({ section, vehicles, selectedId, rankingHighlig
       <span><i className="live-legend-dot is-ng"/>1 = พบ Defect (NG)</span>
       {vehicles.some(vehicle => vehicle.status === 'unknown') &&
         <span><i className="live-legend-dot is-unknown"/>! = ข้อมูลการตรวจผิดปกติ (ไม่ใช่ 0/1)</span>}
-      <small>เบอร์รถ (Serial) · เก่า → ใหม่ · กดจุดเพื่อดูรายละเอียด</small>
+      <small>แกน X · เบอร์รถ (Serial) · เก่า → ใหม่ · กดจุดเพื่อดูรายละเอียด</small>
     </div>
   </div>;
 }
