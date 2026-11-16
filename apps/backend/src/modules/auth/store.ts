@@ -22,7 +22,8 @@ export async function createAuthStore(db: PrismaClient): Promise<AuthStore> {
     lookup: async (userId, sessionId) => {
       if (!/^[1-9][0-9]{0,18}$/.test(userId) || !/^[0-9a-f-]{36}$/.test(sessionId)) return null;
       const session = await db.userSession.findFirst({ where: { sessionId, userId: BigInt(userId), revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true } }, include: { user: true } });
-      return session ? publicUser(session.user) : null;
+      const user = session ? publicUser(session.user) : null;
+      return user && session ? { ...user, sessionExpiresAt: session.expiresAt } : null;
     },
     login: async (employeeId, password) => {
       const user = await db.user.findUnique({ where: { username: employeeId } });

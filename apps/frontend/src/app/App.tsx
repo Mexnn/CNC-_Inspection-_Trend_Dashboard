@@ -11,6 +11,7 @@ import { UserImportHistory } from '../features/user-import/UserImportHistory';
 import { UserImportDetail } from '../features/user-import/UserImportDetail';
 import { SystemErrorsPage } from '../features/system-errors/SystemErrorsPage';
 import type { Batch } from '../features/user-import/user-import-types';
+import { startProactiveSessionLifecycle } from '../lib/proactive-session';
 
 function message(error: unknown) { return error instanceof Error ? error.message : 'ไม่สามารถดำเนินการได้ โปรดลองอีกครั้ง'; }
 export function App({ service = accountService }: { service?: AccountService }) {
@@ -60,11 +61,18 @@ export function App({ service = accountService }: { service?: AccountService }) 
         // A temporary network failure does not establish that the session expired.
       }
     }
-    const timer = window.setInterval(() => { void revalidate(); }, 60_000);
+    // Hidden tabs do not poll authentication endlessly; visibility/focus rechecks on return.
+    const timer = window.setInterval(() => { if (document.visibilityState !== 'hidden') void revalidate(); }, 60_000);
     const onFocus = () => { void revalidate(); };
     window.addEventListener('focus', onFocus);
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', onFocus); };
   }, [session, service]);
+  useEffect(() => {
+    if (!session) return;
+    return startProactiveSessionLifecycle(service, current => {
+      setSession(previous => previous && current.user_id === previous.user_id && current.role === previous.role && current.full_name === previous.full_name && current.employee_id === previous.employee_id ? previous : current);
+    }, expireSession);
+  }, [session, service, expireSession]);
   async function login(id: string, password: string) {
     if (loginCooldown?.employeeId === id && Date.now() < loginCooldown.until) return;
     setBusy(true);

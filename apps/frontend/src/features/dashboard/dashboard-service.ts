@@ -10,7 +10,14 @@ export function createDashboardService(fetcher:typeof fetch=fetch) {
   const params=new URLSearchParams(query); const url=`/api/v1/dashboard/${endpoint}${params.size ? `?${params}` : ''}`;
   async function send() { return fetcher(url,{credentials:'same-origin',cache:'no-store',signal}); }
   let response=await send();
-  if(response.status===401) { const session=await accountService.currentSession(); if(!session) throw new ApiError(401,'UNAUTHENTICATED'); response=await send(); }
+  if(response.status===401) {
+   // A timed-out/unmounted Live poll must not trigger stale session recovery or a second request.
+   if(signal.aborted) throw signal.reason ?? new DOMException('Aborted','AbortError');
+   const session=await accountService.currentSession();
+   if(signal.aborted) throw signal.reason ?? new DOMException('Aborted','AbortError');
+   if(!session) throw new ApiError(401,'UNAUTHENTICATED');
+   response=await send();
+  }
   if(!response.ok) {
    const body: {error?:{code?:string;message_th?:string};request_id?:string} = await response.json().catch(()=>({}));
    if(response.status===401) throw new ApiError(401,'UNAUTHENTICATED');

@@ -8,19 +8,33 @@ import { dashboardRouter } from '../../src/modules/dashboard/router.js';
 import { createApp } from '../../src/app.js';
 import { createAccessToken } from '../../src/modules/auth/security.js';
 
-it('builds read-only live SQL for both real source tables, latest per Serial, all points and all Models', () => {
+it('builds read-only Live SQL with section-specific latest Model+Serial selection', () => {
   for (const section of ['center','arm'] as const) {
     const sql = liveSql(section);
     assert.match(sql,/^WITH ranked AS/);
     assert.ok(sql.includes(registry[section].table));
-    assert.match(sql,/ROW_NUMBER\(\) OVER/);
-    assert.ok(sql.includes(`PARTITION BY BTRIM("${registry[section].model}"),BTRIM("${registry[section].serial}")`),
-      'Same Serial in a different Model is a different vehicle; repeat documents select latest within Model+Serial');
-    assert.match(sql,/ORDER BY sys_regist_time DESC,rep_top_id DESC/);
-    assert.match(sql,/WHERE rn=1 AND/);
+    assert.match(sql,/ORDER BY [\s\S]*sys_regist_time DESC,rep_top_id DESC/,'Latest timestamp and ID tie-break must be descending');
+    if (section === 'center') {
+      assert.ok(sql.includes(`PARTITION BY BTRIM("${registry[section].model}"),BTRIM("${registry[section].serial}")`),
+        'CENTER keeps Model+Serial as the vehicle identity');
+      assert.match(sql,/ROW_NUMBER\(\) OVER/,'CENTER keeps the existing window query');
+      assert.match(sql,/WHERE rn=1 AND/,'CENTER keeps latest-first completeness filtering');
+      assert.match(sql,/SELECT rep_top_id::text/,'Keep the external report ID string');
+      assert.doesNotMatch(sql,/DISTINCT ON/i);
+    } else {
+      assert.match(sql,/SELECT DISTINCT ON \(/,'ARM ranks with the optimized distinct-on candidate');
+      assert.ok(sql.includes(`SELECT DISTINCT ON (BTRIM("${registry[section].model}"),BTRIM("${registry[section].serial}"))`),
+        'ARM DISTINCT ON keys must be the trimmed Model+Serial vehicle identity');
+      assert.match(sql,/AS is_complete/,'ARM computes completeness on each document');
+      assert.match(sql,/WHERE is_complete IS TRUE/,'ARM filters completeness only after latest-row selection');
+      assert.ok(sql.indexOf('SELECT DISTINCT ON') < sql.indexOf('WHERE is_complete IS TRUE'),
+        'ARM must select latest document before filtering incomplete documents');
+      assert.match(sql,/LIMIT 30[\s\S]*JOIN public\.report_1597 src ON src\.rep_top_id=selected\.rep_top_id/,
+        'ARM selects latest 30 keys before joining payload by rep_top_id');
+      assert.match(sql,/SELECT selected\.rep_top_id::text/,'Keep the external report ID string');
+    }
     assert.match(sql,/LIMIT 30/);
-    assert.match(sql,/FROM selected ORDER BY selected\.sys_regist_time,selected\.rep_top_id/);
-    assert.match(sql,/SELECT rep_top_id::text/,'Keep the external report ID string');
+    assert.match(sql,/ORDER BY selected\.sys_regist_time,selected\.rep_top_id/,'Return serials oldest-to-newest with ID tie-break');
     assert.match(sql,/AS invalid_measurement/,'Keep non-finite Actual distinct from invalid bounds');
     assert.match(sql,/AS invalid_bounds/);
     assert.ok(!sql.includes('$1'), 'Live view must not require Model/Date filters');

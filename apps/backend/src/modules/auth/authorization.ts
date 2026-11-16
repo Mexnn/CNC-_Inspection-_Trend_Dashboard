@@ -8,6 +8,8 @@ export interface AuthenticatedUser {
   fullName: string;
   role: 'admin' | 'viewer';
   isActive: boolean;
+  /** Internal lookup-only expiry; excluded from public user DTO. */
+  sessionExpiresAt?: Date;
 }
 
 export type SessionLookup = (userId: string, sessionId: string) => Promise<AuthenticatedUser | null>;

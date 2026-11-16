@@ -31,6 +31,14 @@ export function createAccessToken(userId: string, sessionId: string, config: Acc
   });
 }
 
+/** Server-verified, non-secret expiry metadata. Never expose the JWT or cookie to JS. */
+export function accessTokenExpiresAt(token: string, config: AccessConfig): string | null {
+  try {
+    const claims = jwt.verify(token, config.accessSecret, { algorithms: ['HS256'], issuer: config.issuer, audience: config.audience });
+    return typeof claims === 'object' && typeof claims.exp === 'number' ? new Date(claims.exp * 1000).toISOString() : null;
+  } catch { return null; }
+}
+
 export function verifyAccessToken(token: string, config: AccessConfig): { userId: string; sessionId: string } | null {
   try {
     const result = jwt.verify(token, config.accessSecret, { algorithms: ['HS256'], issuer: config.issuer, audience: config.audience });
