@@ -45,29 +45,6 @@
 @media(max-width:600px){.pc-ref .field .calendar-popover{left:50%;right:auto;transform:translateX(-50%);width:min(350px,calc(100vw - 32px))}.pc-ref .pc-axis-choice{flex-direction:column;align-items:flex-start}.pc-ref .pc-axis-choice .tabs{max-width:100%}}
 @media(max-width:410px){.pc-ref .chart-card .stat{padding:9px 3px}.pc-ref .top .demo{padding:7px 9px}}
 
-/* Sec236: reference green/yellow/red as an unclassified continuous visual cue. */
-.pc-ref .pc-tone-indicator{display:flex;align-items:center;gap:9px;margin:9px 0 2px;padding:9px 11px;border-radius:9px;background:#f6f9fc;border:1px solid #e1e9f1;color:#314f69;font-size:11px;line-height:1.45}
-.pc-ref .pc-tone-indicator strong{font-weight:800}
-.pc-ref .pc-tone-indicator b{font-variant-numeric:tabular-nums;white-space:nowrap}
-.pc-ref .pc-tone-dot{width:14px;height:14px;flex:0 0 14px;border-radius:50%;box-shadow:0 0 0 3px #fff;outline:1px solid #d8e1e9}
-.pc-ref .pc-tone-legend{gap:8px 15px;justify-content:flex-start;padding:6px 1px 2px}
-.pc-ref .pc-tone-legend .swatch{height:3px;min-width:14px}
-.pc-ref .pc-tone-disclaimer{font-size:10.5px;line-height:1.55;color:#667d90;margin:6px 2px 0}
-@media(max-width:600px){.pc-ref .pc-tone-indicator{align-items:flex-start}.pc-ref .pc-tone-dot{margin-top:2px}.pc-ref .pc-tone-legend{gap:8px 11px}}
-
-/* Sec237: fixed specification coordinate system; never auto-pan spec markers. */
-.pc-ref .pc-fixed-scale-warning{margin:7px 1px 0;padding:9px 10px;border:1px solid #f3dfa9;border-radius:8px;background:#fff9eb;color:#775c25;font-size:11px;line-height:1.55}
-
-/* Owner-approved schematic reference: MIN/MAX visual borders, STD in center.
-   Only curve/Mean/rug are plotted on a shared, STD-centered numeric scale. */
-.pc-ref .pc-actual-rug-note{display:flex;align-items:center;gap:7px 15px;flex-wrap:wrap;color:#3b6378;font-size:11px;margin:6px 0 4px;line-height:1.5}
-.pc-ref .pc-rug-symbol{display:inline-block;width:2px;height:12px;background:#0c789a;vertical-align:-2px;margin-right:6px;border-radius:1px}
-.pc-ref .pc-rug-overflow{color:#9a5a20}
-.pc-ref .pc-visual-disclaimer{font-size:11px;line-height:1.65;color:#5b7184;margin:10px 1px 2px;padding:10px 12px;background:#f4f8fd;border:1px solid #dfeaf5;border-radius:9px}
-.pc-ref .pc-visual-disclaimer strong{color:#274b6f}
-.pc-ref .pc-one-chart .curve{max-height:none}
-@media(max-width:600px){.pc-ref .pc-visual-disclaimer{font-size:10.5px}.pc-ref .pc-actual-rug-note{font-size:10.5px}}
-
 /* Midpoint visualization: one linear source-spec scale; previous day is read-only. */
 .pc-ref .pc-date-readonly{display:flex;align-items:center;width:100%;height:42px;padding:9px 11px;border:1px solid #cbd8e6;background:#f1f6fc;border-radius:10px;color:#153e66;font-size:13px;font-variant-numeric:tabular-nums;font-weight:760}
 .pc-ref .pc-spec-counts{display:flex;align-items:center;flex-wrap:wrap;gap:8px 15px;margin:8px 0;color:#47617b;font-size:11px}
@@ -76,3 +53,35 @@
 .pc-ref .pc-spec-counts span:nth-child(2){color:#15803d}
 .pc-ref .chart-header .dash{max-width:170px;text-align:center;line-height:1.4}
 @media(max-width:600px){.pc-ref .chart-header{flex-wrap:wrap}.pc-ref .pc-spec-counts{gap:6px 12px}}
+
+/* Cohort direction: quiet references, prominent curve, secondary details collapsed. */
+.pc-ref .pc-tone-indicator{display:flex;align-items:center;justify-content:center;gap:10px;margin:8px 0 0;padding:12px;color:#334155;font-size:14px;line-height:1.6}
+.pc-ref .pc-tone-dot{width:10px;height:10px;flex:0 0 10px;border-radius:50%}
+.pc-ref .pc-one-chart{max-width:800px}
+.pc-ref .pc-one-chart .chart-card{padding:24px 26px 18px}
+.pc-ref .pc-one-chart .curve{max-height:none;margin-top:22px;overflow:hidden}
+.pc-ref .chart-header h3{font-size:17px;color:#1e3a55}
+.pc-ref .chart-header p{font-size:12px;line-height:1.6}
+.pc-ref .chart-card .stats{border-top:1px solid #edf1f5;margin-top:8px;padding-top:16px;gap:0}
+.pc-ref .chart-card .stat{background:none;border-radius:0;padding:4px 8px}
+.pc-ref .chart-card .stat+.stat{border-left:1px solid #edf1f5}
+.pc-ref .chart-card .stat span{font-size:12px;color:#64748b}
+.pc-ref .chart-card .stat strong{font-size:16px;font-weight:650;overflow-wrap:anywhere}
+.pc-ref .pc-impact{text-align:center;font-size:12px;color:#64748b;margin:18px 0}
+.pc-ref .pc-render-details{border-top:1px solid #edf1f5;padding-top:12px;font-size:12px;line-height:1.7;color:#52677b;overflow-wrap:anywhere}
+.pc-ref .pc-render-details summary,.pc-ref .help summary{cursor:pointer;color:#48647f;min-height:24px}
+.pc-ref details summary:focus-visible{outline:3px solid #7dd3fc;outline-offset:4px}
+.pc-ref .pc-render-details p{margin:10px 0}
+.pc-ref .pc-zero-spread,.pc-ref .pc-mean-outside{text-align:center;font-size:12px;color:#6d28d9;margin:6px 0;overflow-wrap:anywhere}
+.pc-ref .pc-axis-choice .tabs button{min-height:44px}
+@media(max-width:600px){
+ .pc-ref .pc-one-chart .chart-card{padding:18px 10px 14px}
+ .pc-ref .chart-header h3{font-size:15px}
+ .pc-ref .pc-one-chart .curve{margin-top:18px}
+ .pc-ref .pc-ref-lines text{font-size:17px}
+ .pc-ref .pc-ref-lines rect{fill:none}
+ .pc-ref .pc-mean-reference text{font-size:15px}
+ .pc-ref .curve>text{font-size:14px}
+ .pc-ref .chart-card .stat strong{font-size:14px}
+ .pc-ref .pc-tone-indicator{font-size:13px;padding:8px 0}
+}

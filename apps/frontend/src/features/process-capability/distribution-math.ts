@@ -1,8 +1,11 @@
 export type MeasurementSample={
   reportId:string;actual:string|null;min:string|null;std:string|null;max:string|null;
 };
-export type DistributionPlot={status:'ready';mean:number;sd:number;n:number;min:number;std:number;max:number;target:number;belowMin:number;withinSpec:number;aboveMax:number;domain:[number,number];curve:{x:number;y:number}[]};
-export type DistributionSkip={status:'insufficient_data'|'invalid_spec'|'zero_sd'|'unavailable';reason:string;n:number;belowMin?:number;withinSpec?:number;aboveMax?:number};
+// Proposed presentation width only; never substitutes for the statistical SD.
+export const VISUAL_SD_FLOOR_RATIO=0.12;
+type DistributionValues={mean:number;sd:number;n:number;min:number;std:number;max:number;target:number;belowMin:number;withinSpec:number;aboveMax:number;visualSd:number;visualCurve:{x:number;y:number}[];domain:[number,number];curve:{x:number;y:number}[]};
+export type DistributionPlot=DistributionValues & ({status:'ready'}|{status:'zero_sd'});
+export type DistributionSkip={status:'insufficient_data'|'invalid_spec'|'unavailable';reason:string;n:number;belowMin?:number;withinSpec?:number;aboveMax?:number};
 export type DistributionAnalysis=DistributionPlot|DistributionSkip;
 
 function numberFromSource(raw:string|null):number|null{
@@ -71,7 +74,10 @@ export function analyzeDistribution(samples:readonly MeasurementSample[],cohort:
   else if(specs.some((v,i)=>v!==[min,std,max][i]))return {status:'invalid_spec',n,reason:'Specification ของรถชุดที่เลือกไม่ตรงกัน'};
   observations.push(value);
  }
- const mean=observations.reduce((a,b)=>a+b,0)/n;
+ // Same arithmetic mean, centered before summation to retain precision when the
+ // source values share a large nominal and a very small specification range.
+ const origin=observations[0];
+ const mean=origin+observations.reduce((sum,value)=>sum+(value-origin),0)/n;
  const sumSquares=observations.reduce((sum,value)=>sum+(value-mean)**2,0);
  const sd=Math.sqrt(sumSquares/(n-1));
  if(!Number.isFinite(mean)||!Number.isFinite(sd))return {status:'unavailable',n,reason:'ผลคำนวณเกินช่วงตัวเลขที่รองรับ'};
@@ -81,19 +87,21 @@ export function analyzeDistribution(samples:readonly MeasurementSample[],cohort:
  const belowMin=observations.filter(value=>value<min).length;
  const aboveMax=observations.filter(value=>value>max).length;
  const withinSpec=n-belowMin-aboveMax;
- if(sd===0)return {status:'zero_sd',n,reason:'ค่า SD = 0 — ไม่สร้างกราฟโค้ง',belowMin,withinSpec,aboveMax};
  if(sd<0)return {status:'unavailable',n,reason:'ค่า SD ไม่ถูกต้อง'};
  // Same Source MIN/MAX must always yield the same LINEAR numeric x-axis.
  const domain=fixedSpecificationDomain(min,std,max);
  if(domain===null)return {status:'unavailable',n,reason:'ขอบเขตสเปกไม่รองรับการแสดงกราฟ'};
- const [start,end]=domain;
- const denominator=sd*Math.sqrt(2*Math.PI);
- if(!(denominator>0)||!Number.isFinite(denominator))return {status:'unavailable',n,reason:'SD ต่ำเกินกว่าจะวาดกราฟ'};
- const curve=Array.from({length:161},(_,i)=>{
-  const x=start+(end-start)*(i/160),z=(x-mean)/sd;
-  const y=Math.exp(-0.5*z*z)/denominator;
-  return {x,y};
- });
- if(curve.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)))return {status:'unavailable',n,reason:'ไม่สามารถคำนวณ Normal Fit เป็นค่าจำกัดได้'};
- return {status:'ready',mean,sd,n,min,std,max,target,belowMin,withinSpec,aboveMax,domain:[start,end],curve};
+ // Sample only inside source MIN/MAX. Include the true peak exactly when visible,
+ // so even a very small SD cannot lose its peak between grid samples.
+ const visualSd=Math.max(sd,(max-min)*VISUAL_SD_FLOOR_RATIO);
+ const coordinates=Array.from({length:321},(_,i)=>i===320?max:min+(max-min)*(i/320));
+ if(mean>=min&&mean<=max)coordinates.push(mean);
+ const xs=[...new Set(coordinates)].sort((a,b)=>a-b);
+ const pdf=(width:number)=>xs.map(x=>({x,y:Math.exp(-0.5*((x-mean)/width)**2)/(width*Math.sqrt(2*Math.PI))}));
+ const curve=sd>0?pdf(sd):[];
+ const visualCurve=sd>0?pdf(visualSd):[];
+ if([...curve,...visualCurve].some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)))
+  return {status:'unavailable',n,reason:'ไม่สามารถคำนวณ Normal Fit เป็นค่าจำกัดได้'};
+ return {status:sd===0?'zero_sd':'ready',mean,sd,n,min,std,max,target,belowMin,withinSpec,aboveMax,
+  domain,curve,visualSd,visualCurve};
 }

@@ -15,7 +15,7 @@ const render=(values:number[],min:number,nominal:string,max:number)=>
 const refs=(html:string)=>[...html.matchAll(/class="pc-spec-line" data-ref="(MIN|TARGET|MAX)" data-value="([^"]+)" x1="([^"]+)"/g)]
  .map(m=>({key:m[1],value:Number(m[2]),x:Number(Number(m[3]).toFixed(7))}));
 
-describe('Process Capability — unified CENTER + ARM midpoint/normal/quality demonstration',()=>{
+describe('Process Capability — CENTER + ARM cohort direction visualization',()=>{
  it('selects only yesterday in Bangkok across midnight and year boundaries',()=>{
   expect(previousBangkokDay(new Date('2026-11-16T02:58:00Z'))).toBe('2026-11-15');
   expect(previousBangkokDay(new Date('2026-11-15T17:01:00Z'))).toBe('2026-11-15');
@@ -32,7 +32,7 @@ describe('Process Capability — unified CENTER + ARM midpoint/normal/quality de
   expect(html).toContain('เลือก Model');
   expect(html).not.toContain('DEMO-');
  });
- it('computes N30 Mean, unbiased sample SD and 161 finite normal density points',()=>{
+ it('computes N30 Mean, unbiased sample SD and finite statistical PDF points inside the source bounds',()=>{
   const v=seq(30,i=>i+1),fit=analyzeDistribution(rows(v,0,'12',40),ids);
   expect(fit.status).toBe('ready');
   if(fit.status!=='ready')return;
@@ -41,10 +41,10 @@ describe('Process Capability — unified CENTER + ARM midpoint/normal/quality de
   expect(fit.target).toBe(20);
   expect(fit.n).toBe(30);
   expect(fit.belowMin).toBe(0);expect(fit.withinSpec).toBe(30);expect(fit.aboveMax).toBe(0);
-  expect(fit.curve).toHaveLength(161);
+  expect(fit.curve.length).toBeGreaterThanOrEqual(321);
   expect(fit.curve.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.y>=0)).toBe(true);
-  expect(fit.curve[0].x).toBeCloseTo(fit.domain[0],12);
-  expect(fit.curve[160].x).toBeCloseTo(fit.domain[1],12);
+  expect(fit.curve[0].x).toBeCloseTo(fit.min,12);
+  expect(fit.curve[fit.curve.length-1].x).toBeCloseTo(fit.max,12);
  });
  it('places MIN/TARGET/MAX at exact stable linear coordinates; STD=MIN is not overwritten',()=>{
   const a=seq(30,i=>270+.033+i*.0004);
@@ -94,26 +94,53 @@ describe('Process Capability — unified CENTER + ARM midpoint/normal/quality de
   expect(html).toContain('data-count-below="1"');
   expect(html).toContain('data-count-within="28"');
   expect(html).toContain('data-count-above="1"');
-  expect(html).toContain('data-visual-status="out_of_spec"');
-  expect(html).toContain('พบ Actual หลุด MIN/MAX');
+  expect(html).toContain('data-visual-status="center"');
+  expect(html).toContain('แนวโน้มอยู่ใกล้ TARGET');
  });
- it('uses symmetric green/yellow on both sides and RED only for actual NG',()=>{
-  expect(visualTone(5,0,10,0,0).stroke).toBe(VISUAL_REFERENCE_COLORS.center);
-  expect(visualTone(2.5,0,10,0,0).status).toBe('center');
-  expect(visualTone(7.5,0,10,0,0).status).toBe('center');
-  expect(visualTone(2.49,0,10,0,0).status).toBe('near_limit');
-  expect(visualTone(7.51,0,10,0,0).status).toBe('near_limit');
-  expect(visualTone(2,0,10,0,0).direction).toBe('left');
-  expect(visualTone(8,0,10,0,0).direction).toBe('right');
-  expect(visualTone(2,0,10,0,0).stroke).toBe(VISUAL_REFERENCE_COLORS.nearLimit);
-  expect(visualTone(8,0,10,0,0).stroke).toBe(VISUAL_REFERENCE_COLORS.nearLimit);
-  expect(visualTone(5,0,10,1,0).stroke).toBe(VISUAL_REFERENCE_COLORS.outOfSpec);
-  expect(visualTone(5,0,10,0,1).stroke).toBe(VISUAL_REFERENCE_COLORS.outOfSpec);
-  expect(()=>visualTone(5,0,0,0,0)).toThrow();
-  expect(()=>visualTone(Number.NaN,0,10,0,0)).toThrow();
+ it('classifies direction from the unrounded Mean only, including inclusive green boundaries',()=>{
+  for(const [mean,min,max,color] of [[270.0105,270,270.081,'#d49b11'],[49.1039,49,49.2,'#16a34a'],[49.185,49,49.2,'#dc2626'],[5,0,10,'#16a34a'],[2.5,0,10,'#16a34a'],[7.5,0,10,'#16a34a'],[2.49999999,0,10,'#d49b11'],[7.50000001,0,10,'#dc2626'],[-1,0,10,'#d49b11'],[11,0,10,'#dc2626']] as const){
+   expect(visualTone(mean,min,max).stroke).toBe(color);
+  }
+  expect(visualTone(5+1e-14,0,10).delta).toBeGreaterThan(0);
+  expect(()=>visualTone(5,0,0)).toThrow();
+  expect(()=>visualTone(Number.NaN,0,10)).toThrow();
+  expect(VISUAL_REFERENCE_COLORS.center).toBe('#16a34a');
+ });
+ it('keeps decimal green boundaries inclusive without rounding away nearby directions',()=>{
+  for(const mean of [49.05,49.15]){
+   expect(visualTone(mean,49,49.2).status).toBe('center');
+   const values=seq(30,()=>mean);
+   const fit=analyzeDistribution(rows(values,49,'49.1',49.2),ids);
+   expect(fit.status).toBe('zero_sd');
+   if(fit.status!=='zero_sd')return;
+   expect(fit.mean).toBe(mean);expect(fit.sd).toBe(0);
+   expect(visualTone(fit.mean,49,49.2).status).toBe('center');
+  }
+  expect(visualTone(49.05-1e-12,49,49.2).status).toBe('toward_min');
+  expect(visualTone(49.15+1e-12,49,49.2).status).toBe('toward_max');
+ });
+ it('keeps the 49.1039 cohort green with exactly one above-MAX Actual',()=>{
+  const values=[49.21,...seq(29,()=>(49.1039*30-49.21)/29)];
+  const fit=analyzeDistribution(rows(values,49,'49.1',49.2),ids);
+  expect(fit.status).toBe('ready');if(fit.status!=='ready')return;
+  expect(fit.mean).toBeCloseTo(49.1039,10);expect(fit.aboveMax).toBe(1);
+  expect(fit.belowMin).toBe(0);
+  const html=render(values,49,'49.1',49.2);
+  expect(html).toContain('data-visual-status="center"');
+  expect(html).toContain('stroke="#16a34a"');
+  expect(html).toContain('แนวโน้มอยู่ใกล้ TARGET');
+ });
+ it('keeps the selected X and Y statistical samples separate',()=>{
+  const x=analyzeDistribution(rows(seq(30,i=>1+i*.01),0,'5',10),ids);
+  const y=analyzeDistribution(rows(seq(30,i=>8+i*.01),0,'5',10),ids);
+  expect(x.n).toBe(30);expect(y.n).toBe(30);
+  if(x.status!=='ready'||y.status!=='ready')throw Error('Expected two valid separate axes');
+  expect(x.mean).toBeCloseTo(1.145,12);expect(y.mean).toBeCloseTo(8.145,12);
+  expect(visualTone(x.mean,0,10).status).toBe('toward_min');
+  expect(visualTone(y.mean,0,10).status).toBe('toward_max');
  });
  it('renders center/left/right distribution movement from 30 matched vehicles without changing geometry',()=>{
-  for(const [fraction,direction,status] of [[.5,'aligned','center'],[.1,'left','near_limit'],[.9,'right','near_limit']] as const){
+  for(const [fraction,direction,status] of [[.5,'aligned','center'],[.1,'left','toward_min'],[.9,'right','toward_max']] as const){
    const v=seq(30,i=>270+.081*(fraction+(i-14.5)*.002));
    const html=render(v,270,'270 (0,+0.081)',270.081);
    expect(refs(html).map(x=>x.x)).toEqual([66,235,404]);
@@ -146,4 +173,58 @@ describe('Process Capability — unified CENTER + ARM midpoint/normal/quality de
   expect(html).toContain('Target Midpoint');
   expect(html).not.toContain('pc-actual-tick');
  });
+ it('keeps true sample SD and PDF separate from the broadened, clipped visual curve',()=>{
+  const values=seq(30,i=>270.0105+(i-14.5)*.00001);
+  const fit=analyzeDistribution(rows(values,270,'270 (0,+0.081)',270.081),ids);
+  expect(fit.status).toBe('ready');if(fit.status!=='ready')return;
+  expect(fit.mean).toBeCloseTo(270.0105,10);
+  expect(fit.sd).toBeCloseTo(Math.sqrt(77.5)*.00001,12);
+  expect(fit.visualSd).toBeCloseTo(.081*.12,12);
+  expect(fit.visualCurve.every(p=>p.x>=fit.min&&p.x<=fit.max&&Number.isFinite(p.y))).toBe(true);
+  expect(fit.visualCurve.some(p=>p.x===fit.mean)).toBe(true);
+  expect(fit.curve.find(p=>p.x===fit.mean)?.y).toBeCloseTo(1/(fit.sd*Math.sqrt(2*Math.PI)),8);
+  const html=render(values,270,'270 (0,+0.081)',270.081);
+  expect(html).toContain('data-clip-min="270"');
+  expect(html).toContain('data-clip-max="270.081"');
+  expect(html).toContain('ภาพแนวโน้มการกระจาย');
+  expect(html).toContain('แนวโน้มอาจทำให้เกิด: -');
+  expect(html).not.toContain('pc-fixed-scale-warning');
+ });
+ it('uses observed SD above the visual floor and handles tiny specifications',()=>{
+  for(const [min,max,values] of [[0,10,seq(30,i=>i/3)],[1,1.000000001,seq(30,i=>1+i*1e-12)]] as [number,number,number[]][]){
+   const fit=analyzeDistribution(rows(values,min,String(min),max),ids);
+   expect(fit.status).toBe('ready');if(fit.status!=='ready')continue;
+   expect(fit.visualSd).toBe(Math.max(fit.sd,(max-min)*.12));
+   expect(fit.visualCurve.every(p=>Number.isFinite(p.y))).toBe(true);
+  }
+ });
+ it('shows zero spread as a Mean reference without inventing a bell curve',()=>{
+  const html=render(seq(30,()=>5),0,'5',10);
+  expect(html).toContain('ข้อมูลไม่มีการกระจาย');
+  expect(html).toContain('class="pc-mean-line"');
+  expect(html).not.toContain('class="pc-fitted-curve"');
+  expect(html).toContain('data-visual-status="center"');
+ });
+ it('preserves out-of-range Mean without a false in-range peak',()=>{
+  for(const values of [seq(30,i=>-5+i*.001),seq(30,i=>15+i*.001)]){
+   const html=render(values,0,'5',10);
+   expect(html).toContain('อยู่นอกช่วง');
+   const fit=analyzeDistribution(rows(values,0,'5',10),ids);
+   expect(fit.status).toBe('ready');if(fit.status!=='ready')continue;
+   expect(fit.visualCurve.every(p=>p.x>=0&&p.x<=10)).toBe(true);
+   expect(fit.visualCurve.some(p=>p.x===fit.mean)).toBe(false);
+  }
+ });
+ it('rejects empty, non-finite Actual and reversed bounds without a green fallback',()=>{
+  expect(analyzeDistribution([],[]).status).toBe('insufficient_data');
+  for(const actual of ['NaN','Infinity','-Infinity','oops','',null]){
+   const data=rows([4,5],0,'5',10);data[0].actual=actual;
+   const fit=analyzeDistribution(data,ids.slice(0,2));
+   expect(fit.status).toBe('unavailable');
+   const html=renderToStaticMarkup(<DistributionCurve label="X" samples={data} cohort={ids.slice(0,2)}/>);
+   expect(html).not.toContain('pc-tone-indicator');
+  }
+  expect(analyzeDistribution(rows([4,5],10,'5',0),ids.slice(0,2)).status).toBe('invalid_spec');
+ });
+
 });

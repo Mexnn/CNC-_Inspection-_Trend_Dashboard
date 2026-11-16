@@ -1,39 +1,26 @@
-/**
- * Direction of a fitted Normal curve relative to the specification midpoint.
- * Color is an explicit DISPLAY rule, not SPC, capability or root-cause analysis:
- *   RED   = at least one measured Actual is strictly outside MIN/MAX.
- *   YELLOW= all measured Actuals pass, but Mean is outside the central 50%
- *           of the full specification band (a UI-only, proposed warning zone).
- *   GREEN = all measured Actuals pass and Mean is within the central 50%.
- * Both MIN and MAX have identical visual warning rules.
+/** Proposed UI direction bands, independent of per-vehicle specification counts.
+ * These visual parameters are not approved factory quality thresholds.
  */
-const GREEN='#16a34a';
-const YELLOW='#d49b11';
-const RED='#dc2626';
-export const VISUAL_REFERENCE_COLORS={
- center:GREEN,nearLimit:YELLOW,outOfSpec:RED,
-} as const;
-
+export const GREEN_POSITION_MIN=0.25;
+export const GREEN_POSITION_MAX=0.75;
+export const VISUAL_REFERENCE_COLORS={center:'#16a34a',towardMin:'#d49b11',towardMax:'#dc2626'} as const;
 export type DistributionVisualTone={
- stroke:string;
- status:'center'|'near_limit'|'out_of_spec';
- direction:'left'|'aligned'|'right';
- target:number;
- delta:number;
- offsetRatio:number;
+ stroke:string;status:'center'|'toward_min'|'toward_max';
+ direction:'left'|'aligned'|'right';target:number;delta:number;offsetRatio:number;position:number;
 };
-export function visualTone(mean:number,min:number,max:number,belowMin:number,aboveMax:number):DistributionVisualTone{
- if(![mean,min,max,belowMin,aboveMax].every(Number.isFinite)||!(min<max)||
-  !Number.isInteger(belowMin)||!Number.isInteger(aboveMax)||belowMin<0||aboveMax<0)
+export function visualTone(mean:number,min:number,max:number):DistributionVisualTone{
+ if(![mean,min,max].every(Number.isFinite)||!(min<max))
   throw new Error('Cannot classify an invalid fitted distribution');
- const target=min+(max-min)/2;
- const rawDelta=mean-target;
- const roundingNoise=16*Number.EPSILON*Math.max(1,Math.abs(mean),Math.abs(target));
- const delta=Math.abs(rawDelta)<=roundingNoise?0:rawDelta;
- const offsetRatio=delta/((max-min)/2);
+ const range=max-min,target=min+range/2,delta=mean-target;
+ const position=(mean-min)/range,offsetRatio=delta/(range/2);
+ if(![target,position,offsetRatio].every(Number.isFinite))
+  throw new Error('Cannot classify an invalid fitted distribution');
  const direction=delta<0?'left':delta>0?'right':'aligned';
- const status=belowMin+aboveMax>0?'out_of_spec':
-  Math.abs(offsetRatio)>0.5?'near_limit':'center';
- return {stroke:status==='out_of_spec'?RED:status==='near_limit'?YELLOW:GREEN,
-  status,direction,target,delta,offsetRatio};
+ // Algebraically equivalent position comparisons, without subtract/divide error
+ // at decimal boundaries (e.g. 49.05 in [49,49.2]). No rounding or epsilon band.
+ const status=mean<min+range*GREEN_POSITION_MIN?'toward_min':
+  mean>min+range*GREEN_POSITION_MAX?'toward_max':'center';
+ return {stroke:status==='toward_min'?VISUAL_REFERENCE_COLORS.towardMin:
+  status==='toward_max'?VISUAL_REFERENCE_COLORS.towardMax:VISUAL_REFERENCE_COLORS.center,
+  status,direction,target,delta,offsetRatio,position};
 }

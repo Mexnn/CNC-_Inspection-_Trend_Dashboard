@@ -75,9 +75,9 @@ export function DistributionPage({onSessionExpired}:{onSessionExpired:()=>void})
   <div className="container">
    <header className="top">
     <div>
-     <div className="eyebrow">CNC Inspection / New Analysis Menu</div>
+     <div className="eyebrow">CNC Inspection / Process Direction</div>
      <h1>Process Capability Analysis</h1>
-     <p>การกระจายค่าการวัดของรถสูงสุด 30 คันล่าสุดจากวันก่อนหน้า (เวลาไทย)</p>
+     <p>แนวโน้มค่าการวัดจากรถสูงสุด 30 คันล่าสุด · วันก่อนหน้า (เวลาไทย)</p>
     </div>
     <span className="demo">● READ-ONLY SOURCE</span>
    </header>
@@ -175,26 +175,17 @@ export function DistributionPage({onSessionExpired}:{onSessionExpired:()=>void})
       </details>
      </div>:<div className="pc-empty" role="status">ยังไม่มีผลการคำนวณ</div>}
    </section>
-   <section className="panel help" aria-label="สูตรคำนวณและข้อจำกัด">
-    <h2>สูตรคำนวณที่ใช้ในเว็บจริง</h2>
+   <details className="panel help" aria-label="สูตรคำนวณและข้อจำกัด">
+    <summary>สูตรคำนวณและข้อจำกัด</summary>
+    <p>หนึ่งแกนใช้ Actual ของรถชุดเดียวกันสูงสุด 30 คัน คำนวณแยกจากแกนอื่น</p>
     <div className="f">Mean = (ผลรวม Actual ทั้ง N ค่า) / N</div>
     <div className="f">Sample SD = √[ Σ(Actual − Mean)² / (N − 1) ]</div>
-    <div className="f">Normal fitted curve: <code>f(x) = exp(−0.5 × ((x−Mean)/SD)²) / (SD × √(2π))</code></div>
-    <p><b>Target Midpoint = (MIN + MAX) / 2:</b> MIN / Target / MAX และ Mean อยู่บนสเกลตัวเลขจริงเดียวกัน
-     ค่า STD Nominal จาก Check Sheet เก็บไว้ตามต้นทาง ไม่ถือเป็นตำแหน่งกลางโดยอัตโนมัติ</p>
-    <p><b>Mean และ Normal Fit:</b> เส้น Mean สีม่วงและโค้งใช้ค่าการวัดจริง
-     โค้งเลื่อนตาม Mean และเปลี่ยนความกว้างตาม Sample SD เส้น MIN/Target/MAX คงตาม Specification
-     หาก Mean หรือช่วงสำคัญของโค้งอยู่นอกภาพจะแจ้งเตือนโดยไม่เปลี่ยนข้อมูล</p>
-    <p><b>ข้ามเฉพาะแกนที่คำนวณไม่ได้:</b> Actual หรือ Specification ไม่ถูกต้อง,
-     รถน้อยกว่า 2 คัน หรือ Sample SD = 0 ไม่เติมข้อมูลจากรถคันอื่น และไม่รวม X/Y หรือ LH/RH เป็น 60 ค่า</p>
-    <p>สีกราฟสำหรับสาธิต: เขียวเมื่อ Mean อยู่ในช่วงกึ่งกลาง 50% ของ MIN/MAX และทุกคันผ่าน;
-     เหลืองเมื่อ Mean ออกนอกช่วงกึ่งกลางแต่ทุกคันยังผ่าน; แดงเมื่อมี Actual ต่ำกว่า MIN หรือสูงกว่า MAX
-     ทั้งหมดอิงค่าตัวเลขจริง กฎช่วงกลาง 50% ยังรอการยืนยันเป็นเกณฑ์โรงงาน</p>
-    <p><span className="open">OPEN:</span> เกณฑ์เตือนเชิงโรงงานและการยืนยันสาเหตุความผิดปกติ
-     ยังไม่ได้รับอนุมัติ จึงแสดงเฉพาะการเบี่ยงของ Mean และจำนวน Actual หลุดสเปก</p>
-    <p className="notice">ข้อมูลมาจาก PostgreSQL แบบ Read-only · เส้น Normal Fit เป็นการประมาณการกระจายจาก
-     Mean และ Sample SD ไม่ใช่หลักฐานว่ากระบวนการ Stable หรือ Capable</p>
-   </section>
+    <p>Target Midpoint = MIN + (MAX − MIN) / 2 · STD Nominal คงค่าจาก Check Sheet</p>
+    <p>Normal PDF ทางสถิติ: <code>f(x) = exp(−0.5 × ((x−Mean)/SampleSD)²) / (SampleSD × √(2π))</code></p>
+    <p>ภาพแนวโน้มอาจขยายความกว้างเฉพาะการแสดงผล ดูรายละเอียดใต้กราฟ
+     สีใช้ตำแหน่ง Mean เทียบ MIN/MAX ไม่มีการวิเคราะห์สาเหตุหรือทำนายผลกระทบ</p>
+    <p className="notice">PostgreSQL Read-only · ภาพแนวโน้มไม่ใช่หลักฐานว่ากระบวนการ Stable หรือ Capable</p>
+   </details>
    <div className="footer-note">Source-backed Process Capability · Data from authorized daily inspection cohort · No DEMO measurement data</div>
   </div>
  </main>;
