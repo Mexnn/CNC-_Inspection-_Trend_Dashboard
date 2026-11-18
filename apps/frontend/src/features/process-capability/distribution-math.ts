@@ -71,7 +71,7 @@ export function analyzeDistribution(samples:readonly MeasurementSample[],cohort:
   if(std===null&&sample.std!==null&&sample.std.trim()!=='')return {status:'invalid_spec',n,reason:'รูปแบบ STD ไม่รองรับ หรือค่าคลาดเคลื่อนไม่ตรงกับ MIN/MAX จาก Check Sheet'};
   if(min===null||std===null||max===null||min>max)return {status:'invalid_spec',n,reason:'MIN / STD / MAX ไม่เป็นตัวเลขหรือขอบเขตผิดปกติ'};
   if(!specs)specs=[min,std,max];
-  else if(specs.some((v,i)=>v!==[min,std,max][i]))return {status:'invalid_spec',n,reason:'Specification ของรถชุดที่เลือกไม่ตรงกัน'};
+  else if(specs.some((v,i)=>v!==[min,std,max][i]))return {status:'invalid_spec',n,reason:'ไม่สามารถแสดงกราฟแกนนี้ได้ เนื่องจากค่า Specification (MIN / STD / MAX) ของรถชุดล่าสุดไม่ตรงกัน กรุณาตรวจสอบข้อมูลต้นทาง'};
   observations.push(value);
  }
  // Same arithmetic mean, centered before summation to retain precision when the

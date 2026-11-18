@@ -85,3 +85,7 @@
  .pc-ref .chart-card .stat strong{font-size:14px}
  .pc-ref .pc-tone-indicator{font-size:13px;padding:8px 0}
 }
+
+/* Rolling filters have three fields; keep the point selector comfortably wide. */
+@media(min-width:1081px){.pc-ref .filter-grid{grid-template-columns:1fr 1fr 1.7fr}}
+.pc-ref .id-chip{overflow-wrap:anywhere}

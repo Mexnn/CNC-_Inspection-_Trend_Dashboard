@@ -1,5 +1,5 @@
 import { registry, type Point, type Section } from './point-registry.js';
-import { selectionSql } from './repository.js';
+import { rollingDistributionSelectionSql } from './repository.js';
 import type { ReadDatabase } from './contracts.js';
 
 type Measurement=Extract<Point,{kind:'measurement'}>;
@@ -47,7 +47,7 @@ for(const section of ['center','arm'] as const){
 }
 
 export type DistributionSnapshot={
- section:Section;date:string;model:string;count:number;
+ section:Section;model:string;count:number;
  vehicles:Array<{reportId:string;serial:string;registeredAt:string}>;
  groups:Array<{id:string;label:string;components:Array<{id:string;label:string;
   samples:Array<{reportId:string;actual:string|null;min:string|null;std:string|null;max:string|null}>;
@@ -57,7 +57,12 @@ const quote=(column:string)=>'"'+column+'"';
 export function createDistributionRepository(db:ReadDatabase){
  return {
   groups:(section:Section)=>section==='center'?distributionGroups:armDistributionGroups,
-  async snapshot(section:Section,date:string,model:string):Promise<DistributionSnapshot>{
+  async models(section:Section){
+   const r=registry[section];
+   const rows=await db.query<{model:string}>(`SELECT DISTINCT BTRIM(${quote(r.model)}) AS model FROM ${r.table} WHERE sys_regist_time IS NOT NULL AND NULLIF(BTRIM(${quote(r.model)}),'') IS NOT NULL AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL ORDER BY model`,[]);
+   return rows.map(row=>row.model);
+  },
+  async snapshot(section:Section,model:string):Promise<DistributionSnapshot>{
    const points=measurements[section];
    const projections=points.flatMap((point,i)=>[
     `${quote(point.actual)}::text AS a${i}`,
@@ -65,9 +70,9 @@ export function createDistributionRepository(db:ReadDatabase){
     `${quote(point.std)}::text AS st${i}`,
     `${quote(point.max)}::text AS hi${i}`,
    ]);
-   const sql=selectionSql(section)+
+   const sql=rollingDistributionSelectionSql(section)+
     ` SELECT rep_top_id::text AS report_id,serial,to_char(sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,${projections.join(',')} FROM selected ORDER BY sys_regist_time ASC,rep_top_id ASC`;
-   const rows=await db.query<Record<string,string|null>>(sql,[date,model]);
+   const rows=await db.query<Record<string,string|null>>(sql,[model]);
    const vehicles=rows.map(row=>({reportId:String(row.report_id),serial:String(row.serial),registeredAt:String(row.registered_at_local)}));
    const groups=this.groups(section).map(group=>({...group,components:group.components.map(component=>{
     const index=points.findIndex(point=>point.point_id===component.id);
@@ -76,7 +81,7 @@ export function createDistributionRepository(db:ReadDatabase){
      min:row['lo'+index]??null,std:row['st'+index]??null,max:row['hi'+index]??null,
     }))};
    })}));
-   return {section,date,model,count:vehicles.length,vehicles,groups};
+   return {section,model,count:vehicles.length,vehicles,groups};
   },
  };
 }

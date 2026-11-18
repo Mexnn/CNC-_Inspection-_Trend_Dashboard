@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe,it,expect } from 'vitest';
 import { analyzeDistribution,fixedSpecificationDomain,standardNominal,type MeasurementSample } from '../../src/features/process-capability/distribution-math';
 import { DistributionCurve } from '../../src/features/process-capability/DistributionCurve';
-import { DistributionPage,previousBangkokDay } from '../../src/features/process-capability/DistributionPage';
+import { DistributionPage } from '../../src/features/process-capability/DistributionPage';
 import { visualTone,VISUAL_REFERENCE_COLORS } from '../../src/features/process-capability/distribution-visual-color';
 
 const ids=Array.from({length:30},(_,i)=>String(100+i));
@@ -16,21 +16,12 @@ const refs=(html:string)=>[...html.matchAll(/class="pc-spec-line" data-ref="(MIN
  .map(m=>({key:m[1],value:Number(m[2]),x:Number(Number(m[3]).toFixed(7))}));
 
 describe('Process Capability — CENTER + ARM cohort direction visualization',()=>{
- it('selects only yesterday in Bangkok across midnight and year boundaries',()=>{
-  expect(previousBangkokDay(new Date('2026-11-16T02:58:00Z'))).toBe('2026-11-15');
-  expect(previousBangkokDay(new Date('2026-11-15T17:01:00Z'))).toBe('2026-11-15');
-  expect(previousBangkokDay(new Date('2026-12-31T17:20:00Z'))).toBe('2026-12-31');
-  expect(previousBangkokDay(new Date('2026-01-01T00:00:00+07:00'))).toBe('2025-12-31');
- });
- it('renders CENTER+ARM filters with non-editable previous-day and one-axis UI',()=>{
+ it('renders rolling scope without a date filter',()=>{
   const html=renderToStaticMarkup(<DistributionPage onSessionExpired={()=>{}}/>);
+  expect(html).toContain('แนวโน้มจากรถ 30 คันล่าสุดแบบต่อเนื่อง');
+  expect(html).not.toContain('วันก่อนหน้า');
   expect(html).toContain('<option value="center">CENTER</option>');
   expect(html).toContain('<option value="arm">ARM</option>');
-  expect(html).toContain('data-source-day="');
-  expect(html).toContain('วันก่อนหน้า (อัตโนมัติ)');
-  expect(html).not.toContain('calendar-trigger');
-  expect(html).toContain('เลือก Model');
-  expect(html).not.toContain('DEMO-');
  });
  it('computes N30 Mean, unbiased sample SD and finite statistical PDF points inside the source bounds',()=>{
   const v=seq(30,i=>i+1),fit=analyzeDistribution(rows(v,0,'12',40),ids);
@@ -164,6 +155,19 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
   expect(analyzeDistribution(data.map((r,i)=>i===4?{...r,max:'41'}:r),ids).status).toBe('invalid_spec');
   expect(analyzeDistribution(data.map((r,i)=>i===4?{...r,std:'DIA'}:r),ids).status).toBe('invalid_spec');
   expect(fixedSpecificationDomain(100,100,100)).toBeNull();
+ });
+ it('suppresses only an axis with mixed MIN, nominal or MAX and preserves its cohort',()=>{
+  const data=rows(seq(30,i=>2+i*.01),0,'5',10);
+  for(const change of [{min:'1'},{std:'6'},{max:'11'}]){
+   const mixed=data.map((row,i)=>i===12?{...row,...change}:row);
+   const result=analyzeDistribution(mixed,ids);
+   expect(result.status).toBe('invalid_spec');
+   const html=renderToStaticMarkup(<DistributionCurve label="X" samples={mixed} cohort={ids}/>);
+   expect(html).toContain('Specification');expect(html).not.toContain('pc-fitted-curve');
+   expect(mixed.map(row=>row.reportId)).toEqual(ids);
+  }
+  expect(analyzeDistribution(data,ids).status).toBe('ready');
+  expect(analyzeDistribution(data.map((r,i)=>i===0?{...r,min:'NaN'}:r),ids).status).toBe('invalid_spec');
  });
  it('does not invent quality cause, SPC, vehicle data or alternative chart type',()=>{
   const html=render(seq(30,i=>3+i*.03),0,'12',40);

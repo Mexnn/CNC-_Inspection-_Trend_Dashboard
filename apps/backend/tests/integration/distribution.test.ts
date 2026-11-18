@@ -8,7 +8,7 @@ test('CENTER group metadata comes only from mapped Measurement registry and has 
  assert.deepEqual(distributionGroups.map(g=>g.components.map(p=>p.label)),[['X','Y'],['LH','RH'],['ความหนา'],['LH','RH']]);
  assert.equal(distributionGroups.flatMap(g=>g.components).length,7);
 });
-test('a single Daily Detailed SQL cohort query feeds ALL components with identical 30 report IDs',async()=>{
+test('a single rolling SQL cohort query feeds ALL components with identical 30 report IDs',async()=>{
  const calls:{sql:string;args:unknown[]}[]=[];
  const ordered=Array.from({length:30},(_,i)=>({
   report_id:String(600+i),serial:'T26X'+String(100+i),registered_at_local:'2026-11-12T13:00:00.000000',
@@ -19,9 +19,10 @@ test('a single Daily Detailed SQL cohort query feeds ALL components with identic
  const db:ReadDatabase={query:async<T extends object>(sql:string,args:unknown[])=>{
   calls.push({sql,args});return ordered as T[];
  }};
- const response=await createDistributionRepository(db).snapshot('center','2026-11-12','20T_B165');
+ const response=await createDistributionRepository(db).snapshot('center','20T_B165');
  assert.equal(calls.length,1);
- assert.deepEqual(calls[0].args,['2026-11-12','20T_B165']);
+ assert.deepEqual(calls[0].args,['20T_B165']);
+ assert.doesNotMatch(calls[0].sql,/\$1::date|\$2::date/);
  assert.match(calls[0].sql,/ROW_NUMBER\(\) OVER\(PARTITION BY BTRIM/);
  assert.match(calls[0].sql,/ORDER BY sys_regist_time DESC,rep_top_id DESC/);
  assert.match(calls[0].sql,/WHERE rn=1 AND/);
@@ -41,7 +42,7 @@ test('source incomplete day count stays truthful; no per-axis backfill',async()=
  const db:ReadDatabase={query:async<T extends object>()=>[
   {report_id:'11',serial:'T26011',registered_at_local:'2026-11-11T10:00:00.000000'}
  ] as T[]};
- const result=await createDistributionRepository(db).snapshot('center','2026-11-11','MODEL');
+ const result=await createDistributionRepository(db).snapshot('center','MODEL');
  assert.equal(result.count,1);
  assert.ok(result.groups.every(g=>g.components.every(c=>c.samples.length===1)));
 });
@@ -66,13 +67,13 @@ test('ARM query uses its own read-only Source table and one 30-vehicle cohort fo
  const db:ReadDatabase={query:async<T extends object>(sql:string,args:unknown[])=>{
   calls.push({sql,args});return rows as T[];
  }};
- const snapshot=await createDistributionRepository(db).snapshot('arm','2026-11-12','20T');
+ const snapshot=await createDistributionRepository(db).snapshot('arm','20T');
  assert.equal(snapshot.section,'arm');assert.equal(snapshot.count,30);assert.equal(calls.length,1);
  assert.match(calls[0].sql,/FROM public.report_1597/);
  assert.match(calls[0].sql,/ROW_NUMBER\(\) OVER\(PARTITION BY BTRIM/);
  assert.match(calls[0].sql,/LIMIT 30/);
  assert.doesNotMatch(calls[0].sql,/INSERT|UPDATE|DELETE|TRUNCATE/i);
- assert.deepEqual(calls[0].args,['2026-11-12','20T']);
+ assert.deepEqual(calls[0].args,['20T']);
  const cohort=snapshot.vehicles.map(v=>v.reportId);
  assert.equal(new Set(cohort).size,30);
  const points=snapshot.groups.flatMap(g=>g.components);

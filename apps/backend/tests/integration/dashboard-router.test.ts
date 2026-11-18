@@ -28,6 +28,9 @@ it('protects dashboard routes and validates section/calendar/point boundaries',a
    ['/distribution?section=center&date=2026-10-20&model=',400],
    ['/distribution?section=center&date=2026-10-20&model=A&table=evil',400],
   ] as const)assert.equal((await fetch(base+path,{headers})).status,status);
+  assert.equal((await fetch(base+'/distribution-models?section=center')).status,401);
+  assert.equal((await fetch(base+'/distribution-models?section=center',{headers})).status,200);
+  assert.equal((await fetch(base+'/distribution-models?section=boom',{headers})).status,400);
   const groupsResponse=await fetch(base+'/distribution-groups?section=center',{headers});
   assert.equal(groupsResponse.status,200);
   const groupsBody=await groupsResponse.json() as {data:{groups:Array<{id:string}>}};
@@ -37,13 +40,13 @@ it('protects dashboard routes and validates section/calendar/point boundaries',a
   const armGroupsBody=await armGroupsResponse.json() as {data:{groups:Array<{id:string;components:unknown[]}>}};
   assert.equal(armGroupsBody.data.groups.length,11);
   assert.equal(armGroupsBody.data.groups.reduce((n,g)=>n+g.components.length,0),29);
-  const distributionResponse=await fetch(base+'/distribution?section=center&date=2026-10-20&model=A',{headers});
+  const distributionResponse=await fetch(base+'/distribution?section=center&model=A',{headers});
   assert.equal(distributionResponse.status,200);
   const distributionBody=await distributionResponse.json() as {data:{count:number;groups:Array<{components:unknown[]}>;vehicles:unknown[]}};
   assert.equal(distributionBody.data.count,0);
   assert.equal(distributionBody.data.vehicles.length,0);
   assert.equal(distributionBody.data.groups.reduce((n,g)=>n+g.components.length,0),7);
-  const armResponse=await fetch(base+'/distribution?section=arm&date=2026-10-20&model=20T',{headers});
+  const armResponse=await fetch(base+'/distribution?section=arm&model=20T',{headers});
   assert.equal(armResponse.status,200);
   const armBody=await armResponse.json() as {data:{section:string;count:number;groups:Array<{components:unknown[]}>}};
   assert.equal(armBody.data.section,'arm');assert.equal(armBody.data.count,0);

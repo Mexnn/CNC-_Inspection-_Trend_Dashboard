@@ -10,6 +10,13 @@ export function selectionSql(section:Section) {
  const complete=r.points.map(p=>p.kind==='choice'?`${quote(p.actual)} IN (${section==='arm'?"'0','1'":'0,1'})`:`${quote(p.actual)} IS NOT NULL AND ${quote(p.min)} IS NOT NULL AND ${quote(p.max)} IS NOT NULL AND NULLIF(BTRIM(${quote(p.std)}),'') IS NOT NULL`).join(' AND ');
  return `WITH ranked AS (SELECT ${columns}, BTRIM(${quote(r.serial)}) AS serial, ROW_NUMBER() OVER(PARTITION BY BTRIM(${quote(r.serial)}) ORDER BY sys_regist_time DESC,rep_top_id DESC) AS rn FROM ${r.table} WHERE sys_regist_time >= $1::date::timestamp AND sys_regist_time < ($1::date + 1)::timestamp AND BTRIM(${quote(r.model)})=$2 AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL), selected AS (SELECT ${columns},serial FROM ranked WHERE rn=1 AND ${complete} ORDER BY sys_regist_time DESC,rep_top_id DESC LIMIT 30)`;
 }
+// Separate rolling selection; Detailed Analysis retains its daily contract.
+export function rollingDistributionSelectionSql(section:Section) {
+ const r=registry[section];
+ const columns=[...new Set(['rep_top_id','sys_regist_time',...r.points.flatMap(p=>p.kind==='measurement'?[p.actual,p.std,p.min,p.max]:[p.actual])])].map(quote).join(',');
+ const complete=r.points.map(p=>p.kind==='choice'?`${quote(p.actual)} IN (${section==='arm'?"'0','1'":'0,1'})`:`${quote(p.actual)} IS NOT NULL AND ${quote(p.min)} IS NOT NULL AND ${quote(p.max)} IS NOT NULL AND NULLIF(BTRIM(${quote(p.std)}),'') IS NOT NULL`).join(' AND ');
+ return `WITH ranked AS (SELECT ${columns}, BTRIM(${quote(r.serial)}) AS serial, ROW_NUMBER() OVER(PARTITION BY BTRIM(${quote(r.serial)}) ORDER BY sys_regist_time DESC,rep_top_id DESC) AS rn FROM ${r.table} WHERE sys_regist_time IS NOT NULL AND BTRIM(${quote(r.model)})=$1 AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL), selected AS (SELECT ${columns},serial FROM ranked WHERE rn=1 AND ${complete} ORDER BY sys_regist_time DESC,rep_top_id DESC LIMIT 30)`;
+}
 export function createDashboardRepository(db:ReadDatabase) {
  return {
   async dates(section:Section){const r=registry[section];return (await db.query<{date:string}>(`SELECT DISTINCT to_char(sys_regist_time,'YYYY-MM-DD') AS date FROM ${r.table} WHERE sys_regist_time IS NOT NULL AND NULLIF(BTRIM(${quote(r.model)}),'') IS NOT NULL AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL ORDER BY date DESC`,[])).map(x=>x.date);},

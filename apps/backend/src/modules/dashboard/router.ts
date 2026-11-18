@@ -52,12 +52,18 @@ export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:Read
   if(!parsed.success){response.status(422).json({error:{code:'SECTION_NOT_AVAILABLE'}});return;}
   response.json({data:{groups:distribution.groups(parsed.data.section)},meta:{request_id:response.locals.requestId}});
  });
+ router.get('/api/v1/dashboard/distribution-models',async(request,response)=>{
+  const parsed=z.strictObject({section:z.enum(['center','arm'])}).safeParse(request.query);
+  if(!parsed.success){response.status(400).json({error:{code:'INVALID_QUERY'}});return;}
+  try{response.json({data:{models:await distribution.models(parsed.data.section)},meta:{request_id:response.locals.requestId}});}
+  catch{response.status(500).json({error:{code:'DASHBOARD_QUERY_FAILED'}});}
+ });
  router.get('/api/v1/dashboard/distribution',async(request,response)=>{
-  const parsed=z.strictObject({section:z.enum(['center','arm']),date,model:z.string().trim().min(1).max(300)}).safeParse(request.query);
+  const parsed=z.strictObject({section:z.enum(['center','arm']),model:z.string().trim().min(1).max(300)}).safeParse(request.query);
   if(!parsed.success){response.status(400).json({error:{code:'INVALID_QUERY'}});return;}
   try{
-   const {section:selected,date:day,model}=parsed.data;
-   response.json({data:await distribution.snapshot(selected,day,model),meta:{request_id:response.locals.requestId}});
+   const {section:selected,model}=parsed.data;
+   response.json({data:await distribution.snapshot(selected,model),meta:{request_id:response.locals.requestId}});
   }catch{
    response.status(500).json({error:{code:'DASHBOARD_QUERY_FAILED'}});
   }
