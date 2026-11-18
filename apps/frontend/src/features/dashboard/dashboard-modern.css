@@ -261,7 +261,7 @@
 .dashboard .calendar-data-status button{margin-left:8px;border:1px solid #bfd3e9;background:#f3f8ff;border-radius:8px;padding:5px 9px;color:#195d9c;cursor:pointer;}
 .dashboard .calendar-current-month{border:1px solid #bbd2ed;background:#edf5ff;border-radius:8px;padding:8px 10px;color:#1a5793;margin-top:8px;cursor:pointer;}
 .dashboard .dashboard-date-notice{margin:-11px 27px 22px;padding:11px 14px;border:1px solid #dbe6f2;border-radius:10px;color:#385a78;background:#f5f9ff;font-size:.8rem;line-height:1.5;}
-@media(max-width:600px){.dashboard .calendar-popover{width:min(370px,calc(100vw - 40px));padding:13px;}.dashboard .calendar-grid button{min-height:38px;}.dashboard .dashboard-date-notice{margin:-5px 17px 17px;}}
+@media(max-width:600px){.dashboard .calendar-popover{left:0;right:auto;width:100%;box-sizing:border-box;padding:13px;}.dashboard .calendar-grid button{min-height:38px;}.dashboard .dashboard-date-notice{margin:-5px 17px 17px;}}
 
 /* Dashboard navigation: a clear parent with connected, indented pages. */
 .app-shell .sidebar nav .dashboard-nav-toggle { width:100%; background:#1b3655; color:#fff; font-weight:700; }

@@ -75,3 +75,8 @@ it('keeps the calendar popup above the analysis section without clipping the dat
  expect(css).toMatch(/\.dashboard-analysis\s*\{[^}]*z-index:1;[^}]*overflow:hidden/);
  expect(css).toMatch(/\.dashboard \.calendar-popover\s*\{[^}]*position:absolute;z-index:90/);
 });
+
+it('keeps the mobile calendar popover within its filter control',()=>{
+ const css=readFileSync(new URL('../../src/features/dashboard/dashboard-modern.css',import.meta.url),'utf8');
+ expect(css).toMatch(/@media\(max-width:600px\)\{\.dashboard \.calendar-popover\{[^}]*left:0;right:auto;[^}]*width:100%;[^}]*box-sizing:border-box/);
+});

@@ -63,7 +63,9 @@ export function DashboardPage({onSessionExpired}:{onSessionExpired:()=>void}){
   setMonths([]);setAvailability(null);setModels([]);setPoints([]);resetResult();
  };
  const selectRange=(mode:PeriodMode,start:string,end:string)=>{
-  setPeriod(start===end?'day':mode);setFrom(start);setTo(end);
+  const nextPeriod=start===end?'day':mode;
+  if(nextPeriod===period && start===from && end===to)return;
+  setPeriod(nextPeriod);setFrom(start);setTo(end);
   setModel('');setPoint('');setModels([]);setAvailability(null);resetResult();
  };
  const selectedPoint=points.find(p=>p.point_id===point);

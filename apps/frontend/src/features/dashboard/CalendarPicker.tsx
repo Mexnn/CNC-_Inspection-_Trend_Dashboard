@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { dashboardService } from './dashboard-service';
 import type { CalendarDay, PeriodMode, SectionId } from './dashboard-types';
+import { validDate } from '../../lib/calendar-date';
 
 type Props = {
  section: SectionId | ''; months: string[]; period: PeriodMode; from: string; to: string;
@@ -40,6 +41,18 @@ export function calendarRange(mode: PeriodMode, anchor: string, start: string, e
  const [year,month] = first.split('-').map(Number);
  return [first,asISO(new Date(Date.UTC(year,month,0)))];
 }
+export function validCalendarRange(from:string,to:string):boolean {
+ if(!validDate(from)||!validDate(to))return false;
+ const duration=(Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000;
+ return duration>=0 && duration<366;
+}
+export function calendarAction(mode:PeriodMode,date:string,start:string,chooseEnd:boolean,ready:boolean):
+ {kind:'blocked'}|{kind:'start';from:string}|{kind:'apply';from:string;to:string} {
+ if(!ready||!validDate(date))return {kind:'blocked'};
+ if(mode==='custom'&&(!chooseEnd||!start||date<start))return {kind:'start',from:date};
+ const [from,to]=calendarRange(mode,date,start,date);
+ return validCalendarRange(from,to)?{kind:'apply',from,to}:{kind:'blocked'};
+}
 export function CalendarPicker(p: Props) {
  const [open,setOpen] = useState(false);
  const [mode,setMode] = useState<PeriodMode>(p.period);
@@ -53,14 +66,19 @@ export function CalendarPicker(p: Props) {
  const [loading,setLoading] = useState(false);
  const [loadError,setLoadError] = useState(false);
  const [retry,setRetry] = useState(0);
+  const [loadedMonth,setLoadedMonth] = useState('');
+  const [editedStart,setEditedStart] = useState(false);
+  const [editedEnd,setEditedEnd] = useState(false);
+  const appliedRef = useRef(false);
  const controlRef = useRef<HTMLDivElement>(null);
+ const triggerRef = useRef<HTMLButtonElement>(null);
  const openedWithSection = open && Boolean(p.section) && Boolean(visibleMonth);
  useEffect(()=>{
   if (!open) return;
   const onMouse = (e: MouseEvent) => {
    if (controlRef.current && !controlRef.current.contains(e.target as Node)) setOpen(false);
   };
-  const onKey = (e: KeyboardEvent) => { if(e.key==='Escape') setOpen(false); };
+  const onKey = (e: KeyboardEvent) => { if(e.key==='Escape') {setOpen(false);triggerRef.current?.focus();} };
   document.addEventListener('mousedown',onMouse);
   document.addEventListener('keydown',onKey);
   return ()=>{ document.removeEventListener('mousedown',onMouse);document.removeEventListener('keydown',onKey); };
@@ -69,9 +87,9 @@ export function CalendarPicker(p: Props) {
   if (!openedWithSection) return;
   const controller = new AbortController();
   let active = true;
-  setLoading(true);setLoadError(false);setDays([]);
+   setLoading(true);setLoadError(false);setDays([]);setLoadedMonth('');
   void dashboardService.calendarMonth(p.section as SectionId,visibleMonth,controller.signal).then(data=>{
-   if (active) setDays(data);
+    if (active) {setDays(data);setLoadedMonth(visibleMonth);}
   }).catch((e: unknown)=>{
    if (!active || controller.signal.aborted) return;
    if (e instanceof Error && 'status' in e && e.status===401) p.onSessionExpired();
@@ -82,28 +100,32 @@ export function CalendarPicker(p: Props) {
  const openPicker = () => {
   if (open) {setOpen(false);return;}
   setMode(p.dayOnly?'day':p.period);setAnchor(p.from);setStart(p.from);setEnd(p.to);
-  setChooseEnd(false);setInspected('');
+   setChooseEnd(false);setInspected('');setEditedStart(p.period==='custom' && validDate(p.from));setEditedEnd(p.period==='custom' && validDate(p.to));setLoadedMonth('');appliedRef.current=false;
   setVisibleMonth(p.from.slice(0,7)||p.months[0]||asISO(new Date()).slice(0,7));
   setOpen(true);
  };
  const [rangeFrom,rangeTo] = calendarRange(mode,anchor,start,end);
- const duration = (Date.parse(rangeTo+'T00:00:00Z')-Date.parse(rangeFrom+'T00:00:00Z'))/86400000;
- const valid = Boolean(rangeFrom && rangeTo && Number.isFinite(duration) && duration>=0 && duration<366);
+  const valid = validCalendarRange(rangeFrom,rangeTo);
+  const ready = Boolean(openedWithSection && loadedMonth===visibleMonth && !loading && !loadError);
  const [year,month] = visibleMonth ? visibleMonth.split('-').map(Number) : [2000,1];
  const totalDays = new Date(Date.UTC(year,month,0)).getUTCDate();
  const leading = (new Date(Date.UTC(year,month-1,1)).getUTCDay()+6)%7;
  const daysByDate = new Map(days.map(item=>[item.date,item]));
  const selectedDay = daysByDate.get(inspected);
- const choose = (date: string) => {
-  setInspected(date);
-  if (mode==='custom') {
-   if (!chooseEnd || !start || date<start) {setStart(date);setEnd('');setChooseEnd(true);}
-   else {setEnd(date);setChooseEnd(false);}
-  } else setAnchor(date);
- };
+  const apply = (from:string,to:string) => {
+   if(!ready||appliedRef.current||!validCalendarRange(from,to))return;
+   appliedRef.current=true;p.onRange(mode,from,to);setOpen(false);triggerRef.current?.focus();
+  };
+  const choose = (date: string) => {
+   const action=calendarAction(mode,date,start,chooseEnd,ready);
+   if(action.kind==='blocked')return;
+   setInspected(date);
+   if(action.kind==='start'){setStart(action.from);setEnd('');setChooseEnd(true);setEditedStart(true);setEditedEnd(false);}
+   else apply(action.from,action.to);
+  };
  const display = p.from ? `${calendarLabels[p.period]} · ${thaiDate(p.from)}${p.from!==p.to?' – '+thaiDate(p.to):''}`:'เลือกวันที่';
  return <div className="calendar-control" ref={controlRef}>
-  <button type="button" className="calendar-trigger" disabled={!p.section}
+  <button ref={triggerRef} type="button" className="calendar-trigger" disabled={!p.section}
    aria-label="เลือกช่วงเวลาการตรวจ" aria-haspopup="dialog" aria-expanded={open} onClick={openPicker}>
    <CalendarDays size={17} aria-hidden="true"/><span>{display}</span><ChevronDown size={16} aria-hidden="true"/>
   </button>
@@ -112,7 +134,7 @@ export function CalendarPicker(p: Props) {
    {!p.dayOnly && <div className="period-options" role="group" aria-label="รูปแบบช่วงเวลา">
     {(['day','week','month','custom'] as const).map(item=>
      <button type="button" key={item} className={mode===item?'selected':''}
-      aria-pressed={mode===item} onClick={()=>setMode(item)}>{calendarLabels[item]}</button>)}
+      aria-pressed={mode===item} onClick={()=>{if(item!==mode && item==='custom'){setStart('');setEnd('');setEditedStart(false);setEditedEnd(false);}setMode(item);setChooseEnd(false);}}>{calendarLabels[item]}</button>)}
    </div>}
    <div className="calendar-month-toolbar">
     <button type="button" aria-label="เดือนก่อนหน้า" onClick={()=>setVisibleMonth(changeMonth(visibleMonth,-1))}><ChevronLeft size={18}/></button>
@@ -143,7 +165,7 @@ export function CalendarPicker(p: Props) {
      return <button type="button" key={date} data-calendar-date={date} data-status={state}
       aria-pressed={Boolean(valid && date>=rangeFrom && date<=rangeTo)}
       aria-label={`${thaiDate(date)}: ${loadError?'ยังตรวจสอบข้อมูลไม่ได้':loading?'กำลังตรวจสอบ':day?`มีบันทึก ${day.report_count} รายการ${!day.candidate_count?' แต่ Model หรือ Serial ไม่พร้อม':''}`:'ไม่มีข้อมูลบันทึก'}`}
-      disabled={loading} onClick={()=>choose(date)}>
+       disabled={!ready} onClick={()=>choose(date)}>
       <span>{i+1}</span><i aria-hidden="true"/>
      </button>;
     })}
@@ -164,19 +186,17 @@ export function CalendarPicker(p: Props) {
      : `ไม่พบข้อมูลบันทึกวันที่ ${thaiDate(inspected)}`}
    </p>}
    {mode==='custom' && <div className="calendar-range-inputs">
-    <label>ตั้งแต่<input type="date" value={start} onChange={e=>{setStart(e.target.value);setChooseEnd(true);}}/></label>
-    <label>ถึง<input type="date" value={end} onChange={e=>{setEnd(e.target.value);setChooseEnd(false);}}/></label>
+     <label>ตั้งแต่<input type="date" value={start} disabled={!ready} onChange={e=>{const value=e.target.value;setStart(value);setEditedStart(true);setChooseEnd(true);if(editedEnd)apply(value,end);}}/></label>
+     <label>ถึง<input type="date" value={end} disabled={!ready} onChange={e=>{const value=e.target.value;setEnd(value);setEditedEnd(true);setChooseEnd(false);if(editedStart)apply(start,value);}}/></label>
    </div>}
    {mode==='month' && <button type="button" className="calendar-current-month"
-    onClick={()=>setAnchor(visibleMonth+'-01')}>เลือกเดือนนี้</button>}
+     disabled={!ready} onClick={()=>choose(visibleMonth+'-01')}>เลือกเดือนนี้</button>}
    {mode==='custom'&&chooseEnd&&<p className="calendar-data-status">เลือกวันสิ้นสุดบนปฏิทิน หรือกรอกช่อง ถึง</p>}
    <p className="calendar-preview" aria-live="polite">{valid
     ? `ช่วงที่เลือก: ${thaiDate(rangeFrom)} – ${thaiDate(rangeTo)}`
     : 'เลือกวันที่ให้ครบ โดยกำหนดช่วงไม่เกิน 366 วัน'}</p>
    <div className="calendar-actions">
-    <button type="button" className="button secondary" onClick={()=>setOpen(false)}>ยกเลิก</button>
-    <button type="button" className="button primary" disabled={!valid||loadError||loading}
-     onClick={()=>{p.onRange(mode,rangeFrom,rangeTo);setOpen(false);}}>แสดงข้อมูล</button>
+    <button type="button" className="button secondary" onClick={()=>{setOpen(false);triggerRef.current?.focus();}}>ยกเลิก</button>
    </div>
   </div>}
  </div>;
