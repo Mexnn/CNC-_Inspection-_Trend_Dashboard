@@ -263,9 +263,16 @@
 .dashboard .dashboard-date-notice{margin:-11px 27px 22px;padding:11px 14px;border:1px solid #dbe6f2;border-radius:10px;color:#385a78;background:#f5f9ff;font-size:.8rem;line-height:1.5;}
 @media(max-width:600px){.dashboard .calendar-popover{width:min(370px,calc(100vw - 40px));padding:13px;}.dashboard .calendar-grid button{min-height:38px;}.dashboard .dashboard-date-notice{margin:-5px 17px 17px;}}
 
-/* Collapsible dashboard navigation group. */
-.app-shell .sidebar nav .dashboard-nav-toggle { width:100%; }
-.app-shell .sidebar nav .dashboard-nav-chevron { margin-left:auto; transition:transform .15s; }
+/* Dashboard navigation: a clear parent with connected, indented pages. */
+.app-shell .sidebar nav .dashboard-nav-toggle { width:100%; background:#1b3655; color:#fff; font-weight:700; }
+.app-shell .sidebar nav .dashboard-nav-toggle:hover { background:#234668; }
+.app-shell .sidebar nav .dashboard-nav-toggle > svg:first-child { color:#a9cbee; flex:none; }
+.app-shell .sidebar nav .dashboard-nav-chevron { margin-left:auto; flex:none; transition:transform .15s; }
 .app-shell .sidebar nav .dashboard-nav-chevron.open { transform:rotate(180deg); }
-.app-shell .sidebar nav .dashboard-nav-children:not([hidden]) { display:grid; gap:5px; padding:4px 0 4px 12px; }
-.app-shell .sidebar nav .dashboard-nav-children button { width:100%; }
+.app-shell .sidebar nav .dashboard-nav-children:not([hidden]) { display:grid; gap:2px; position:relative; padding:7px 0 5px 36px; }
+.app-shell .sidebar nav .dashboard-nav-children:not([hidden])::before { content:''; position:absolute; left:21px; top:7px; bottom:26px; width:2px; background:#456482; }
+.app-shell .sidebar nav .dashboard-nav-children button { position:relative; width:100%; min-height:42px; padding:10px 11px; font-size:.8rem; line-height:1.35; }
+.app-shell .sidebar nav .dashboard-nav-children button::before { content:''; position:absolute; left:-15px; top:21px; width:14px; height:2px; background:#456482; }
+.app-shell .sidebar nav .dashboard-nav-children button.nav-current { background:#25517f; border-color:transparent; box-shadow:inset 3px 0 #75b5ff; }
+.app-shell .sidebar nav .dashboard-nav-group:has(+ button) { margin-bottom:11px; padding-bottom:16px; border-bottom:1px solid #324b67; }
+@media(prefers-reduced-motion:reduce) { .app-shell .sidebar nav .dashboard-nav-chevron { transition:none; } }
