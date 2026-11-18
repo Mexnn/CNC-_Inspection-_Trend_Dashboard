@@ -16,6 +16,7 @@ export interface AccountService {
   /** Optional so existing injected Test/Mock AccountService implementations remain compatible. */
   getSessionTiming?(): SessionTiming | null;
   proactiveRefresh?(): Promise<Session | null>;
+  invalidateSession?(): void;
 }
 export function parseRetryAfter(value: string | null, now = Date.now()): number | null {
   if (!value) return null;
@@ -155,6 +156,7 @@ export function createAccountService(fetcher: Fetcher = fetch, coordinator?: Ref
   async function ensureSession(){return authenticated(readSession);}
   return {
     getSessionTiming,
+    invalidateSession(){++authEpoch;clearTiming();uncertainRotation=false;},
     async proactiveRefresh(){
       const timing=getSessionTiming();
       // An older Backend without the expiry contract must not trigger blind rotations on focus.

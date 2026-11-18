@@ -1,5 +1,5 @@
 import { Activity, History, LogOut, Menu, Users, X, ShieldAlert } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { accountService, ApiError, type AccountService, type Session, type User, type UserInput } from '../lib/account-service';
 import { LoginPage } from '../features/auth/LoginPage';
 import { UserManagement } from '../features/users/UserManagement';
@@ -14,11 +14,28 @@ import { SystemErrorsPage } from '../features/system-errors/SystemErrorsPage';
 import type { Batch } from '../features/user-import/user-import-types';
 import { DashboardNavigation } from './DashboardNavigation';
 import { startProactiveSessionLifecycle } from '../lib/proactive-session';
+import { createExpiryVerifier } from '../lib/session-expiry';
+import { SessionExpiredModal } from '../features/auth/SessionExpiredModal';
+
+const SESSION_MARKER='cnc-dashboard-active-session-v1';
+const SESSION_CHANGE='cnc-dashboard-session-change-v1';
+function signalSessionChange() { try { localStorage.setItem(SESSION_CHANGE, `${Date.now()}-${Math.random()}`); } catch { /* Focus revalidation remains available. */ } }
+function sessionMarker(value?:boolean) {
+  let found=false;
+  for(const storage of [()=>sessionStorage,()=>localStorage])try {
+    const store=storage();
+    if(value===true)store.setItem(SESSION_MARKER,'1'); else if(value===false)store.removeItem(SESSION_MARKER);
+    found=store.getItem(SESSION_MARKER)==='1' || found;
+  } catch { /* Storage may be unavailable; no secret is stored. */ }
+  return found;
+}
 
 function message(error: unknown) { return error instanceof Error ? error.message : 'ไม่สามารถดำเนินการได้ โปรดลองอีกครั้ง'; }
 export function App({ service = accountService }: { service?: AccountService }) {
   const [session, setSession] = useState<Session | null>(null);
   const [initializing, setInitializing] = useState(true);
+  const [expired, setExpired] = useState(false);
+  const [verificationState, setVerificationState] = useState<'ready'|'checking'|'offline'>('ready');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loginErrorEmployeeId, setLoginErrorEmployeeId] = useState<string | null>(null);
@@ -34,7 +51,28 @@ export function App({ service = accountService }: { service?: AccountService }) 
   const [importOpen, setImportOpen] = useState(false);
   const [resumeBatch, setResumeBatch] = useState<Batch | undefined>();
   const [batchId, setBatchId] = useState('');
-  const expireSession = useCallback(() => { setDialog(null); setImportOpen(false); setUsers([]); setSession(null); setPage('live'); setError('Session หมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง'); }, []);
+  const sessionRef=useRef<Session|null>(null); sessionRef.current=session;
+  const authGeneration=useRef(0);
+  const loggingOut=useRef(false);
+  const establishSession=useCallback((current:Session|null)=>{
+    const previous=sessionRef.current;
+    if(current && previous && (previous.user_id!==current.user_id || previous.role!==current.role)){
+      setPage('live');setDialog(null);setImportOpen(false);setUsers([]);
+    }
+    if(current && !previous){authGeneration.current++;sessionMarker(true);setExpired(false);setVerificationState('ready');}
+    sessionRef.current=current;setSession(current);
+  },[]);
+  const expireSession = useCallback(() => { if(!sessionRef.current || loggingOut.current)return; authGeneration.current++; service.invalidateSession?.(); sessionRef.current=null; setDialog(null); setImportOpen(false); setResumeBatch(undefined); setBatchId(''); setMenuOpen(false); setUsers([]); setSession(null); setPage('live'); if(window.location.hash)history.replaceState(null,'',window.location.pathname+window.location.search); setError(null); setExpired(true); signalSessionChange(); }, [service]);
+  const verifyExpiry = useMemo(()=>{
+    let generation=0;
+    const verify=createExpiryVerifier(async()=>{generation=authGeneration.current;return service.currentSession();},()=>{if(generation===authGeneration.current)expireSession();});
+    return ()=>{if(sessionRef.current)void verify();};
+  },[service,expireSession]);
+  useEffect(()=>{
+    const onStorage=(event:StorageEvent)=>{if(event.key===SESSION_CHANGE)verifyExpiry();};
+    window.addEventListener('storage',onStorage);
+    return ()=>window.removeEventListener('storage',onStorage);
+  },[verifyExpiry]);
   useEffect(() => {
     if (session?.role !== 'admin') return;
     const readRoute = () => { const match = window.location.hash.match(/^#user-import(?:\/(\d+))?$/); if (match) { setBatchId(match[1] ?? ''); setPage(match[1] ? 'import-detail' : 'import-history'); } else if (!window.location.hash) setPage('live'); };
@@ -42,47 +80,54 @@ export function App({ service = accountService }: { service?: AccountService }) 
   }, [session?.role, session?.user_id]);
   function goHistory(id?: string) { const hash = id ? `#user-import/${encodeURIComponent(id)}` : '#user-import'; window.location.hash = hash; setBatchId(id ?? ''); setPage(id ? 'import-detail' : 'import-history'); setMenuOpen(false); }
   function goPage(next:'live'|'dashboard'|'distribution'|'users'|'system-errors') { if (window.location.hash) history.replaceState(null, '', window.location.pathname + window.location.search); setPage(next); if (next === 'live' || next === 'dashboard' || next === 'distribution') setDashboardOpen(true); setMenuOpen(false); }
-  const loadUsers = useCallback(async () => { setLoadingUsers(true); setUsersError(null); try { setUsers(await service.listUsers()); } catch (e) { if (e instanceof ApiError && e.status === 401) { setSession(null); setUsers([]); setError(message(e)); } else if (e instanceof ApiError && e.status === 403) { setUsers([]); setUsersError(message(e)); } else setUsersError(message(e)); } finally { setLoadingUsers(false); } }, [service]);
-  useEffect(() => { let active = true; service.currentSession().then(value => { if (active) setSession(value); }).catch(() => { if (active) setError('ไม่สามารถตรวจสอบ session ได้ โปรดลองเข้าสู่ระบบ'); }).finally(() => { if (active) setInitializing(false); }); return () => { active = false; }; }, [service]);
+  const loadUsers = useCallback(async () => { const userId=sessionRef.current?.user_id; const current=()=>Boolean(userId && sessionRef.current?.user_id===userId && sessionRef.current.role==='admin'); setLoadingUsers(true); setUsersError(null); try { const data=await service.listUsers(); if(current())setUsers(data); } catch (e) { if(!current())return; if (e instanceof ApiError && e.status === 401) { verifyExpiry(); setUsersError('ไม่สามารถโหลดรายชื่อผู้ใช้ กรุณาลองอีกครั้ง'); } else if (e instanceof ApiError && e.status === 403) { setUsers([]); setUsersError(message(e)); } else setUsersError(message(e)); } finally { if(current())setLoadingUsers(false); } }, [service, verifyExpiry]);
+  useEffect(() => { let active = true; service.currentSession().then(value => { if (active) {if(!value && sessionMarker())setExpired(true); establishSession(value);} }).catch(() => { if (active) setError('ไม่สามารถตรวจสอบ session ได้ โปรดลองเข้าสู่ระบบ'); }).finally(() => { if (active) setInitializing(false); }); return () => { active = false; }; }, [service, establishSession]);
   useEffect(() => { if (session?.role === 'admin') void loadUsers(); }, [session, loadUsers]);
   useEffect(() => {
     if (!session) return;
     let active = true;
-    async function revalidate() {
+    async function revalidate(block = false) {
+      const generation=authGeneration.current;
+      if(block)setVerificationState('checking');
       try {
         const current = await service.currentSession();
-        if (!active) return;
+        if (!active || generation!==authGeneration.current) return;
         if (!current) {
-          setDialog(null);
-          setUsers([]);
-          setSession(null);
-          setError('Session หมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง');
+          expireSession();
         } else {
-          setSession(previous => previous && current.user_id === previous.user_id && current.role === previous.role && current.full_name === previous.full_name && current.employee_id === previous.employee_id ? previous : current);
+          if(current.user_id!==sessionRef.current?.user_id || current.role!==sessionRef.current?.role) establishSession(current);
+          else setSession(previous => previous && current.full_name === previous.full_name && current.employee_id === previous.employee_id ? previous : current);
+          if(block)setVerificationState('ready');
         }
       } catch {
         // A temporary network failure does not establish that the session expired.
+        if(active && block && generation===authGeneration.current)setVerificationState('offline');
       }
     }
     // Hidden tabs do not poll authentication endlessly; visibility/focus rechecks on return.
     const timer = window.setInterval(() => { if (document.visibilityState !== 'hidden') void revalidate(); }, 60_000);
-    const onFocus = () => { void revalidate(); };
+    const onFocus = () => { if(document.visibilityState!=='hidden')void revalidate(true); };
+    const onVisibility = () => { if(document.visibilityState==='hidden')setVerificationState('checking'); else void revalidate(true); };
     window.addEventListener('focus', onFocus);
-    return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', onFocus); };
-  }, [session, service]);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange',onVisibility); };
+  }, [session, service, expireSession, establishSession]);
   useEffect(() => {
     if (!session) return;
+    const generation=authGeneration.current;
     return startProactiveSessionLifecycle(service, current => {
-      setSession(previous => previous && current.user_id === previous.user_id && current.role === previous.role && current.full_name === previous.full_name && current.employee_id === previous.employee_id ? previous : current);
-    }, expireSession);
-  }, [session, service, expireSession]);
+      if(!sessionRef.current || generation!==authGeneration.current)return;
+      if(current.user_id!==sessionRef.current?.user_id || current.role!==sessionRef.current?.role) establishSession(current);
+      else setSession(previous => previous && current.full_name === previous.full_name && current.employee_id === previous.employee_id ? previous : current);
+    }, () => {if(generation===authGeneration.current)expireSession();});
+  }, [session, service, expireSession, establishSession]);
   async function login(id: string, password: string) {
     if (loginCooldown?.employeeId === id && Date.now() < loginCooldown.until) return;
     setBusy(true);
     setError(null);
     setLoginErrorEmployeeId(null);
     try {
-      setSession(await service.login(id, password));
+      establishSession(await service.login(id, password));
       setLoginCooldown(null);
     } catch (e) {
       setError(message(e));
@@ -91,16 +136,16 @@ export function App({ service = accountService }: { service?: AccountService }) 
         setLoginCooldown({ employeeId: id, until: Date.now() + e.retryAfterSeconds * 1000 });
     } finally { setBusy(false); }
   }
-  async function logout() { setBusy(true); setError(null); try { await service.logout(); setSession(null); setUsers([]); setImportOpen(false); goPage('live'); } catch (e) { setError(message(e)); } finally { setBusy(false); } }
-  async function save(data: UserInput) { if (!dialog) return; setBusy(true); setDialogError(null); try { if (dialog === 'add') await service.createUser(data); else await service.updateUser(dialog.user_id, data); setDialog(null); await loadUsers(); } catch (e) { if (e instanceof ApiError && e.status === 401) { setDialog(null); setSession(null); setUsers([]); setError(message(e)); } else setDialogError(message(e)); } finally { setBusy(false); } }
+  async function logout() { loggingOut.current=true; setBusy(true); setError(null); try { await service.logout(); authGeneration.current++; sessionMarker(false); sessionRef.current=null; setSession(null); setUsers([]); setImportOpen(false); setResumeBatch(undefined); setBatchId(''); setDialog(null); setMenuOpen(false); setPage('live'); if(window.location.hash)history.replaceState(null,'',window.location.pathname+window.location.search); signalSessionChange(); } catch (e) { setError(message(e)); } finally { loggingOut.current=false; setBusy(false); } }
+  async function save(data: UserInput) { if (!dialog) return; setBusy(true); setDialogError(null); try { if (dialog === 'add') await service.createUser(data); else await service.updateUser(dialog.user_id, data); setDialog(null); await loadUsers(); } catch (e) { if (e instanceof ApiError && e.status === 401) { verifyExpiry(); setDialogError('ไม่สามารถบันทึกได้ กรุณาตรวจสอบและลองอีกครั้ง'); } else setDialogError(message(e)); } finally { setBusy(false); } }
   if (initializing) return <main className="center-state" role="status">กำลังตรวจสอบ session…</main>;
-  if (!session) return <LoginPage busy={busy} error={error} errorEmployeeId={loginErrorEmployeeId} retryUntil={loginCooldown?.until} retryEmployeeId={loginCooldown?.employeeId} onLogin={login} />;
-  return <div className="app-shell">
+  if (!session) return <><div inert={expired || undefined}><LoginPage busy={busy} error={error} errorEmployeeId={loginErrorEmployeeId} retryUntil={loginCooldown?.until} retryEmployeeId={loginCooldown?.employeeId} onLogin={login} /></div>{expired && <SessionExpiredModal onContinue={()=>{sessionMarker(false);setExpired(false);requestAnimationFrame(()=>document.getElementById('employee-id')?.focus());}} />}</>;
+  return <>{verificationState!=='ready' && <main className="center-state" role="status">{verificationState==='checking' ? 'กำลังตรวจสอบ session…' : <div><p>ไม่สามารถตรวจสอบ session ได้ กรุณาตรวจสอบการเชื่อมต่อ</p><button className="button primary" type="button" onClick={()=>window.dispatchEvent(new Event('focus'))}>ลองอีกครั้ง</button></div>}</main>}<div hidden={verificationState!=='ready'} inert={verificationState!=='ready' || undefined}><div className="app-shell">
     {menuOpen && <button type="button" className="menu-scrim" aria-label="ปิดเมนู" onClick={() => setMenuOpen(false)} />}
     <aside className={`sidebar ${menuOpen ? 'open' : ''}`} id="main-navigation"><div className="brand"><span className="brand-mark">CNC</span><span>CNC Inspection<br /><small>Trend Dashboard</small></span><button type="button" className="sidebar-close" aria-label="ปิดเมนู" onClick={() => setMenuOpen(false)}><X size={20} /></button></div><p className="sidebar-label">WORKSPACE</p><nav aria-label="เมนูหลัก"><DashboardNavigation page={page} open={dashboardOpen} onToggle={()=>setDashboardOpen(value=>!value)} onNavigate={goPage} />{session.role === 'admin' && <><button type="button" className={page==='users'?'nav-current':''} aria-current={page==='users'?'page':undefined} onClick={()=>goPage('users')}><Users size={18} aria-hidden="true" />จัดการผู้ใช้</button><button type="button" className={page.startsWith('import-')?'nav-current':''} aria-current={page.startsWith('import-')?'page':undefined} onClick={()=>goHistory()}><History size={18} aria-hidden="true" />ประวัติการเพิ่มผู้ใช้</button><button type="button" className={page==='system-errors'?'nav-current':''} aria-current={page==='system-errors'?'page':undefined} onClick={()=>goPage('system-errors')}><ShieldAlert size={18} aria-hidden="true" />บันทึกข้อผิดพลาดระบบ</button></>}</nav><div className="sidebar-footer"><Activity size={16} aria-hidden="true" /> CNC INSPECTION</div></aside>
     <div className="main-area"><header className="topbar"><button type="button" className="menu-button" aria-label={menuOpen ? 'ปิดเมนู' : 'เปิดเมนู'} aria-expanded={menuOpen} aria-controls="main-navigation" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button><span className="topbar-title">{page==='users' ? 'จัดการผู้ใช้' : page==='import-history' ? 'ประวัติการเพิ่มผู้ใช้' : page==='import-detail' ? 'รายละเอียดการเพิ่มผู้ใช้' : page==='system-errors' ? 'บันทึกข้อผิดพลาดระบบ' : page==='live' ? 'Live Defect Monitoring' : page==='distribution' ? 'Process Capability Analysis' : 'แดชบอร์ดแนวโน้ม'}</span><div className="account"><span className="avatar" aria-hidden="true">{session.full_name.trim().charAt(0).toUpperCase()}</span><span className="account-name">{session.full_name}<small>{session.role === 'admin' ? 'Admin' : 'Viewer'}</small></span><button className="logout-button" aria-label="ออกจากระบบ" type="button" disabled={busy} onClick={logout}><LogOut size={17} aria-hidden="true" /><span>ออกจากระบบ</span></button></div></header>
       {error && <p className="error page-error" role="alert">{error}</p>}
-      {session.role==='admin' && page==='system-errors' ? <SystemErrorsPage onExpired={expireSession}/> : session.role==='admin' && page==='import-history' ? <UserImportHistory onOpen={goHistory} onBack={()=>goPage('users')} onExpired={expireSession}/> : session.role==='admin' && page==='import-detail' ? <UserImportDetail key={batchId} batchId={batchId} userId={session.user_id} onBack={()=>goHistory()} onContinue={batch=>{setResumeBatch(batch);setImportOpen(true);}} onExpired={expireSession}/> : page==='users' && session.role==='admin' ? <UserManagement users={users} loading={loadingUsers} error={usersError} onRefresh={() => { void loadUsers(); }} onAdd={() => {setDialogError(null); setDialog('add');}} onEdit={user => {setDialogError(null); setDialog(user);}} onImport={()=>{setResumeBatch(undefined);setImportOpen(true);}} onHistory={()=>goHistory()} /> : page==='live' ? <LiveDefectPage key={session.user_id} onSessionExpired={expireSession} onOpenDetailed={()=>goPage('dashboard')}/> : page==='distribution' ? <DistributionPage key={session.user_id} onSessionExpired={expireSession}/> : <DashboardPage key={session.user_id} onSessionExpired={expireSession} />}
-    </div>{dialog && <UserDialog key={dialog === 'add' ? 'add' : dialog.user_id} user={dialog === 'add' ? null : dialog} busy={busy} error={dialogError} onClose={() => setDialog(null)} onSave={save} />}{importOpen && session.role==='admin' && <UserImportDialog userId={session.user_id} initialBatch={resumeBatch} onClose={()=>{setImportOpen(false);void loadUsers();}} onHistory={()=>{setImportOpen(false);goHistory();}} onExpired={expireSession}/>}
-  </div>;
+      {session.role==='admin' && page==='system-errors' ? <SystemErrorsPage key={session.user_id} onExpired={verifyExpiry}/> : session.role==='admin' && page==='import-history' ? <UserImportHistory key={session.user_id} onOpen={goHistory} onBack={()=>goPage('users')} onExpired={verifyExpiry}/> : session.role==='admin' && page==='import-detail' ? <UserImportDetail key={batchId} batchId={batchId} userId={session.user_id} onBack={()=>goHistory()} onContinue={batch=>{setResumeBatch(batch);setImportOpen(true);}} onExpired={verifyExpiry}/> : page==='users' && session.role==='admin' ? <UserManagement key={session.user_id} users={users} loading={loadingUsers} error={usersError} onRefresh={() => { void loadUsers(); }} onAdd={() => {setDialogError(null); setDialog('add');}} onEdit={user => {setDialogError(null); setDialog(user);}} onImport={()=>{setResumeBatch(undefined);setImportOpen(true);}} onHistory={()=>goHistory()} /> : page==='live' ? <LiveDefectPage key={session.user_id} onSessionExpired={verifyExpiry} onOpenDetailed={()=>goPage('dashboard')}/> : page==='distribution' ? <DistributionPage key={session.user_id} onSessionExpired={verifyExpiry}/> : <DashboardPage key={session.user_id} onSessionExpired={verifyExpiry} />}
+    </div>{dialog && <UserDialog key={dialog === 'add' ? 'add' : dialog.user_id} user={dialog === 'add' ? null : dialog} busy={busy} error={dialogError} onClose={() => setDialog(null)} onSave={save} />}{importOpen && session.role==='admin' && <UserImportDialog userId={session.user_id} initialBatch={resumeBatch} onClose={()=>{setImportOpen(false);void loadUsers();}} onHistory={()=>{setImportOpen(false);goHistory();}} onExpired={verifyExpiry}/>}
+  </div></div></>;
 }

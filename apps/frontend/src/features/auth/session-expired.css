@@ -1,0 +1,5 @@
+.session-expired-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(8,20,36,.60)}
+.session-expired-dialog{box-sizing:border-box;width:min(100%,490px);max-height:calc(100dvh - 40px);overflow:auto;background:#fff;border-top:6px solid #1453a0;border-radius:18px;box-shadow:0 22px 70px #071b3380;padding:30px 34px 32px;color:#102d4d}
+.session-expired-heading{display:flex;align-items:center;gap:18px}.session-expired-heading h1{margin:0;font-size:1.5rem;line-height:1.35;color:#102d4d}.session-expired-icon{display:grid;place-items:center;flex:none;width:56px;height:56px;border-radius:50%;background:#fff0d8;color:#cd7a00}
+.session-expired-dialog p{font-size:1rem;line-height:1.65;margin:20px 0 24px;color:#213c58}.session-expired-action{width:100%;min-height:52px;font:inherit;font-weight:700}.session-expired-action:focus-visible{outline:3px solid #70b9ff;outline-offset:3px}
+@media(max-width:480px){.session-expired-dialog{padding:24px 22px}.session-expired-heading{gap:12px}.session-expired-heading h1{font-size:1.25rem}.session-expired-icon{width:48px;height:48px}}
