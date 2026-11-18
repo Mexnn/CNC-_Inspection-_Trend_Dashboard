@@ -15,7 +15,6 @@ import './distribution.css';
 export function DistributionPage({onSessionExpired}:{onSessionExpired:()=>void}){
  const [section,setSection]=useState<''|'center'|'arm'>('');
  const [models,setModels]=useState<string[]>([]);
- const [updatedAt,setUpdatedAt]=useState<Date|null>(null);
  const [model,setModel]=useState(''),[point,setPoint]=useState(''),[axis,setAxis]=useState('');
  const [groups,setGroups]=useState<DistributionGroupOption[]>([]);
  const [snapshot,setSnapshot]=useState<DistributionSnapshot|null>(null);
@@ -44,20 +43,19 @@ export function DistributionPage({onSessionExpired}:{onSessionExpired:()=>void})
   if(!section||!model)return;
   const poll=startDistributionPolling({
    read:signal=>dashboardService.distribution(section,model,signal),
-   publish:data=>{setSnapshot(data);setUpdatedAt(new Date());setError('');},
-   fail:e=>{setSnapshot(null);setUpdatedAt(null);if(e instanceof ApiError&&e.status===401)onSessionExpired();else setError('อ่านข้อมูลล่าสุดไม่สำเร็จ กรุณาลองอีกครั้ง');},
+   publish:data=>{setSnapshot(data);setError('');},
+   fail:e=>{setSnapshot(null);if(e instanceof ApiError&&e.status===401)onSessionExpired();else setError('อ่านข้อมูลล่าสุดไม่สำเร็จ กรุณาลองอีกครั้ง');},
    hidden:()=>document.hidden,
   });
   document.addEventListener('visibilitychange',poll.visibilityChanged);
   return()=>{poll.stop();document.removeEventListener('visibilitychange',poll.visibilityChanged);};
  },[section,model,retry,onSessionExpired]);
- const onSection=(value:''|'center'|'arm')=>{setSection(value);setModels([]);setModel('');setPoint('');setAxis('');setGroups([]);setSnapshot(null);setUpdatedAt(null);setError('');};
- const onModel=(value:string)=>{setModel(value);setPoint('');setAxis('');setSnapshot(null);setUpdatedAt(null);setError('');};
+ const onSection=(value:''|'center'|'arm')=>{setSection(value);setModels([]);setModel('');setPoint('');setAxis('');setGroups([]);setSnapshot(null);setError('');};
+ const onModel=(value:string)=>{setModel(value);setPoint('');setAxis('');setSnapshot(null);setError('');};
  const selected=snapshot?.groups.find(group=>group.id===point);
  const activeComponent=selected?.components.find(component=>component.id===axis)??selected?.components[0];
  const chosen=Boolean(section&&model&&point);
  const cohort=snapshot?.vehicles.map(vehicle=>vehicle.reportId)??[];
- const count=snapshot?.count;
 
  return <main className="content dashboard pc-ref">
   <div className="container">
@@ -98,13 +96,6 @@ export function DistributionPage({onSessionExpired}:{onSessionExpired:()=>void})
        {groups.map(group=><option key={group.id} value={group.id}>{group.label}</option>)}
       </select>
      </div>
-    </div>
-    <div className="info-strip">
-     <div>
-      <div className="info-main">{count===undefined?'เลือก Section / Model':`${count} คันล่าสุดแบบต่อเนื่อง`}</div>
-      <div className="info-sub">{snapshot?.count ? `เวลาลงทะเบียนจาก Source: ${snapshot.vehicles[0].registeredAt} – ${snapshot.vehicles[snapshot.count-1].registeredAt} · ` : ''}{updatedAt ? `อัปเดต Snapshot: ${updatedAt.toLocaleString('th-TH', {timeZone:'Asia/Bangkok'})} · ` : ''}ทุกแกนของจุดตรวจนี้ใช้รถและเอกสารชุดเดียวกัน คำนวณ Actual ของแต่ละแกนแยกกัน</div>
-     </div>
-     <span className="count pc-count" aria-label="จำนวนรถที่ใช้วิเคราะห์">{count===undefined?'—':count} / 30</span>
     </div>
     <div className="scenario">
      <span className="name">ข้อมูลสำหรับวิเคราะห์</span>

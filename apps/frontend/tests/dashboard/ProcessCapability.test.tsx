@@ -23,6 +23,17 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
   expect(html).toContain('<option value="center">CENTER</option>');
   expect(html).toContain('<option value="arm">ARM</option>');
  });
+ it('does not render the removed information strip',()=>{
+  const html=renderToStaticMarkup(<DistributionPage onSessionExpired={()=>{}}/>);
+  expect(html).not.toContain('info-strip');
+  expect(html).not.toContain('เวลาลงทะเบียนจาก Source');
+  expect(html).not.toContain('อัปเดต Snapshot');
+  expect(html).not.toContain('จำนวนรถที่ใช้วิเคราะห์');
+  expect(html).not.toContain('ทุกแกนของจุดตรวจนี้ใช้รถและเอกสารชุดเดียวกัน');
+  expect(html).toContain('aria-label="Section"');
+  expect(html).toContain('aria-label="Model"');
+  expect(html).toContain('aria-label="จุดตรวจ Measurement"');
+ });
  it('computes N30 Mean, unbiased sample SD and finite statistical PDF points inside the source bounds',()=>{
   const v=seq(30,i=>i+1),fit=analyzeDistribution(rows(v,0,'12',40),ids);
   expect(fit.status).toBe('ready');
