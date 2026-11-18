@@ -262,3 +262,10 @@
 .dashboard .calendar-current-month{border:1px solid #bbd2ed;background:#edf5ff;border-radius:8px;padding:8px 10px;color:#1a5793;margin-top:8px;cursor:pointer;}
 .dashboard .dashboard-date-notice{margin:-11px 27px 22px;padding:11px 14px;border:1px solid #dbe6f2;border-radius:10px;color:#385a78;background:#f5f9ff;font-size:.8rem;line-height:1.5;}
 @media(max-width:600px){.dashboard .calendar-popover{width:min(370px,calc(100vw - 40px));padding:13px;}.dashboard .calendar-grid button{min-height:38px;}.dashboard .dashboard-date-notice{margin:-5px 17px 17px;}}
+
+/* Collapsible dashboard navigation group. */
+.app-shell .sidebar nav .dashboard-nav-toggle { width:100%; }
+.app-shell .sidebar nav .dashboard-nav-chevron { margin-left:auto; transition:transform .15s; }
+.app-shell .sidebar nav .dashboard-nav-chevron.open { transform:rotate(180deg); }
+.app-shell .sidebar nav .dashboard-nav-children:not([hidden]) { display:grid; gap:5px; padding:4px 0 4px 12px; }
+.app-shell .sidebar nav .dashboard-nav-children button { width:100%; }

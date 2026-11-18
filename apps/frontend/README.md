@@ -50,3 +50,7 @@ is only for development/LAN demos, not Production.
   `npm run build` before accepting changes.
 
 The Business Rules are controlled by separately maintained internal project documentation; do not publish private project notes as part of the frontend build.
+
+## Navigation
+
+The sidebar groups Live Defect Monitoring, แดชบอร์ดแนวโน้ม and Process Capability Analysis under the expandable Dashboard menu. The group opens when navigating to a dashboard page; admin menus remain separate.
