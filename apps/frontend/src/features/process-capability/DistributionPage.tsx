@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { readPreference, writePreference, record, textValue } from '../../lib/ui-preferences';
 import { ApiError } from '../../lib/account-service';
 import { dashboardService } from '../dashboard/dashboard-service';
 import type { DistributionGroupOption, DistributionSnapshot } from './distribution-types';
@@ -12,20 +13,32 @@ import './distribution.css';
  * Its synthetic DEMO scenario/edge switches are intentionally absent.
  * Sec234 keeps the newer owner-approved one-axis button interaction.
  */
-export function DistributionPage({onSessionExpired}:{onSessionExpired:()=>void}){
- const [section,setSection]=useState<''|'center'|'arm'>('');
+type Selection={section:''|'center'|'arm';model:string;point:string;axis:string};
+const blank:Selection={section:'',model:'',point:'',axis:''};
+function validate(value:unknown):Selection|null {
+ if(!record(value))return null;
+ const section=value.section==='center'||value.section==='arm'?value.section:'';
+ const model=section?textValue(value.model):'',point=model?textValue(value.point):'';
+ return {section,model,point,axis:point?textValue(value.axis):''};
+}
+export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=>void;userId?:string}){
+ const [initial]=useState(()=>readPreference(userId,'distribution',validate,blank));
+ const [section,setSection]=useState<''|'center'|'arm'>(initial.section);
  const [models,setModels]=useState<string[]>([]);
- const [model,setModel]=useState(''),[point,setPoint]=useState(''),[axis,setAxis]=useState('');
+ const [model,setModel]=useState(initial.model),[point,setPoint]=useState(initial.point),[axis,setAxis]=useState(initial.axis);
+ const [modelsReady,setModelsReady]=useState(''),[groupsReady,setGroupsReady]=useState('');
+ const selectedRef=useRef({point,axis}); selectedRef.current={point,axis};
  const [groups,setGroups]=useState<DistributionGroupOption[]>([]);
  const [snapshot,setSnapshot]=useState<DistributionSnapshot|null>(null);
  const [loading,setLoading]=useState(false),[error,setError]=useState('');
  const [retry,setRetry]=useState(0);
+ useEffect(()=>{writePreference(userId,'distribution',{section,model,point,axis});},[userId,section,model,point,axis]);
  useEffect(()=>{
   if(!section)return;
   const c=new AbortController();let active=true;
-  setLoading(true);setError('');
+  setLoading(true);setError('');setGroupsReady('');
   void dashboardService.distributionGroups(section,c.signal)
-   .then(groups=>{if(active)setGroups(groups);})
+   .then(groups=>{if(active){setGroups(groups);const {point:currentPoint,axis:currentAxis}=selectedRef.current;const group=groups.find(item=>item.id===currentPoint);if(currentPoint&&!group){setPoint('');setAxis('');}else if(currentAxis&&group&&!group.components.some(item=>item.id===currentAxis))setAxis('');setGroupsReady(section);}})
    .catch(e=>{if(active&&!c.signal.aborted){if(e instanceof ApiError&&e.status===401)onSessionExpired();else setError('โหลดตัวเลือก Section ไม่สำเร็จ');}})
    .finally(()=>{if(active)setLoading(false);});
   return()=>{active=false;c.abort();};
@@ -34,13 +47,14 @@ export function DistributionPage({onSessionExpired}:{onSessionExpired:()=>void})
   if(!section)return;
   const c=new AbortController();let active=true;
   setLoading(true);setError('');
-  void dashboardService.distributionModels(section,c.signal).then(data=>{if(active)setModels(data);})
+  setModelsReady('');
+  void dashboardService.distributionModels(section,c.signal).then(data=>{if(active){setModels(data);if(model&&!data.includes(model)){setModel('');setPoint('');setAxis('');}setModelsReady(section);}})
    .catch(e=>{if(active&&!c.signal.aborted){if(e instanceof ApiError&&e.status===401)onSessionExpired();else setError('โหลดรายการ Model ไม่สำเร็จ');}})
    .finally(()=>{if(active)setLoading(false);});
   return()=>{active=false;c.abort();};
  },[section,retry,onSessionExpired]);
  useEffect(()=>{
-  if(!section||!model)return;
+  if(!section||!model||modelsReady!==section||groupsReady!==section||!models.includes(model))return;
   const poll=startDistributionPolling({
    read:signal=>dashboardService.distribution(section,model,signal),
    publish:data=>{setSnapshot(data);setError('');},
@@ -49,8 +63,8 @@ export function DistributionPage({onSessionExpired}:{onSessionExpired:()=>void})
   });
   document.addEventListener('visibilitychange',poll.visibilityChanged);
   return()=>{poll.stop();document.removeEventListener('visibilitychange',poll.visibilityChanged);};
- },[section,model,retry,onSessionExpired]);
- const onSection=(value:''|'center'|'arm')=>{setSection(value);setModels([]);setModel('');setPoint('');setAxis('');setGroups([]);setSnapshot(null);setError('');};
+ },[section,model,retry,onSessionExpired,modelsReady,models,groupsReady]);
+ const onSection=(value:''|'center'|'arm')=>{setSection(value);setModelsReady('');setGroupsReady('');setModels([]);setModel('');setPoint('');setAxis('');setGroups([]);setSnapshot(null);setError('');};
  const onModel=(value:string)=>{setModel(value);setPoint('');setAxis('');setSnapshot(null);setError('');};
  const selected=snapshot?.groups.find(group=>group.id===point);
  const activeComponent=selected?.components.find(component=>component.id===axis)??selected?.components[0];

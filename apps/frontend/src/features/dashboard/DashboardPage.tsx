@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { ApiError } from '../../lib/account-service';
+import { readPreference, writePreference, record, textValue, validDate } from '../../lib/ui-preferences';
 import { dashboardService, DashboardError } from './dashboard-service';
 import type { DashboardResult, RangeResult, PeriodAvailability, PeriodMode, Point, Section, SectionId } from './dashboard-types';
+import { calendarRange } from './CalendarPicker';
 import { DashboardFilters, thaiDate } from './DashboardFilters';
 import { ChartNoAxesCombined, ListFilter, LoaderCircle } from 'lucide-react';
 import './dashboard-modern.css';
@@ -9,18 +11,33 @@ import './dashboard-modern.css';
 const MeasurementChart=lazy(()=>import('./MeasurementChart').then(module=>({default:module.MeasurementChart})));
 const ChoiceChart=lazy(()=>import('./ChoiceChart').then(module=>({default:module.ChoiceChart})));
 
-export function DashboardPage({onSessionExpired}:{onSessionExpired:()=>void}){
+type Selection={section:SectionId|'';period:PeriodMode;from:string;to:string;model:string;point:string};
+const blank:Selection={section:'',period:'day',from:'',to:'',model:'',point:''};
+function validateSelection(value:unknown):Selection|null {
+ if(!record(value))return null;
+ const section=value.section==='center'||value.section==='arm'||value.section==='boom'?value.section:'';
+ if(value.period!=='day'&&value.period!=='week'&&value.period!=='month'&&value.period!=='custom')return null;
+ const period=value.period;
+ const from=validDate(value.from)?value.from:'',to=validDate(value.to)?value.to:'';
+ const expected=from ? calendarRange(period,from,from,to) : ['',''];
+ const dates=section&&from&&to&&from<=to&&(Date.parse(to)-Date.parse(from))/86400000<366&&expected[0]===from&&expected[1]===to;
+ const model=dates?textValue(value.model):'';
+ return {section,period:dates?period:'day',from:dates?from:'',to:dates?to:'',model,point:model?textValue(value.point):''};
+}
+export function DashboardPage({onSessionExpired,userId}:{onSessionExpired:()=>void;userId?:string}){
+ const [initial]=useState(()=>readPreference(userId,'detailed',validateSelection,blank));
  const [sections,setSections]=useState<Section[]>([]);
- const [section,setSection]=useState<SectionId|''>('');
+ const [section,setSection]=useState<SectionId|''>(initial.section);
  const [months,setMonths]=useState<string[]>([]);
  const [availability,setAvailability]=useState<PeriodAvailability|null>(null);
- const [period,setPeriod]=useState<PeriodMode>('day');
- const [from,setFrom]=useState(''),[to,setTo]=useState('');
- const [models,setModels]=useState<string[]>([]),[model,setModel]=useState('');
- const [points,setPoints]=useState<Point[]>([]),[point,setPoint]=useState('');
+ const [period,setPeriod]=useState<PeriodMode>(initial.period);
+ const [from,setFrom]=useState(initial.from),[to,setTo]=useState(initial.to);
+ const [models,setModels]=useState<string[]>([]),[model,setModel]=useState(initial.model);
+ const [points,setPoints]=useState<Point[]>([]),[point,setPoint]=useState(initial.point);
  const [dailyResult,setDailyResult]=useState<DashboardResult|null>(null);
  const [rangeResult,setRangeResult]=useState<RangeResult|null>(null);
  const [loading,setLoading]=useState(true),[error,setError]=useState<Error|null>(null),[retry,setRetry]=useState(0);
+ useEffect(()=>{writePreference(userId,'detailed',{section,period,from,to,model,point});},[userId,section,period,from,to,model,point]);
  useEffect(()=>{
   const controller=new AbortController();let active=true;
   async function load(){
@@ -29,6 +46,7 @@ export function DashboardPage({onSessionExpired}:{onSessionExpired:()=>void}){
     const nextSections=await dashboardService.sections(controller.signal);
     if(!active)return;setSections(nextSections);
     if(!section)return;
+    if(!nextSections.some(item=>item.id===section&&item.available)){setSection('');setFrom('');setTo('');setModel('');setPoint('');return;}
     const [nextMonths,nextPoints]=await Promise.all([
      dashboardService.availableMonths(section,controller.signal),
      dashboardService.points(section,controller.signal),
@@ -41,6 +59,8 @@ export function DashboardPage({onSessionExpired}:{onSessionExpired:()=>void}){
      dashboardService.periodAvailability(section,from,to,controller.signal),
     ]);
     if(!active)return;setModels(nextModels);setAvailability(nextAvailability);
+    if(model&&!nextModels.includes(model)){setModel('');setPoint('');return;}
+    if(point&&!nextPoints.some(item=>item.point_id===point)){setPoint('');return;}
     if(!model||!point)return;
     if(period==='day'){
      const next=await dashboardService.result(section,from,model,point,controller.signal);

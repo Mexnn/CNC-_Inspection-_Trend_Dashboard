@@ -1,3 +1,4 @@
+import { usePreference } from '../../lib/ui-preferences';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, History, LoaderCircle, RefreshCw } from 'lucide-react';
 import { ApiError } from '../../lib/account-service';
@@ -7,10 +8,10 @@ import { statusLabels, type Batch, type Pagination } from './user-import-types';
 import { UserImportHistoryPagination } from './UserImportHistoryPagination';
 import './user-import-history.css';
 
-type Props={onOpen:(id:string)=>void;onBack:()=>void;onExpired:()=>void};
+type Props={userId?:string;onOpen:(id:string)=>void;onBack:()=>void;onExpired:()=>void};
 
-export function UserImportHistory({onOpen,onBack,onExpired}:Props){
- const [page,setPage]=useState(1);
+export function UserImportHistory({onOpen,onBack,onExpired,userId}:Props){
+ const [page,setPage]=usePreference<number>(userId,'import-history-page',v=>Number.isSafeInteger(v)&&Number(v)>0?Number(v):null,1);
  const [batches,setBatches]=useState<Batch[]>([]);
  const [pagination,setPagination]=useState<Pagination|null>(null);
  const [error,setError]=useState('');
@@ -20,7 +21,7 @@ export function UserImportHistory({onOpen,onBack,onExpired}:Props){
   let active=true;
   setLoading(true);setError('');
   importService.history(page)
-   .then(result=>{if(active){setBatches(result.batches);setPagination(result.pagination);}})
+   .then(result=>{if(active){const bounded=Math.max(1,Math.min(page,result.pagination.total_pages));if(bounded!==page){setPage(bounded);return;}setBatches(result.batches);setPagination(result.pagination);}})
    .catch(e=>{if(active){if(e instanceof ApiError&&e.status===401)onExpired();else setError(importErrorMessage(e));}})
    .finally(()=>{if(active)setLoading(false);});
   return()=>{active=false;};

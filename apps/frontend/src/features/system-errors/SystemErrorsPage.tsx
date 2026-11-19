@@ -1,3 +1,4 @@
+import { readPreference, writePreference, record, textValue, validDate } from '../../lib/ui-preferences';
 import { useEffect,useState } from 'react';
 import { AlertCircle,ArrowRight,RefreshCw,ShieldAlert,Activity,Database,Server,HardDrive } from 'lucide-react';
 import { ApiError } from '../../lib/account-service';
@@ -18,12 +19,24 @@ const sourceOptions=[
  {value:'backend',label:'เซิร์ฟเวอร์ (Backend)'},{value:'database',label:'ฐานข้อมูล (Database)'},
  {value:'worker',label:'ตัวประมวลผล (Worker)'},
 ];
-export function SystemErrorsPage({onExpired}:{onExpired:()=>void}){
- const [draft,setDraft]=useState<ErrorFilters>({}),[filters,setFilters]=useState<ErrorFilters>({}),[page,setPage]=useState(1);
- const [view,setView]=useState<'all'|'attention'|'authentication'>('attention');
+function cleanFilters(v:unknown):ErrorFilters {
+ if(!record(v))return {};
+ const severity=['warning','error','critical'].includes(String(v.severity))?String(v.severity):undefined;
+ const source=['frontend','backend','database','worker'].includes(String(v.source))?String(v.source):undefined;
+ const from=validDate(v.from)?v.from:undefined,to=validDate(v.to)?v.to:undefined;
+ return {severity,source,error_code:textValue(v.error_code)||undefined,from,to:from&&to&&from>to?undefined:to};
+}
+export function SystemErrorsPage({onExpired,userId}:{onExpired:()=>void;userId?:string}){
+ const [initial]=useState(()=>readPreference(userId,'system-errors',v=>{
+  if(!record(v))return null;
+  return {draft:cleanFilters(v.draft),filters:cleanFilters(v.filters),page:Number.isSafeInteger(v.page)&&Number(v.page)>0?Number(v.page):1,view:v.view==='all'||v.view==='authentication'?v.view:'attention'} as const;
+ },{draft:{},filters:{},page:1,view:'attention' as const}));
+ const [draft,setDraft]=useState<ErrorFilters>(initial.draft),[filters,setFilters]=useState<ErrorFilters>(initial.filters),[page,setPage]=useState(initial.page);
+ const [view,setView]=useState<'all'|'attention'|'authentication'>(initial.view);
  const [overview,setOverview]=useState<SystemHealthOverview|null>(null),[overviewError,setOverviewError]=useState(false);
  const [items,setItems]=useState<SystemErrorRecord[]>([]),[total,setTotal]=useState(0),[totalPages,setTotalPages]=useState(1);
  const [selected,setSelected]=useState<string|null>(null),[detail,setDetail]=useState<SystemErrorRecord|null>(null),[reload,setReload]=useState(0),[busy,setBusy]=useState(true),[failure,setFailure]=useState('');
+ useEffect(()=>{writePreference(userId,'system-errors',{draft,filters,page,view});},[userId,draft,filters,page,view]);
  useEffect(()=>{
   const controller=new AbortController();
   setBusy(true);setFailure('');

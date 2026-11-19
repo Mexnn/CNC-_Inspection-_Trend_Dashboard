@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { readPreference, writePreference, record, textValue } from '../../lib/ui-preferences';
+import { useEffect, useState } from 'react';
 import { AlertCircle, History, Plus, RefreshCw, Search, Upload, UsersRound } from 'lucide-react';
 import { AdminSelect } from '../../components/AdminSelect';
 import type { User } from '../../lib/account-service';
@@ -7,6 +8,7 @@ import { UserListPagination } from './UserListPagination';
 import './user-management-modern.css';
 
 type Props = {
+ userId?:string;
  users:User[]; loading:boolean; error:string|null;
  onRefresh:()=>void; onAdd:()=>void; onEdit:(user:User)=>void;
  onImport?:()=>void; onHistory?:()=>void;
@@ -29,11 +31,17 @@ function lastLogin(value:string|null){
  }).format(date);
 }
 
-export function UserManagement({users,loading,error,onRefresh,onAdd,onEdit,onImport,onHistory}:Props){
- const [filters,setFilters]=useState<UserFilters>({search:'',role:'all',status:'all'});
- const [requestedPage,setRequestedPage]=useState(1);
+export function UserManagement({users,loading,error,onRefresh,onAdd,onEdit,onImport,onHistory,userId}:Props){
+ const [initial]=useState(()=>readPreference<UserFilters & {page:number}>(userId,'users',v=>{
+  if(!record(v))return null;
+  return {search:textValue(v.search),role:v.role==='admin'||v.role==='viewer'?v.role:'all',status:v.status==='active'||v.status==='inactive'?v.status:'all',page:Number.isSafeInteger(v.page)&&Number(v.page)>0?Number(v.page):1} as const;
+ },{search:'',role:'all',status:'all',page:1}));
+ const [filters,setFilters]=useState<UserFilters>({search:initial.search,role:initial.role,status:initial.status});
+ const [requestedPage,setRequestedPage]=useState(initial.page);
  const filteredUsers=filterUsers(users,filters);
  const {items:pageUsers,page,totalPages,first,last}=paginateUsers(filteredUsers,requestedPage);
+ useEffect(()=>{if(!loading&&!error&&page!==requestedPage)setRequestedPage(page);},[loading,error,page,requestedPage]);
+ useEffect(()=>{writePreference(userId,'users',{...filters,page:requestedPage});},[userId,filters,requestedPage]);
  const updateFilters=(next:UserFilters)=>{setFilters(next);setRequestedPage(1);};
  const resetFilters=()=>updateFilters({search:'',role:'all',status:'all'});
  const counts=[

@@ -1,3 +1,4 @@
+import { usePreference } from '../../lib/ui-preferences';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Activity, AlertCircle, ArrowRight, ChevronDown, CircleHelp, Clock3, Database, RefreshCw, X } from 'lucide-react';
 import { ApiError } from '../../lib/account-service';
@@ -264,7 +265,8 @@ export function VehicleDetailDrawer({ item, missing, position, onClose, onOpenDe
   </div>;
 }
 
-export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: {
+export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {}, userId }: {
+  userId?: string;
   onSessionExpired: () => void;
   onOpenDetailed?: () => void;
 }) {
@@ -275,7 +277,7 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {} }: 
   const [lineFetched, setLineFetched] = useState<Record<Section, number | null>>({center:null,arm:null});
   const [refreshTick, setRefreshTick] = useState(0);
   const [selection, setSelection] = useState<VehicleSelection | null>(null);
-  const [rankingSection, setRankingSection] = useState<Section>('center');
+  const [rankingSection, setRankingSection] = usePreference<Section>(userId,'live-ranking',v=>v==='center'||v==='arm'?v:null,'center');
   const [rankingGraphSelection, setRankingGraphSelection] = useState<RankingGraphSelection | null>(null);
   const lineRefs = useRef<Record<Section, HTMLElement | null>>({center:null,arm:null});
 
