@@ -5,8 +5,9 @@ import { buildLineage, processLineage, reviewedBoomItem7, type Mapping } from '.
 import type { ResolveRequiredPoints } from '../../src/modules/factory/required-points.js';
 import { compareFields, latestPublished, type RawDocument, type ReportVersion } from '../../src/modules/factory/contracts.js';
 
-import { readAndProcessLineage, readFieldDefinitions, readHistoricalBatch } from '../../src/modules/factory/extraction.js';
+import { readAndProcessLineage, readDefinitionObservation, readFieldDefinitions, readHistoricalBatch } from '../../src/modules/factory/extraction.js';
 import { registeredBoomForms } from '../../src/modules/dashboard/boom-mapping.js';
+import { createMappingRegistry, versionedMappingContext, type CoverageRelease, type MappingRelease } from '../../src/modules/factory/mapping-registry.js';
 
 const evidence={kind:'verified-export' as const,source:'approved-fixture',snapshot:'fixture-snapshot'};
 const pin = { host:'192.0.2.1', port:5432, database:'fixture', user:'fixture_reader', superuser:false };
@@ -143,6 +144,45 @@ test('reads retained master payload without a projection and keeps raw cells byt
  assert.equal(data.result.kind,'unknown');assert.equal(data.result.winner?.id,11);
  assert.deepEqual(data.result.raw?.cells.map(c=>c.value),['   data  ',null]);
 });
+test('the Reader can pass a same-snapshot definition and explicit releases to the local Processor',async()=>{
+ const history=form(897,893,5), root=row(10,10,1);
+ const cells=[{id:0,type:'KeyboardText',value:'model'},{id:1,type:'KeyboardText',value:'serial'},
+  {id:11,type:'MultipleChoiceNumber',value:'2'}];
+ const h=harness((op,[,after,limit])=>{
+  const rows={
+   forms:[history], 'definition-sheets':[{id:7,formId:897,number:1}],
+   'definition-fields':cells.map(({id,type})=>({id,type,sheetId:7,address:'A'+id,parameters:null})),
+   reports:[root], lineage:[root], 'report-sheets':[{id:9,reportId:root.id,number:1}],
+   cells:cells.map(cell=>({...cell,sheetId:9})),
+  };
+  return (rows[op as keyof typeof rows]??[]).filter(r=>r.id>Number(after)).slice(0,Number(limit));
+ });
+ const {data}=await h.reader.run(approval,async session=>{
+  const selected=(await session.forms('center')).items[0];
+  const definition=await readDefinitionObservation(session,'center',selected,null);
+  const [model,serial,actual]=definition.fields;
+  const scope={...definition.scope,fingerprint:definition.fingerprints.full};
+  const mapping:MappingRelease={schemaVersion:1,version:'fixture-map',canonicalPoints:[
+   {station:'center',id:'face',meaning:'fixture face check',evidence:'fixture workbook'},
+  ],forms:[{...scope,status:'VERIFIED',evidence:['fixture mapping'],identity:{model,serial},points:[
+   {point:'face',kind:'choice',actual,status:'VERIFIED',evidence:['fixture choice labels'],models:['model'],
+    encoding:{version:'fixture-choice',codes:{'1':1,'2':0}}},
+  ]}]};
+  const coverage:CoverageRelease={version:'fixture-coverage',forms:[{...scope,model:'model',coverage:'verified',
+   evidence:'independent fixture checklist',points:[{point:'face',kind:'choice',applicability:'required'}]}]};
+  const context=versionedMappingContext(createMappingRegistry([mapping],[coverage]),
+   {mappingVersion:mapping.version,coverageVersion:coverage.version,definition});
+  const [seed]=(await readHistoricalBatch(session,'center',selected)).versions;
+  return readAndProcessLineage(session,'center',seed,new Map([[selected.id,selected]]),context);
+ });
+ assert.ok('outcome' in data.result);
+ assert.equal(data.result.outcome,0);
+ assert.equal(data.result.mappingDecision?.appliedVersion,'fixture-map');
+ assert.equal(data.result.mappingDecision?.coverageVersion,'fixture-coverage');
+ assert.deepEqual(data.result.raw.cells.map(cell=>cell.value),['model','serial','2']);
+ assert.equal(h.statements.at(-1),'ROLLBACK');
+});
+
 test('allows projection comparison for an observed Form and approved columns only',async()=>{
  const h=harness((op)=>{
   if(op==='forms')return [{...form(897,893,5),projection:'report_897'}];

@@ -2,16 +2,19 @@ import { createHash } from 'node:crypto';
 import type { Section } from '../dashboard/point-registry.js';
 import { boomHistory, boomMapping, registeredBoomForms } from '../dashboard/boom-mapping.js';
 import { formOriginal, originalId, originals, type CellRef, type RawDocument, type ReportVersion, type SourceEvidence } from './contracts.js';
-import { findRequiredPointInventory, type RequiredPoint, type ResolveRequiredPoints } from './required-points.js';
+import { findRequiredPointInventory, type RequiredPoint, type RequiredPointInventory, type ResolveRequiredPoints } from './required-points.js';
+import type { DefinitionFingerprint, FormScope } from './mapping-definition.js';
 
 export type Lineage = {
   station:Section; original:number; versions:readonly ReportVersion[]; complete:boolean; source:SourceEvidence;
 };
-type ChoiceMapping = { point:string; kind:'choice'; cell:CellRef; codes:ReadonlyMap<string,0|1> };
-type MeasurementMapping = {
+type BindingEvidence = { models?:readonly string[]; evidence?:readonly string[] };
+type ChoiceMapping = BindingEvidence & { point:string; kind:'choice'; cell:CellRef; codes:ReadonlyMap<string,0|1>; encodingVersion?:string|null };
+type MeasurementMapping = BindingEvidence & {
   point:string; kind:'measurement'; actual:CellRef; std:CellRef; min:CellRef; max:CellRef;
   /** Engineering evidence applies to this document's exact raw specification. */
-  verifiedSpec:(raw:{std:string;min:string;max:string})=>boolean;
+  unit?:string|null;
+  verifiedSpec:(raw:{std:string;min:string;max:string},model:string|null)=>boolean;
 };
 export type Mapping = {
   formId:number; formRevision:number; evidence:string;
@@ -19,8 +22,27 @@ export type Mapping = {
   points:readonly (ChoiceMapping|MeasurementMapping)[];
 };
 export type ResolveMapping = (raw:RawDocument)=>Mapping|null;
+export type MappingDecision = Readonly<{
+  status:'unknown-version'|'unknown-form'|'unverified-form'|'missing-definition'|'fingerprint-mismatch'|
+    'definition-binding-mismatch'|'applied';
+  scope:FormScope|null;
+  requestedVersion:string; appliedVersion:string|null;
+  requestedCoverageVersion:string; coverageVersion:string|null;
+  expectedFingerprint:DefinitionFingerprint|null; observedFingerprint:DefinitionFingerprint|null;
+  fullDefinitionFingerprint:DefinitionFingerprint|null;
+  mappingReleaseSha256:string|null;
+  coverageReleaseSha256:string|null;
+}>;
+export type MappingContext = Readonly<{prepare:(raw:RawDocument)=>{
+  mapping:Mapping|null; decision:MappingDecision;
+  requiredPoints:(model:string|null)=>{inventory:RequiredPointInventory;version:string;sha256:string}|null;
+}}>;
 type Base = { original:number; winner:ReportVersion|null; idempotencyKey:string|null };
-export type PointResult = { point:string } & (
+type PointProvenance = { actual:CellRef; evidence:readonly string[] } & (
+  {kind:'choice'; encodingVersion:string|null} |
+  {kind:'measurement'; std:CellRef; min:CellRef; max:CellRef; unit:string|null}
+);
+export type PointResult = { point:string; provenance?:PointProvenance } & (
   { status:'evaluated'; value:0|1 } |
   { status:'unknown'; value:null; reason:'applicability'|'raw-value'|'choice-code'|'specification' } |
   { status:'missing-mapping'; value:null } |
@@ -31,6 +53,7 @@ export type ProcessingResult = (Base & {
 }) | (Base & {
   kind:'valid'|'partial'|'unknown'; raw:RawDocument; model:string|null; serial:string|null;
   points:PointResult[]; outcome:0|1|null; inventoryStatus:'verified'|'unverified'|'unsupported';
+  mappingDecision?:MappingDecision;
 });
 
 export function buildLineage(station:Section, original:number, versions:readonly ReportVersion[], complete:boolean,source:SourceEvidence):Lineage {
@@ -90,7 +113,7 @@ function decimal(text:string|null) {
   return BigInt(integer+fraction.padEnd(30,'0'))*(text.startsWith('-')?-1n:1n);
 }
 
-export function processLineage(lineage:Lineage,resolve:ResolveMapping,
+export function processLineage(lineage:Lineage,resolve:ResolveMapping|MappingContext,
   input:{ source:SourceEvidence; raw:RawDocument|null; requiredPoints?:ResolveRequiredPoints }):ProcessingResult {
   const raw=input.raw;
   const sameSource=(source:SourceEvidence)=>source.source===input.source.source&&source.snapshot===input.source.snapshot&&
@@ -113,14 +136,15 @@ export function processLineage(lineage:Lineage,resolve:ResolveMapping,
     winner.registeredAt,winner.updatedAt,[...cells.entries()].sort(([a],[b])=>a<b?-1:a>b?1:0),
   ])).digest('hex');
   const processed={...chosen,raw,idempotencyKey};
-  const inventory=(input.requiredPoints??findRequiredPointInventory)(raw);
-  if(!inventory||inventory.station!==raw.station||inventory.formId!==raw.form.id||
-      inventory.formRevision!==raw.form.revision||!Number.isSafeInteger(inventory.formRevision)||
-      inventory.formRevision<=0||!inventory.evidence.trim()||!inventory.points.length)
+  const prepared=typeof resolve==='function'?null:resolve.prepare(raw);
+  const legacyInventory=typeof resolve==='function'?(input.requiredPoints??findRequiredPointInventory)(raw):null;
+  const validInventory=(inventory:RequiredPointInventory|null):inventory is RequiredPointInventory =>
+    !!inventory&&inventory.station===raw.station&&inventory.formId===raw.form?.id&&
+    inventory.formRevision===raw.form.revision&&Number.isSafeInteger(inventory.formRevision)&&
+    inventory.formRevision>0&&!!inventory.evidence.trim()&&inventory.points.length>0;
+  if(typeof resolve==='function'&&!validInventory(legacyInventory))
     return {...processed,kind:'unknown',model:null,serial:null,outcome:null,points:[],inventoryStatus:'unsupported'};
-  if(new Set(inventory.points.map(p=>p.point)).size!==inventory.points.length)
-    return {...chosen,kind:'quarantine',reason:'conflicting-required-points'};
-  const candidate=resolve(raw);
+  const candidate=typeof resolve==='function'?resolve(raw):prepared?.mapping;
   const mapping=candidate?.formId===raw.form.id&&candidate.formRevision===raw.form.revision&&candidate.evidence.trim()
     ? candidate : null;
   const mappedPoints=new Map(mapping?.points.map(point=>[point.point,point]));
@@ -128,18 +152,38 @@ export function processLineage(lineage:Lineage,resolve:ResolveMapping,
     return {...chosen,kind:'quarantine',reason:'conflicting-mapping'};
   const read=(ref:CellRef|null)=>ref?cells.get(JSON.stringify([ref.sheetNumber,ref.clusterId,ref.type]))??null:null;
   const model=read(mapping?.model??null),serial=read(mapping?.serial??null);
-  const points=inventory.points.map(point=>evaluateRequiredPoint(point,mappedPoints.get(point.point),read));
-  const applicable=points.filter(point=>point.status!=='not-applicable');
-  const evaluated=applicable.filter(point=>point.status==='evaluated');
-  const allRequiredKnown=inventory.coverage==='verified'&&evaluated.length>0&&
-    evaluated.length===applicable.length&&!!model?.trim()&&!!serial?.trim();
-  return {...processed,kind:allRequiredKnown?'valid':evaluated.length?'partial':'unknown',model,serial,points,
-    inventoryStatus:inventory.coverage,
-    outcome:evaluated.some(point=>point.value===0)?0:allRequiredKnown?1:null};
+  const scoped=prepared?.requiredPoints(model);
+  const supplied=scoped?.inventory??legacyInventory;
+  const inventory=validInventory(supplied)?supplied:null;
+  const requiredIds=new Set(inventory?.points.map(point=>point.point));
+  if(inventory&&requiredIds.size!==inventory.points.length)
+    return {...chosen,kind:'quarantine',reason:'conflicting-required-points'};
+  const required=inventory?.points.map(point=>evaluateRequiredPoint(point,mappedPoints.get(point.point),read,model))??[];
+  // Verified applicable bindings can still prove NG when an independent inventory is missing or incomplete.
+  const other=prepared?[...mappedPoints.values()].filter(point=>!requiredIds.has(point.point)).map(point=>
+    evaluateRequiredPoint({point:point.point,kind:point.kind,applicability:'required'},point,read,model)):[];
+  const points=[...required,...other].map(point=>{
+    const binding=mappedPoints.get(point.point);
+    if(!prepared||!binding?.evidence||point.status==='missing-mapping'||point.status==='not-applicable')return point;
+    const provenance:PointProvenance=binding.kind==='choice'
+      ? {kind:'choice',actual:binding.cell,encodingVersion:binding.encodingVersion??null,evidence:binding.evidence}
+      : {kind:'measurement',actual:binding.actual,std:binding.std,min:binding.min,max:binding.max,
+        unit:binding.unit??null,evidence:binding.evidence};
+    return {...point,provenance};
+  });
+  const applicable=required.filter(point=>point.status!=='not-applicable');
+  const known=applicable.filter(point=>point.status==='evaluated');
+  const allRequiredKnown=inventory?.coverage==='verified'&&known.length>0&&
+    known.length===applicable.length&&other.every(point=>point.status==='evaluated')&&!!model?.trim()&&!!serial?.trim();
+  const knownNg=points.some(point=>point.value===0);
+  return {...processed,kind:allRequiredKnown?'valid':points.some(point=>point.status==='evaluated')?'partial':'unknown',model,serial,points,
+    inventoryStatus:inventory?.coverage??'unsupported',outcome:knownNg?0:allRequiredKnown?1:null,
+    ...(prepared?{mappingDecision:{...prepared.decision,coverageVersion:inventory?scoped?.version??null:null,
+      coverageReleaseSha256:inventory?scoped?.sha256??null:null}}:{})};
 }
 
 function evaluateRequiredPoint(required:RequiredPoint,mapping:Mapping['points'][number]|undefined,
-  read:(ref:CellRef)=>string|null):PointResult {
+  read:(ref:CellRef)=>string|null,model:string|null):PointResult {
   const {point}=required;
   if(required.applicability==='not-applicable'&&required.evidence.trim())
     return {point,status:'not-applicable',value:null,evidence:required.evidence};
@@ -147,6 +191,8 @@ function evaluateRequiredPoint(required:RequiredPoint,mapping:Mapping['points'][
     return {point,status:'unknown',value:null,reason:'applicability'};
   if(!mapping||mapping.kind!==required.kind)
     return {point,status:'missing-mapping',value:null};
+  if(mapping.models&&(model===null||!mapping.models.includes(model)))
+    return {point,status:'unknown',value:null,reason:'applicability'};
   if(mapping.kind==='choice'){
     const rawCode=read(mapping.cell);
     if(rawCode===null||rawCode==='')return {point,status:'unknown',value:null,reason:'raw-value'};
@@ -157,7 +203,7 @@ function evaluateRequiredPoint(required:RequiredPoint,mapping:Mapping['points'][
   if(actual===null)return {point,status:'unknown',value:null,reason:'raw-value'};
   const std=read(mapping.std),min=read(mapping.min),max=read(mapping.max);
   const lo=decimal(min),hi=decimal(max);
-  if(lo===null||hi===null||lo>hi||!std?.trim()||min===null||max===null||!mapping.verifiedSpec({std,min,max}))
+  if(lo===null||hi===null||lo>hi||!std?.trim()||min===null||max===null||!mapping.verifiedSpec({std,min,max},model))
     return {point,status:'unknown',value:null,reason:'specification'};
   return {point,status:'evaluated',value:actual<lo||actual>hi?0:1};
 }

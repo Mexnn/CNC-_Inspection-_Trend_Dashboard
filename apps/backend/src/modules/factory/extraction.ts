@@ -1,6 +1,7 @@
 import type { Section } from '../dashboard/point-registry.js';
 import { originals, formOriginal, originalId, type DefinitionSheet, type FieldLabelDecoder, type Form, type HistoricalCursor, type RawDocument, type ReportSheet, type RawCell, type ReportVersion } from './contracts.js';
-import { authoritativeVersion, buildLineage, processLineage, type ResolveMapping } from './processing.js';
+import { authoritativeVersion, buildLineage, processLineage, type MappingContext, type ResolveMapping } from './processing.js';
+import { createDefinitionObservation, type DefinitionField } from './mapping-definition.js';
 import type { FactoryReadSession } from './reader.js';
 
 /** Accumulate only one report at a time. A failed round yields no incomplete document. */
@@ -29,7 +30,7 @@ export async function extractRawDocument(session:FactoryReadSession, station:Sec
 
 /** Resolve all sibling metadata before reading a winner's payload, even across Form revisions. */
 export async function readAndProcessLineage(session:FactoryReadSession,station:Section,seed:ReportVersion,
-  forms:ReadonlyMap<number,Form>,resolve:ResolveMapping){
+  forms:ReadonlyMap<number,Form>,resolve:ResolveMapping|MappingContext){
   const original=originalId(seed), versions:ReportVersion[]=[];
   let after=0, done=false;
   while(!done){
@@ -45,6 +46,31 @@ export async function readAndProcessLineage(session:FactoryReadSession,station:S
     ? await extractRawDocument(session,station,form,winner)
     : null;
   return {lineage,result:processLineage(lineage,resolve,{source:session.source,raw})};
+}
+
+/** Read a single exact Form within the caller's existing approved read budget. Incomplete pages throw. */
+export async function readDefinitionObservation(session:FactoryReadSession,station:Section,form:Form,
+  workbookSha256:string|null){
+  if(formOriginal(form)!==originals[station])throw Error('FACTORY_DEFINITION_SCOPE');
+  const sheetNumbers:number[]=[], fields:DefinitionField[]=[];
+  let sheetAfter=0, sheetsDone=false;
+  while(!sheetsDone){
+    const page=await session.definitionSheets(form.id,sheetAfter);
+    for(const sheet of page.items){
+      sheetNumbers.push(sheet.number);
+      let fieldAfter=-1, fieldsDone=false;
+      while(!fieldsDone){
+        const fieldPage=await session.definitionFields(sheet.id,fieldAfter);
+        for(const field of fieldPage.items)fields.push({sheetNumber:sheet.number,clusterId:field.id,type:field.type,
+          address:field.address,parameters:field.parameters});
+        fieldAfter=fieldPage.next;
+        fieldsDone=fieldPage.done;
+      }
+    }
+    sheetAfter=page.next;
+    sheetsDone=page.done;
+  }
+  return createDefinitionObservation({station,form,source:session.source,workbookSha256,sheetNumbers,fields});
 }
 
 /** A continuation cursor names the Form and the snapshot that produced it. */
