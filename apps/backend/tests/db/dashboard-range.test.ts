@@ -29,7 +29,7 @@ it('uses one latest report for each serial across the entire range with no LIMIT
   assert.match(sql,/BTRIM/);
  }
 });
-it('returns 100/200 eligible vehicles across a week/month, excludes latest incomplete and deduplicates serial',async()=>{
+it('returns 100/200 eligible vehicles across a week/month, retains latest partial and deduplicates serial',async()=>{
  const {db}=await loadQaDatabase();
  try{
   for(const section of ['center','arm'] as const){
@@ -58,22 +58,22 @@ it('returns 100/200 eligible vehicles across a week/month, excludes latest incom
    }};
    const repository=createRangeRepository(adapter);
    const week=await repository.rangeResult(section,'2026-10-01','2026-10-07','Model A',choice);
-   assert.equal(week.count,99,'100 serials in week, latest incomplete excludes S1');
-   assert.equal(week.summary.total_count,99);
+   assert.equal(week.count,100,'100 serials in week, latest S1 retains its valid choice');
+   assert.equal(week.summary.total_count,100);
    assert.equal(week.summary.ng_count,2);
    assert.equal(week.summary.unknown_count,0);
    assert.equal(week.trend.reduce((s,x)=>s+x.count,0),week.count);
-   assert.equal(new Set(week.items.map(x=>x.serial)).size,99);
+   assert.equal(new Set(week.items.map(x=>x.serial)).size,100);
    const month=await repository.rangeResult(section,'2026-10-01','2026-10-29','Model A',measure);
-   assert.equal(month.count,199,'200 unique month serials, exclude S1');
-   assert.equal(new Set(month.items.map(x=>x.serial)).size,199);
+   assert.equal(month.count,200,'200 unique month serials, S1 measurement is unknown');
+   assert.equal(new Set(month.items.map(x=>x.serial)).size,200);
    assert.equal(month.summary.ng_count,1);
-   assert.equal(month.summary.unknown_count,1);
+   assert.equal(month.summary.unknown_count,2);
    assert.equal(month.summary.valid_count,198);
-   assert.equal(month.trend.reduce((sum,day)=>sum+day.count,0),199);
+   assert.equal(month.trend.reduce((sum,day)=>sum+day.count,0),200);
    assert.ok(month.trend.length>7);
    const full=await repository.rangeResult(section,'2026-10-01','2026-10-30','Model A',choice);
-   assert.equal(full.count,200,'include boundary day 30, not other Model');
+   assert.equal(full.count,201,'include boundary day 30, not other Model');
    assert.deepEqual(await repository.modelsRange(section,'2026-10-01','2026-10-30'),['Model A','Other Model']);
    const safe=await repository.rangeResult(section,'2026-10-01','2026-10-29',"Model A' OR 1=1--",choice);
    assert.equal(safe.count,0,'bound model is never executed as SQL');

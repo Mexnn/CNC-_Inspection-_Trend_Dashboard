@@ -77,7 +77,7 @@ export function DistributionCurve({label,samples,cohort,section}:{label:string;s
   tone?.status==='toward_max'?'แนวโน้มเอนไปทาง MAX':'แนวโน้มอยู่ใกล้ TARGET';
  return <article className="chart-card" data-axis={label}>
   <div className="chart-header"><div><h3>กราฟการกระจาย — {label}</h3>
-   <p>แนวโน้มจาก Actual {cohort.length} คันล่าสุด</p></div></div>
+   <p>ใช้ข้อมูลที่ยืนยันได้ {analysis.n} จาก {cohort.length} คันล่าสุด</p></div></div>
   {calculable?<ReferenceCurve label={label} analysis={analysis}/>:
    <div className="invalid" role="status"><strong>ไม่แสดงกราฟ</strong>{analysis.reason}</div>}
   {analysis.status==='zero_sd'&&<p className="pc-zero-spread" role="status">ข้อมูลไม่มีการกระจาย · Sample SD = 0</p>}
@@ -88,7 +88,7 @@ export function DistributionCurve({label,samples,cohort,section}:{label:string;s
   <div className="stats">
    <div className="stat"><span>Mean</span><strong>{calculable?format(analysis.mean):'-'}</strong></div>
    <div className="stat"><span>Sample SD</span><strong>{calculable?format(analysis.sd):'-'}</strong></div>
-   <div className="stat"><span>N</span><strong>{cohort.length}</strong></div>
+   <div className="stat"><span>N</span><strong>{analysis.n}</strong></div>
   </div>
   <p className="pc-impact">แนวโน้มอาจทำให้เกิด: -</p>
   {calculable&&<details className="pc-render-details">

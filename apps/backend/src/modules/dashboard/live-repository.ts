@@ -1,3 +1,4 @@
+import { choiceValueSql, type ChoiceStorage } from './choice.js';
 import { registry, type Point, type Section } from './point-registry.js';
 import type { ReadDatabase } from './contracts.js';
 
@@ -27,45 +28,39 @@ const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 // PostgreSQL numeric accepts NaN (and some numeric declarations accept infinities).
 // These values are not evidence that an inspection passed or failed.
 const nonFinite = (column: string) => `(${quote(column)}::text IN ('NaN','Infinity','-Infinity'))`;
-const complete = (point: Point, section: Section) => point.kind === 'choice'
-  ? `${quote(point.actual)} IN (${section === 'arm' ? "'0','1'" : '0,1'})`
-  : `${quote(point.actual)} IS NOT NULL AND ${quote(point.min)} IS NOT NULL AND ${quote(point.max)} IS NOT NULL AND NULLIF(BTRIM(${quote(point.std)}),'') IS NOT NULL`;
-const defect = (point: Point, section: Section) => point.kind === 'choice'
-  ? `${quote(point.actual)} = ${section === 'arm' ? "'1'" : '1'}`
-  : `(NOT ${nonFinite(point.actual)} AND NOT ${nonFinite(point.min)} AND NOT ${nonFinite(point.max)} AND ${quote(point.min)} <= ${quote(point.max)} AND (${quote(point.actual)} < ${quote(point.min)} OR ${quote(point.actual)} > ${quote(point.max)}))`;
+const defect = (point: Point, storage?: ChoiceStorage) => point.kind === 'choice'
+  ? `(${choiceValueSql(point, storage)}) = 0`
+  : `(NULLIF(BTRIM(${quote(point.std)}),'') IS NOT NULL AND NOT ${nonFinite(point.actual)} AND NOT ${nonFinite(point.min)} AND NOT ${nonFinite(point.max)} AND ${quote(point.min)} <= ${quote(point.max)} AND (${quote(point.actual)} < ${quote(point.min)} OR ${quote(point.actual)} > ${quote(point.max)}))`;
 
 /**
- * Live view: 30 most recent complete vehicles per Section across all models.
- * Reuses the approved per-point mapping, latest-per-(Model,Serial)-first, completeness
- * and OK/NG rules without changing selectionSql for Detailed Analysis.
+ * Live view: 30 most recent vehicles per Section across all models.
+ * Rank the latest per (Model, Serial), then classify the evidence in that row.
  */
-export function liveSql(section: Section): string {
+export function liveSql(section: Section, storage?: ChoiceStorage): string {
   const mapping = registry[section];
   const columns = [...new Set([
-    'rep_top_id', 'sys_regist_time',
+    'rep_top_id', 'sys_regist_time', ...(storage==='versioned-boom-mirror'?['source_mapping']:[]),
     ...mapping.points.flatMap(p => p.kind === 'choice' ? [p.actual] : [p.actual,p.std,p.min,p.max]),
   ])].map(quote).join(',');
   const ngFlags = mapping.points.map(p =>
-    `CASE WHEN ${defect(p, section)} THEN ${literal(p.point_id)}::text ELSE NULL END`).join(',');
+    `CASE WHEN ${defect(p, storage)} THEN ${literal(p.point_id)}::text ELSE NULL END`).join(',');
   const invalidFlags = mapping.points.flatMap(p => p.kind === 'choice' ? [] :
-    [`(${nonFinite(p.min)} OR ${nonFinite(p.max)} OR ${quote(p.min)} > ${quote(p.max)})`]).join(' OR ') || 'false';
-  const invalidMeasurements = mapping.points.flatMap(p => p.kind === 'choice' ? [] :
-    [nonFinite(p.actual)]).join(' OR ') || 'false';
-  // PROPOSED: rank only keys + completeness, then fetch measurement payload for 30 rows.
+    [`(${quote(p.min)} IS NULL OR ${quote(p.max)} IS NULL OR NULLIF(BTRIM(${quote(p.std)}),'') IS NULL OR ${nonFinite(p.min)} OR ${nonFinite(p.max)} OR ${quote(p.min)} > ${quote(p.max)})`]).join(' OR ') || 'false';
+  const invalidMeasurements = mapping.points.map(p => p.kind === 'choice' ? '(' + choiceValueSql(p,storage) + ') IS NULL' : '(' + quote(p.actual) + ' IS NULL OR ' + nonFinite(p.actual) + ')').join(' OR ') || 'false';
+  // PROPOSED: rank only identity keys, then fetch measurement payload for 30 rows.
   if (section === 'arm') {
     const keys = `BTRIM(${quote(mapping.model)}),BTRIM(${quote(mapping.serial)})`;
     return `WITH ranked AS (
       SELECT DISTINCT ON (${keys}) rep_top_id,sys_regist_time,
         BTRIM(${quote(mapping.serial)}) AS serial,
-        BTRIM(${quote(mapping.model)}) AS model,
-        (${mapping.points.map(p => complete(p, section)).join(' AND ')}) AS is_complete
+        BTRIM(${quote(mapping.model)}) AS model
       FROM ${mapping.table}
       WHERE sys_regist_time IS NOT NULL
         AND NULLIF(BTRIM(${quote(mapping.serial)}),'') IS NOT NULL
         AND NULLIF(BTRIM(${quote(mapping.model)}),'') IS NOT NULL
       ORDER BY ${keys},sys_regist_time DESC,rep_top_id DESC
     ), selected AS (
-      SELECT * FROM ranked WHERE is_complete IS TRUE
+      SELECT * FROM ranked
       ORDER BY sys_regist_time DESC,rep_top_id DESC LIMIT 30
     )
     SELECT selected.rep_top_id::text,selected.serial,selected.model,
@@ -88,7 +83,7 @@ export function liveSql(section: Section): string {
       AND NULLIF(BTRIM(${quote(mapping.serial)}),'') IS NOT NULL
       AND NULLIF(BTRIM(${quote(mapping.model)}),'') IS NOT NULL
   ), selected AS (
-    SELECT * FROM ranked WHERE rn=1 AND ${mapping.points.map(p => complete(p,section)).join(' AND ')}
+    SELECT * FROM ranked WHERE rn=1
     ORDER BY sys_regist_time DESC,rep_top_id DESC LIMIT 30
   )
   SELECT rep_top_id::text,serial,model,
@@ -114,7 +109,7 @@ export function createLiveRepository(db: ReadDatabase) {
   const pending: Partial<Record<Section, Promise<LiveSnapshot>>> = {};
   async function build(section: Section): Promise<LiveSnapshot> {
       const mapping = registry[section];
-      const rows = await (db.queryLive ? db.queryLive<LiveRow>(liveSql(section), []) : db.query<LiveRow>(liveSql(section), []));
+      const rows = await (db.queryLive ? db.queryLive<LiveRow>(liveSql(section, db.choiceStorage), []) : db.query<LiveRow>(liveSql(section, db.choiceStorage), []));
       const labels = new Map(mapping.points.map(p => [p.point_id, p.label]));
       const counts = new Map<string, number>();
       const vehicles: LiveVehicle[] = rows.map(row => {

@@ -122,7 +122,11 @@ export async function readReadyBoomMirror<T>(
         if (actual.count !== expected.count || actual.digest !== expected.digest) return null;
       }
 
-      return read(db);
+      return read({
+        choiceStorage:'versioned-boom-mirror',
+        query:db.query.bind(db),
+        queryLive:db.queryLive?.bind(db),
+      });
     },signal);
     return signal?.aborted ? null : result;
   } catch {

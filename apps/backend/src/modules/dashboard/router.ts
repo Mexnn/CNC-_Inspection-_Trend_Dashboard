@@ -20,9 +20,9 @@ import type { createImportedFactorySource } from './factory-imported-source.js';
 const section=z.enum(['center','arm','boom']);
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(s=>{const d=new Date(`${s}T00:00:00Z`);return !s.startsWith('0000')&&Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;});
 const month=z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).refine(s=>Number(s.slice(0,4))>=2000);
-const schemas={'available-dates':z.strictObject({section}), 'available-months':z.strictObject({section}), 'calendar-month':z.strictObject({section,month}), 'period-availability':z.strictObject({section,from:date,to:date}), points:z.strictObject({section}), models:z.strictObject({section,date}),result:z.strictObject({section,date,model:z.string().trim().min(1).max(300),point_id:z.string().min(1).max(80)})};
+const schemas={'available-dates':z.strictObject({section}), 'available-months':z.strictObject({section}), 'calendar-month':z.strictObject({section,month}), 'period-availability':z.strictObject({section,from:date,to:date}), points:z.strictObject({section}), models:z.strictObject({section,date}),result:z.strictObject({section,date,model:z.string().trim().min(1).max(300),choice_encoding:z.literal('one-ok-v2').optional(),point_id:z.string().min(1).max(80)})};
 const rangeBase=z.strictObject({section,from:date,to:date});
-const rangeQuery=rangeBase.extend({model:z.string().trim().min(1).max(300),point_id:z.string().min(1).max(80)});
+const rangeQuery=rangeBase.extend({model:z.string().trim().min(1).max(300),choice_encoding:z.literal('one-ok-v2').optional(),point_id:z.string().min(1).max(80)});
 const rangeValid=(from:string,to:string)=>{const days=(Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000;return days>=0&&days<366;};
 export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:ReadDatabase,boomMirror?:BoomDashboardCandidate,centerFactory?:CenterDashboardCandidate,factoryPreview?:ReturnType<typeof createFactoryObservedPreview>,factoryImport?:ReturnType<typeof createImportedFactorySource>){
  const router=Router();
@@ -211,10 +211,11 @@ export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:Read
      const point=registry[selected].points.find(p=>p.point_id===point_id);
      if(!point)return {code:'INVALID_POINT',message:'จุดตรวจไม่ตรงกับ Section'};
      const data=await service.result(selected,date,model,point);
+     if(data.kind==='choice')return choiceResponse(data,query);
      return {data:withCenterThickness(response,data)};
     });
     if(result===null){error(422,'SECTION_NOT_AVAILABLE',selected==='boom'?'BOOM ยังไม่พร้อมใช้งาน':'CENTER ยังไม่พร้อมใช้งาน');return;}
-    if(result.code){error(400,result.code,result.message);return;}
+    if("code" in result && result.code){error(400,result.code,result.message);return;}
     response.json({data:result.data,meta:{request_id:response.locals.requestId}});
    }catch{
     const writer: unknown = response.app.locals.systemIncidentWriter;
@@ -227,7 +228,7 @@ export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:Read
    }
   });
  }
- // Multi-day analysis: all complete unique Serials, unlike the unchanged 30-vehicle daily API.
+ // Multi-day analysis covers all unique Serials. Daily analysis is capped at 30.
  for (const name of ['models-range', 'range-result'] as const) {
   router.get('/api/v1/dashboard/' + name, async (request, response) => {
    const parsed = (name === 'models-range' ? rangeBase : rangeQuery).safeParse(request.query);
@@ -242,6 +243,7 @@ export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:Read
      const point = registry[selected].points.find(p => p.point_id === filter.point_id);
      if (!point) return {code:'INVALID_POINT'};
      const data=await service.rangeResult(selected,filter.from,filter.to,filter.model,point);
+     if(data.kind==='choice')return choiceResponse(data,query);
      return {data:withCenterThickness(response,data)};
     });
     if(result===null){response.status(422).json({error:{code:'SECTION_NOT_AVAILABLE'}});return;}
@@ -272,4 +274,12 @@ function withCenterThickness<T extends Result|RangeResult>(response:Response,dat
   if(interpretation)item.std_interpretation=interpretation;
  }
  return data;
+}
+
+function choiceResponse(data:Extract<Result|RangeResult,{kind:'choice'}>, query:object) {
+ if('choice_encoding' in query)return {data:{...data,choice_encoding:'one-ok-v2'}};
+ // Older clients assume every nonzero or missing value is NG.
+ if(data.items.some(item=>item.value===null))
+  return {code:'CHOICE_ENCODING_REQUIRED',message:'กรุณาอัปเดตหน้า Dashboard เพื่อดูผล N/A'};
+ return {data:{...data,choice_encoding:'zero-ok-v1',items:data.items.map(item=>({...item,value:item.value===1?0:1}))}};
 }

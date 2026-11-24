@@ -25,7 +25,7 @@ test('a single rolling SQL cohort query feeds ALL components with identical 30 r
  assert.doesNotMatch(calls[0].sql,/\$1::date|\$2::date/);
  assert.match(calls[0].sql,/ROW_NUMBER\(\) OVER\(PARTITION BY BTRIM/);
  assert.match(calls[0].sql,/ORDER BY sys_regist_time DESC,rep_top_id DESC/);
- assert.match(calls[0].sql,/WHERE rn=1 AND/);
+ assert.match(calls[0].sql,/WHERE rn=1 ORDER BY/);
  assert.match(calls[0].sql,/LIMIT 30/);
  assert.doesNotMatch(calls[0].sql,/INSERT|UPDATE|DELETE|TRUNCATE/i);
  const sourceIds=response.vehicles.map(v=>v.reportId);

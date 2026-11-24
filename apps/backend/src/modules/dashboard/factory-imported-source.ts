@@ -1,7 +1,8 @@
+import { boomMapping, registeredBoomForms } from './boom-mapping.js';
 import { createHash } from 'node:crypto';
 import type { ReadDatabase } from './contracts.js';
 import { registry, type Section } from './point-registry.js';
-import { project, schema, type Observation } from './factory-observed-preview.js';
+import { project, reviewedMeasurementForms, schema, unverifiedPoint, type Observation } from './factory-observed-preview.js';
 
 export const factorySections = ['center','arm','boom'] as const;
 const targetName = 'CNC-_Inspection-_Trend_Dashboard';
@@ -43,19 +44,6 @@ function timestamp(value:string|null):value is string {
  if (typeof value!=='string'||value.startsWith('0000')||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/.test(value)) return false;
  const parsed=new Date(value+'Z');
  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0,19)===value.slice(0,19);
-}
-
-function unverifiedPoint(section:Section, model:string, pointId:string, std:string, min:string, max:string) {
- if (section==='center' && pointId==='c6_2_thickness') {
-  const match=/^\s*(\d+(?:\.\d+)?)\s*\(\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\)\s*$/.exec(std);
-  if (!match) return true;
-  const nominal=Number(match[1]), a=Number(match[2]), b=Number(match[3]);
-  return Math.abs(nominal+Math.min(a,b)-Number(min))>1e-9 || Math.abs(nominal+Math.max(a,b)-Number(max))>1e-9;
- }
- if (section!=='boom') return false;
- const size=/^\s*(13|20|25)\s*T(?=\b|_)/i.exec(model)?.[1];
- return ((size==='13'||size==='25')&&pointId.startsWith('b4_')) ||
-  ((size==='13'||size==='20')&&pointId==='b6_width');
 }
 
 /** Leave Factory bounds in source_document. NaN in the read projection suppresses only that calculation. */
@@ -124,16 +112,29 @@ export function createImportedFactorySource(db:ReadDatabase) {
   reader(database:ReadDatabase,section:Section):ReadDatabase {
    const table=registry[section].table;
    const types=schema(section);
+   const overrides=registry[section].points.filter(p=>p.kind==='choice').map(p=>{
+    const point=section==='boom' && boomMapping.find(b=>b.id===p.point_id && b.kind==='choice');
+    // Sec286 is immutable. Interpret the typed raw field only for reviewed definitions.
+    const code=point ? "CASE WHEN inspection.form_id IN ("+[...registeredBoomForms.keys()].join(',')+
+     ") THEN CASE inspection.source_document->'fields'->>'cluster_1_"+point.actual+
+     "_MultipleChoiceNumber' WHEN '1' THEN 1 WHEN '2' THEN 0 END END" : "NULL::integer";
+    return "'"+p.actual+"',"+code;
+   });
+   const identityKeys=['rep_top_id','sys_regist_time',registry[section].model,registry[section].serial];
+   const identityOnly='jsonb_build_object('+identityKeys.map(key=>"'"+key+"',inspection.payload->'"+key+"'").join(',')+')';
+   const reviewed='CASE WHEN inspection.form_id IN ('+reviewedMeasurementForms[section].join(',')+
+    ') THEN inspection.payload ELSE '+identityOnly+' END';
+   const payload='('+reviewed+') || jsonb_build_object('+overrides.join(',')+')';
    const read=<T extends object>(sql:string,values:unknown[],live:boolean):Promise<T[]>=>{
     if(!sql.includes(table)) return Promise.reject(Error('FACTORY_IMPORT_TABLE_SCOPE'));
     const source=sql.replaceAll(table,'__factory_inspections');
     const extract='__factory_inspections AS (SELECT mapped.* FROM dashboard_factory.inspection inspection '+
-     'CROSS JOIN LATERAL jsonb_to_record(inspection.payload) AS mapped('+types+') WHERE inspection.station=$'+(values.length+1)+')';
+     'CROSS JOIN LATERAL jsonb_to_record('+payload+') AS mapped('+types+') WHERE inspection.station=$'+(values.length+1)+')';
     const scoped=/^\s*WITH\s/i.test(source)?source.replace(/^\s*WITH\s/i,'WITH '+extract+', '):'WITH '+extract+' '+source;
     const adapter=live&&database.queryLive?database.queryLive:database.query;
     return adapter.call(database,scoped,[...values,section]) as Promise<T[]>;
    };
-   return {query:(sql,values)=>read(sql,values,false),queryLive:(sql,values)=>read(sql,values,true)};
+   return {choiceStorage:'canonical-one-ok',query:(sql,values)=>read(sql,values,false),queryLive:(sql,values)=>read(sql,values,true)};
   },
  };
 }

@@ -87,7 +87,7 @@ export function normalizeBoomInspection(document: SourceBoomDocument, mappings: 
       if (choice !== one && choice !== 2n * one) {
         return { state:'ineligible', reason:'missing-data' };
       }
-      values[point.id + '_actual'] = choice === one ? 0 : 1;
+      values[point.id + '_actual'] = choice === one ? 1 : 0;
       continue;
     }
 
@@ -112,7 +112,7 @@ export function normalizeBoomInspection(document: SourceBoomDocument, mappings: 
 
   return { state:'eligible', row:{
     rep_top_id:document.id, lineage_id:document.original, revision:document.revision,
-    source_form_id:document.form, source_mapping:mapping,
+    source_form_id:document.form, source_mapping:'choice-v2:'+mapping,
     model, serial, inspection_date:date, sys_regist_time:document.registeredAt,
     sys_update_time:document.updatedAt, values,
   }};

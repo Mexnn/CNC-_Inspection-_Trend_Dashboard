@@ -7,13 +7,14 @@ import './charts.css';
 
 type Choice = Extract<DashboardResult, {kind:'choice'}> | Extract<RangeResult, {kind:'choice'}>;
 type Outcome = 'OK' | 'NG';
+const outcome=(value:0|1|null)=>value===1?'OK':value===0?'NG':'N/A';
 
 export function ChoiceChart({ result }: { result: Choice }) {
   const [selection, setSelection] = useState<Outcome | null>(null);
   const [page, setPage] = useState(1);
   const { ok_count, ng_count, valid_count, ng_percent } = result.summary;
   const ok_percent = 'ok_percent' in result.summary ? result.summary.ok_percent : valid_count ? 100 * ok_count / valid_count : null;
-  const rows = selection ? result.items.filter(item => (item.value === 0 ? 'OK' : 'NG') === selection) : result.items;
+  const rows = selection ? result.items.filter(item => outcome(item.value) === selection) : result.items;
   const paged = paginateRows(rows, page);
   const percent = (value: number | null) => value === null ? '—' : `${value.toFixed(1)}%`;
   const radius = 82;
@@ -34,7 +35,7 @@ export function ChoiceChart({ result }: { result: Choice }) {
   return <section className="chart-view choice-view">
     <header className="chart-heading">
       <div><span className="chart-eyebrow">INSPECTION RESULTS</span><h2>สรุปผลการตรวจ OK / NG</h2><p>เปรียบเทียบสัดส่วนผลตรวจ พร้อมเลือกดูรถแต่ละกลุ่มได้</p></div>
-      <span className="chart-context">{valid_count} คัน</span>
+      <span className="chart-context">{result.items.length} คัน · N/A {result.items.length-valid_count}</span>
     </header>
     {valid_count > 0 ? <div className="choice-layout">
       <div className="choice-donut-area">
@@ -76,7 +77,7 @@ export function ChoiceChart({ result }: { result: Choice }) {
           <tbody>{paged.items.map(item => <tr key={item.rep_top_id}>
             <td>{item.ordinal}</td><td>{item.serial}</td>
             <td><time dateTime={item.registered_at_local} title={item.registered_at_local}>{chartTimestamp(item.registered_at_local)}</time></td>
-            <td><span className={`chart-status ${item.value === 1 ? 'negative' : ''}`}>{item.value === 0 ? 'OK' : 'NG'}</span></td>
+            <td><span className={`chart-status ${item.value === 0 ? 'negative' : item.value === null ? 'neutral' : ''}`}>{outcome(item.value)}</span></td>
           </tr>)}</tbody>
         </table>
       </div>

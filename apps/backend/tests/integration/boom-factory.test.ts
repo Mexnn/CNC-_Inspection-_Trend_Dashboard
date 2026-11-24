@@ -93,7 +93,7 @@ test('validates all four models against document-local specifications for old an
       if (result.state !== 'eligible') continue;
       assert.equal(result.row.model, model);
       assert.equal(result.row.values.b6_width_actual, '10.1');
-      assert.equal(result.row.values.b7_bushing_actual, 0);
+      assert.equal(result.row.values.b7_bushing_actual, 1);
     }
   }
   const row = document();
@@ -105,7 +105,7 @@ test('validates all four models against document-local specifications for old an
   assert.equal(result.state, 'eligible');
   if (result.state === 'eligible') {
     assert.equal(result.row.values.b6_width_std, '12mm. (-0.2,+0.1)');
-    assert.equal(result.row.values.b7_bushing_actual, 1);
+    assert.equal(result.row.values.b7_bushing_actual, 0);
   }
 });
 

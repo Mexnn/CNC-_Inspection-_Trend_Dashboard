@@ -14,12 +14,12 @@ it('shows a text outcome for outliers',()=>{
 });
 it('explains horizontal navigation for both result tables',()=>{
  const measurement=renderToStaticMarkup(<MeasurementChart items={[item]}/>);
- const choice=renderToStaticMarkup(<ChoiceChart result={{section:'center',date:'2026-10-27',model:'M',point_id:'p',count:1,kind:'choice',summary:{ok_count:1,ng_count:0,valid_count:1,ok_percent:100,ng_percent:0},items:[{ordinal:1,rep_top_id:'1',serial:'S1',registered_at_local:'2026-10-27T12:00:00',value:0}]}}/>);
+ const choice=renderToStaticMarkup(<ChoiceChart result={{section:'center',date:'2026-10-27',model:'M',point_id:'p',count:1,kind:'choice',summary:{ok_count:1,ng_count:0,valid_count:1,ok_percent:100,ng_percent:0},items:[{ordinal:1,rep_top_id:'1',serial:'S1',registered_at_local:'2026-10-27T12:00:00',value:1}]}}/>);
  expect(measurement).toContain('เลื่อนตารางไปด้านข้างเพื่อดูข้อมูลทั้งหมด');
  expect(choice).toContain('เลื่อนตารางไปด้านข้างเพื่อดูข้อมูลทั้งหมด');
 });
 it('renders choice vehicle detail from the supplied selected pool',()=>{
- const html=renderToStaticMarkup(<ChoiceChart result={{section:'arm',date:'2026-10-27',model:'M',point_id:'p',count:1,kind:'choice',summary:{ok_count:0,ng_count:1,valid_count:1,ok_percent:0,ng_percent:100},items:[{ordinal:1,rep_top_id:'1',serial:'S1',registered_at_local:'2026-10-27T12:00:00',value:1}]}}/>);
+ const html=renderToStaticMarkup(<ChoiceChart result={{section:'arm',date:'2026-10-27',model:'M',point_id:'p',count:1,kind:'choice',summary:{ok_count:0,ng_count:1,valid_count:1,ok_percent:0,ng_percent:100},items:[{ordinal:1,rep_top_id:'1',serial:'S1',registered_at_local:'2026-10-27T12:00:00',value:0}]}}/>);
  expect(html).toContain('S1');expect(html).toContain('NG');expect(html).toContain('100.0%');
 });
 
@@ -53,7 +53,7 @@ it('renders exactly the first 15 of 30 measurement records and preserves the sec
  expect(html).toContain('แสดง 1–15 จาก 30 รายการ');
 });
 it('renders 15 choice records per page without a focused Recharts selection rectangle',()=>{
- const rows=Array.from({length:30},(_,index)=>({ordinal:index+1,rep_top_id:String(index+1),serial:'S'+(index+1),registered_at_local:'2026-10-27T12:00:00',value:(index<20?0:1) as 0|1}));
+ const rows=Array.from({length:30},(_,index)=>({ordinal:index+1,rep_top_id:String(index+1),serial:'S'+(index+1),registered_at_local:'2026-10-27T12:00:00',value:(index<20?1:0) as 0|1}));
  const html=renderToStaticMarkup(<ChoiceChart result={{section:'center',date:'2026-10-27',model:'M',point_id:'p',count:30,kind:'choice',summary:{ok_count:20,ng_count:10,valid_count:30,ok_percent:66.6667,ng_percent:33.3333},items:rows}}/>);
  const tbody=html.split('<tbody>')[1]?.split('</tbody>')[0]??'';
  expect((tbody.match(/<tr\b/g)??[]).length).toBe(15);

@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {registry, type Section} from './point-registry.js';
-import {boomFields,boomMapping} from './boom-mapping.js';
+import {boomFields,boomMapping,registeredBoomForms} from './boom-mapping.js';
 import type {ReadDatabase} from './contracts.js';
 
 export type Observation={id:number;form:number;original:number;revision:number;status:string;deleted:string;registered_at:string|null;fields:Record<string,string|null>;digest:string};
@@ -31,6 +31,7 @@ function sourcePointValue(section:Section,item:Observation,id:string,part:'actua
  const clusterId=part==='actual'?mapped.actual:mapped.kind==='measurement'?mapped[part]:null;
  return clusterId===null?null:real(item,clusterId);
 }
+// Frozen Sec286 storage and cohort qualification. Readers interpret original choice fields separately.
 export function project(section:Section,item:Observation):Record<string,string|number|null>|null{
  if(item.deleted!=='0'||item.status!=='4'||!item.registered_at)return null;
  const mapping=registry[section];
@@ -51,6 +52,60 @@ export function project(section:Section,item:Observation):Record<string,string|n
  return payload;
 }
 
+// Forms with archived projection/retained-field evidence. New or unreviewed Forms
+// keep their report identity while measurement fields are unavailable.
+export const reviewedMeasurementForms:Record<Section,readonly number[]> = {
+ center:[1509,1562,1641,1642,1648,1649],
+ arm:[1507,1529,1559,1594,1597,1643,1645,1646,1651],
+ boom:[...registeredBoomForms.keys()],
+};
+
+export function capturedChoice(section:Section,form:number,pointId:string,fields:Observation['fields']):0|1|null {
+ if(section!=='boom'||!registeredBoomForms.has(form))return null;
+ const point=boomMapping.find(p=>p.id===pointId && p.kind==='choice');
+ if(!point)return null;
+ const raw=fields['cluster_1_'+point.actual+'_MultipleChoiceNumber'];
+ return raw==='1'?1:raw==='2'?0:null;
+}
+
+export function unverifiedPoint(section:Section, model:string, pointId:string, std:string, min:string, max:string) {
+ if (section==='center' && pointId==='c6_2_thickness') {
+  const match=/^\s*(\d+(?:\.\d+)?)\s*\(\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\)\s*$/.exec(std);
+  if (!match) return true;
+  const nominal=Number(match[1]), a=Number(match[2]), b=Number(match[3]);
+  return Math.abs(nominal+Math.min(a,b)-Number(min))>1e-9 || Math.abs(nominal+Math.max(a,b)-Number(max))>1e-9;
+ }
+ if (section!=='boom') return false;
+ const size=/^\s*(13|20|25)\s*T(?=\b|_)/i.exec(model)?.[1];
+ return ((size==='13'||size==='25')&&pointId.startsWith('b4_')) ||
+  ((size==='13'||size==='20')&&pointId==='b6_width');
+}
+
+export function capturedReadProjection(section:Section,item:Observation):Record<string,string|number|null>|null {
+ if(item.deleted!=='0'||item.status!=='4'||!item.registered_at)return null;
+ const mapping=registry[section];
+ const model=real(item,section==='center'?0:1),serial=real(item,section==='center'?1:2);
+ if(!model||!serial)return null;
+ const row:Record<string,string|number|null>={rep_top_id:item.id,sys_regist_time:item.registered_at,[mapping.model]:model,[mapping.serial]:serial};
+ if(!reviewedMeasurementForms[section].includes(item.form))return row;
+ for(const point of mapping.points){
+  if(point.kind==='choice'){
+   row[point.actual]=capturedChoice(section,item.form,point.point_id,item.fields);
+   continue;
+  }
+  for(const part of ['actual','min','max'] as const){
+   const raw=sourcePointValue(section,item,point.point_id,part);
+   row[point[part]]=validNumber(raw)?raw:null;
+  }
+  const std=sourcePointValue(section,item,point.point_id,'std');
+  row[point.std]=std;
+  if(unverifiedPoint(section,model,point.point_id,std??'',String(row[point.min]),String(row[point.max]))){
+   row[point.min]=null;row[point.max]=null;
+  }
+ }
+ return row;
+}
+
 export function schema(section:Section):string{
  const mapping=registry[section], types=new Map<string,string>([['rep_top_id','bigint'],['sys_regist_time','timestamp without time zone'],[mapping.model,'text'],[mapping.serial,'text']]);
  for(const point of mapping.points)if(point.kind==='choice')types.set(point.actual,section==='arm'?'text':'smallint');
@@ -68,7 +123,7 @@ export function createFactoryObservedPreview(file:string){
   const capture=data.stations[section];
   if(!Array.isArray(capture.records)||capture.records.length<100||capture.records.length>150||hash(capture.records)!==capture.digest)throw Error('FACTORY_OBSERVATION_DIGEST');
   if(capture.records.some(item=>hash({id:item.id,fields:item.fields})!==item.digest))throw Error('FACTORY_OBSERVATION_ROW_INTEGRITY');
-  const viable=capture.records.map(item=>project(section,item)).filter((row):row is Record<string,string|number|null>=>row!==null);
+  const viable=capture.records.map(item=>capturedReadProjection(section,item)).filter(row=>row!==null);
   const rows=viable.slice(0,100);
   preview[section]={rows,meta:{mode:'one-time-observation',captured_at:data.capturedAt,requested:100,
    retrieved:capture.records.length,displayed:rows.length,quarantined:capture.records.length-viable.length,digest:hash(rows),engineering_approved:false}};
@@ -87,7 +142,7 @@ export function createFactoryObservedPreview(file:string){
     const adapter=live&&db.queryLive?db.queryLive:db.query;
     return adapter.call(db,scoped,[...values,JSON.stringify(rows)]) as Promise<T[]>;
    };
-   return {query:(sql,values)=>read(sql,values,false),queryLive:(sql,values)=>read(sql,values,true)};
+   return {choiceStorage:'canonical-one-ok',query:(sql,values)=>read(sql,values,false),queryLive:(sql,values)=>read(sql,values,true)};
   },
  };
 }

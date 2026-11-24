@@ -30,6 +30,9 @@ export function createDashboardService(fetcher:typeof fetch=fetch) {
    throw new DashboardError(response.status,body.error?.code ?? 'UNKNOWN',body.request_id ?? null,body.error?.message_th ?? 'ไม่สามารถโหลดข้อมูลได้ กรุณาลองอีกครั้ง');
   }
   const envelope=await response.json() as {data:T;meta?:DashboardSourceMetadata};
+  if(query.choice_encoding && 'kind' in envelope.data && envelope.data.kind==='choice' &&
+     (!('choice_encoding' in envelope.data) || envelope.data.choice_encoding!==query.choice_encoding))
+   throw new DashboardError(409,'CHOICE_ENCODING_MISMATCH',null,'รุ่นข้อมูลผลการตรวจไม่ตรงกับ Dashboard');
   const center=envelope.meta?.center_source;
   if(query.section==='center'&&center&&typeof center.stale==='boolean'&&
     Number.isSafeInteger(center.generation)&&center.generation>0&&
@@ -57,9 +60,9 @@ export function createDashboardService(fetcher:typeof fetch=fetch) {
   distributionModels:async(section:SectionId,signal:AbortSignal)=>(await get<{models:string[]}>('distribution-models',{section},signal)).models,
   distribution:(section:SectionId,model:string,signal:AbortSignal)=>get<DistributionSnapshot>('distribution',{section,model},signal),
   points:async(section:SectionId,signal:AbortSignal)=>(await get<{points:Point[]}>('points',{section},signal)).points,
-  result:(section:SectionId,date:string,model:string,point_id:string,signal:AbortSignal)=>get<DashboardResult>('result',{section,date,model,point_id},signal),
+  result:(section:SectionId,date:string,model:string,point_id:string,signal:AbortSignal)=>get<DashboardResult>('result',{section,date,model,point_id,choice_encoding:'one-ok-v2'},signal),
   modelsRange:async(section:SectionId,from:string,to:string,signal:AbortSignal)=>(await get<{models:string[]}>('models-range',{section,from,to},signal)).models,
-  rangeResult:(section:SectionId,from:string,to:string,model:string,point_id:string,signal:AbortSignal)=>get<RangeResult>('range-result',{section,from,to,model,point_id},signal),
+  rangeResult:(section:SectionId,from:string,to:string,model:string,point_id:string,signal:AbortSignal)=>get<RangeResult>('range-result',{section,from,to,model,point_id,choice_encoding:'one-ok-v2'},signal),
  };
 }
 export const dashboardService=createDashboardService();

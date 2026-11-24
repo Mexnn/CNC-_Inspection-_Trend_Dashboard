@@ -95,8 +95,8 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
   expect(html).toContain('STD ตีความตาม Sec273: 67 (-0.5,+0)');
   expect(analyzeDistribution(data,ids,'arm').status).toBe('invalid_spec');
   expect(analyzeDistribution(data.map(row=>({...row,stdInterpretation:undefined})),ids,'center').status).toBe('invalid_spec');
-  expect(analyzeDistribution(data.map((row,i)=>i===0?{...row,stdInterpretation:{...row.stdInterpretation!,derived:'67 (-1,+0)'}}:row),ids,'center').status).toBe('invalid_spec');
-  expect(analyzeDistribution(data.map((row,i)=>i===0?{...row,stdInterpretation:{...row.stdInterpretation!,evidence:' '}}:row),ids,'center').status).toBe('invalid_spec');
+  expect(analyzeDistribution(data.map((row,i)=>i===0?{...row,stdInterpretation:{...row.stdInterpretation!,derived:'67 (-1,+0)'}}:row),ids,'center').n).toBe(29);
+  expect(analyzeDistribution(data.map((row,i)=>i===0?{...row,stdInterpretation:{...row.stdInterpretation!,evidence:' '}}:row),ids,'center').n).toBe(29);
  });
  it('counts strict Actual failures independently of the fitted Mean and standard deviation',()=>{
   const v=seq(30,i=>270+.021+i*.001);
@@ -175,9 +175,9 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
   expect(analyzeDistribution(data,[...ids.slice(0,29),ids[0]]).status).toBe('unavailable');
   expect(analyzeDistribution([...data,{...data[0],reportId:'extra'}],[...ids,'extra']).status).toBe('insufficient_data');
   expect(analyzeDistribution(rows(seq(30,()=>5),0,'12',40),ids).status).toBe('zero_sd');
-  expect(analyzeDistribution(data.map((r,i)=>i===4?{...r,actual:null}:r),ids).status).toBe('unavailable');
+  expect(analyzeDistribution(data.map((r,i)=>i===4?{...r,actual:null}:r),ids).n).toBe(29);
   expect(analyzeDistribution(data.map((r,i)=>i===4?{...r,max:'41'}:r),ids).status).toBe('invalid_spec');
-  expect(analyzeDistribution(data.map((r,i)=>i===4?{...r,std:'DIA'}:r),ids).status).toBe('invalid_spec');
+  expect(analyzeDistribution(data.map((r,i)=>i===4?{...r,std:'DIA'}:r),ids).n).toBe(29);
   expect(fixedSpecificationDomain(100,100,100)).toBeNull();
  });
  it('suppresses only an axis with mixed MIN, nominal or MAX and preserves its cohort',()=>{
@@ -191,7 +191,7 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
    expect(mixed.map(row=>row.reportId)).toEqual(ids);
   }
   expect(analyzeDistribution(data,ids).status).toBe('ready');
-  expect(analyzeDistribution(data.map((r,i)=>i===0?{...r,min:'NaN'}:r),ids).status).toBe('invalid_spec');
+  expect(analyzeDistribution(data.map((r,i)=>i===0?{...r,min:'NaN'}:r),ids).n).toBe(29);
  });
  it('does not invent quality cause, SPC, vehicle data or alternative chart type',()=>{
   const html=render(seq(30,i=>3+i*.03),0,'12',40);
@@ -248,7 +248,7 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
   for(const actual of ['NaN','Infinity','-Infinity','oops','',null]){
    const data=rows([4,5],0,'5',10);data[0].actual=actual;
    const fit=analyzeDistribution(data,ids.slice(0,2));
-   expect(fit.status).toBe('unavailable');
+   expect(fit.status).toBe('insufficient_data');
    const html=renderToStaticMarkup(<DistributionCurve label="X" samples={data} cohort={ids.slice(0,2)}/>);
    expect(html).not.toContain('pc-tone-indicator');
   }

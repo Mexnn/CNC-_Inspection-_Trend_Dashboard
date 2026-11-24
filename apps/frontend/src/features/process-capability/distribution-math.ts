@@ -70,7 +70,7 @@ export function fixedSpecificationDomain(min:number,_std:number,max:number):[num
 }
 
 export function analyzeDistribution(samples:readonly MeasurementSample[],cohort:readonly string[],section?:'center'|'arm'|'boom'):DistributionAnalysis{
- const n=cohort.length;
+ let n=cohort.length;
  if(n<2||n>30)return {status:'insufficient_data',n,reason:n<2?'ต้องมีข้อมูลอย่างน้อย 2 คันจึงคำนวณ Sample SD และ Normal Fit ได้':'จำนวนรถเกินขอบเขต 30 คันล่าสุด'};
  if(samples.length!==n)return {status:'unavailable',n,reason:'จำนวนข้อมูลจุดตรวจไม่ตรงกับจำนวนรถที่เลือก'};
  const ids=new Set(cohort),byId=new Map<string,MeasurementSample>();
@@ -79,6 +79,7 @@ export function analyzeDistribution(samples:readonly MeasurementSample[],cohort:
   if(!ids.has(sample.reportId)||byId.has(sample.reportId))return {status:'unavailable',n,reason:'ชุดข้อมูลของแกนไม่ตรงกับรถที่เลือก'};
   byId.set(sample.reportId,sample);
  }
+ let invalidSpec=false;
  const observations:number[]=[];let specs:[number,number,number]|null=null;
  for(const id of cohort){
   const sample=byId.get(id);
@@ -87,13 +88,15 @@ export function analyzeDistribution(samples:readonly MeasurementSample[],cohort:
   const min=numberFromSource(sample.min),max=numberFromSource(sample.max);
   const interpreted=section==='center'&&min!==null&&max!==null?verifiedCenterNominal(sample,min,max):null;
   const std=min!==null&&max!==null?(interpreted??standardNominal(sample.std,min,max)):null;
-  if(value===null)return {status:'unavailable',n,reason:'ค่า Actual ขาดหายหรือไม่ใช่ตัวเลขที่คำนวณได้'};
-  if(std===null&&sample.std!==null&&sample.std.trim()!=='')return {status:'invalid_spec',n,reason:'รูปแบบ STD ไม่รองรับ หรือค่าคลาดเคลื่อนไม่ตรงกับ MIN/MAX จาก Check Sheet'};
-  if(min===null||std===null||max===null||min>max)return {status:'invalid_spec',n,reason:'MIN / STD / MAX ไม่เป็นตัวเลขหรือขอบเขตผิดปกติ'};
+  if(min===null||std===null||max===null||min>=max){invalidSpec=true;continue;}
+  if(value===null)continue;
   if(!specs)specs=[min,std,max];
   else if(specs.some((v,i)=>v!==[min,std,max][i]))return {status:'invalid_spec',n,reason:'ไม่สามารถแสดงกราฟแกนนี้ได้ เนื่องจากค่า Specification (MIN / STD / MAX) ของรถชุดล่าสุดไม่ตรงกัน กรุณาตรวจสอบข้อมูลต้นทาง'};
   observations.push(value);
  }
+ n=observations.length;
+ if(n===0 && invalidSpec)return {status:'invalid_spec',n,reason:'N/A · ไม่พบข้อมูลที่มี Specification ยืนยันได้'};
+ if(n<2 || !specs)return {status:'insufficient_data',n,reason:'N/A · มีข้อมูลที่ยืนยันค่าและสเปกได้น้อยกว่า 2 คัน'};
  // Same arithmetic mean, centered before summation to retain precision when the
  // source values share a large nominal and a very small specification range.
  const origin=observations[0];

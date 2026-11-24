@@ -8,7 +8,8 @@ export const chartTimestamp = (value: string) => {
 };
 
 /** Fixed precision is for display ONLY: numeric series and outlier checks retain raw values. */
-export function formatMeasurementValue(value: string | number): string {
+export function formatMeasurementValue(value: string | number | null): string {
+ if(value==null || ['NaN','Infinity','-Infinity'].includes(String(value))) return 'N/A';
  const raw=String(value).trim();
  if (!raw) return raw; // Missing is not numeric zero.
  const match=/^([+-]?)(\d+)(?:\.(\d+))?$/.exec(raw);

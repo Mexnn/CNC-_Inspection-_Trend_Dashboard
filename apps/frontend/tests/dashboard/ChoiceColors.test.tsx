@@ -6,8 +6,8 @@ import { DashboardPage } from '../../src/features/dashboard/DashboardPage';
 
 test('OK uses green and NG red in the donut and legends',()=>{
  const html=renderToStaticMarkup(<ChoiceChart result={{section:'center',date:'2026-10-27',model:'M',point_id:'c1',count:2,kind:'choice',summary:{ok_count:1,ng_count:1,valid_count:2,ok_percent:50,ng_percent:50},items:[
- {ordinal:1,rep_top_id:'1',serial:'T1',registered_at_local:'2026-10-27T08:00:00',value:0},
- {ordinal:2,rep_top_id:'2',serial:'T2',registered_at_local:'2026-10-27T08:01:00',value:1}
+ {ordinal:1,rep_top_id:'1',serial:'T1',registered_at_local:'2026-10-27T08:00:00',value:1},
+ {ordinal:2,rep_top_id:'2',serial:'T2',registered_at_local:'2026-10-27T08:01:00',value:0}
  ]}}/>);
  expect(html).toMatch(/donut-ok[^>]*stroke="#18865a"/);
  expect(html).toMatch(/donut-ng[^>]*stroke="#c43b50"/);
@@ -33,7 +33,7 @@ test('the Factory dashboard can omit the demo footer while source status is load
 test('multi-day Choice reuses the exact daily ring, status filter and 15-row table for all 360 Serials',()=>{
  const items=Array.from({length:360},(_,i)=>({
   ordinal:i+1,rep_top_id:String(i+1),serial:'DEMO-'+(i+1),
-  registered_at_local:'2026-10-27T08:00:00',value:(i<324?0:1) as 0|1,
+  registered_at_local:'2026-10-27T08:00:00',value:(i<324?1:0) as 0|1,
  }));
  const result={
   kind:'choice' as const,section:'center' as const,from:'2026-10-01',to:'2026-10-31',

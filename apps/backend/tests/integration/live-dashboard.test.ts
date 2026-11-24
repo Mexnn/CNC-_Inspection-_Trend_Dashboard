@@ -18,17 +18,14 @@ it('builds read-only Live SQL with section-specific latest Model+Serial selectio
       assert.ok(sql.includes(`PARTITION BY BTRIM("${registry[section].model}"),BTRIM("${registry[section].serial}")`),
         'CENTER keeps Model+Serial as the vehicle identity');
       assert.match(sql,/ROW_NUMBER\(\) OVER/,'CENTER keeps the existing window query');
-      assert.match(sql,/WHERE rn=1 AND/,'CENTER keeps latest-first completeness filtering');
+      assert.match(sql,/WHERE rn=1/,'CENTER retains the latest row even with an unresolved field');
       assert.match(sql,/SELECT rep_top_id::text/,'Keep the external report ID string');
       assert.doesNotMatch(sql,/DISTINCT ON/i);
     } else {
       assert.match(sql,/SELECT DISTINCT ON \(/,'ARM ranks with the optimized distinct-on candidate');
       assert.ok(sql.includes(`SELECT DISTINCT ON (BTRIM("${registry[section].model}"),BTRIM("${registry[section].serial}"))`),
         'ARM DISTINCT ON keys must be the trimmed Model+Serial vehicle identity');
-      assert.match(sql,/AS is_complete/,'ARM computes completeness on each document');
-      assert.match(sql,/WHERE is_complete IS TRUE/,'ARM filters completeness only after latest-row selection');
-      assert.ok(sql.indexOf('SELECT DISTINCT ON') < sql.indexOf('WHERE is_complete IS TRUE'),
-        'ARM must select latest document before filtering incomplete documents');
+      assert.doesNotMatch(sql,/WHERE is_complete/,'ARM keeps unresolved vehicles in the latest cohort');
       assert.match(sql,/LIMIT 30[\s\S]*JOIN public\.report_1597 src ON src\.rep_top_id=selected\.rep_top_id/,
         'ARM selects latest 30 keys before joining payload by rep_top_id');
       assert.match(sql,/SELECT selected\.rep_top_id::text/,'Keep the external report ID string');
@@ -55,10 +52,10 @@ it('builds read-only Live SQL with section-specific latest Model+Serial selectio
       }
     }
   }
-  assert.match(liveSql('arm'),/IN \('0','1'\)/);
-  assert.match(liveSql('center'),/IN \(0,1\)/);
-  assert.match(liveSql('arm'),/= '1'/);
-  assert.match(liveSql('center'),/= 1/);
+  for (const sql of [liveSql('arm'),liveSql('center')]) {
+    assert.match(sql,/WHEN '0' THEN 1 WHEN '1' THEN 0 END/);
+    assert.match(sql,/END\) = 0/);
+  }
 });
 
 it('counts NG by vehicle and point without merging CENTER with ARM', async () => {
