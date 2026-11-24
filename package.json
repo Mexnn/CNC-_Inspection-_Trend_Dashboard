@@ -12,6 +12,7 @@
     "packages/*"
   ],
   "scripts": {
+    "config:local": "node config/configure.mjs",
     "dev:frontend": "npm run dev --workspace=apps/frontend",
     "dev:backend": "npm run dev --workspace=apps/backend",
     "lint": "eslint .",

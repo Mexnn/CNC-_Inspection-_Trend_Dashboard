@@ -24,12 +24,7 @@ apps/frontend/
 
 ## Configuration
 
-**There is no Frontend-specific .env.** The single
-`Code/.env` file is the source of configuration for both Backend and
-Frontend development. `vite.config.ts` reads only an allowlist of
-`WEB_PORT`, `WEB_BIND_HOST`, `API_PROXY_HOST` and `PORT` (Backend).
-It does **not** expose `DATABASE_URL`, authentication keys or private
-passwords to the browser. See `Code/.env.example` for the contract.
+Vite reads listener/proxy settings from the central configuration and defaults to port 5173 with same-origin `/api` forwarding to the private Backend on port 3000. Set optional `WEB_PORT`, `WEB_BIND_HOST`, `API_PROXY_HOST` or `PORT` in the service environment. Vite receives only the listener/proxy settings and disables dotenv loading into the browser build. See [DEPLOYMENT.md](../../DEPLOYMENT.md).
 
 Production serves the compiled `apps/frontend/dist` via an approved internal reverse
 proxy (HTTPS preferred; factory-authorized HTTP/HTTPS auto-detection via `PUBLIC_APP_ORIGIN=auto` and trusted forwarded headers) and forwards `/api` to a privately bound Backend. Vite dev server

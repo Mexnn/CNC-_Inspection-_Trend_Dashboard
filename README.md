@@ -87,13 +87,15 @@ Frontend ติดต่อข้อมูลผ่าน API ไม่เชื
 
 **Prerequisites:** Node.js 24, npm 11 และ PostgreSQL ที่จัดเตรียมฐานข้อมูลและสิทธิ์สำหรับสภาพแวดล้อมทดสอบไว้แล้ว
 
+การตั้งค่ากลางใช้ `Code/.env` จำนวน 12 ตัวแปร ตั้งค่าฐานข้อมูล Website และคง `FACTORY_SYNC_ENABLED=false` ติดตั้งใหม่ด้วย `npm run config:local -- init` แล้วทำขั้นตอนอนุมัติฐานข้อมูล หรือใช้ `npm run config:local -- migrate` สำหรับเครื่องที่มีการตั้งค่าเดิม ดูวิธีติดตั้งและย้อนกลับใน [DEPLOYMENT.md](./DEPLOYMENT.md)
+
 1. ติดตั้ง Dependencies จากราก Repository:
 
    ```bash
    npm ci
    ```
 
-2. คัดลอก `.env.example` ที่ราก Repository เป็น `.env` เพื่อตั้งค่า Backend, Worker และ Frontend Development Proxy จาก **ไฟล์เดียว** โดยใช้ค่า PostgreSQL/Secrets ที่ได้รับอนุญาตเท่านั้น (`.env` เป็นไฟล์ส่วนตัวและไม่ส่งขึ้น Git)
+2. เตรียม `.env` และไฟล์สถานะส่วนตัวตาม [ขั้นตอนติดตั้งหรือย้ายการตั้งค่า](DEPLOYMENT.md#initialize-or-migrate-local-configuration)
 
 3. เปิด API และ Frontend ใน Terminal คนละหน้าต่าง:
 
@@ -107,11 +109,7 @@ Frontend ติดต่อข้อมูลผ่าน API ไม่เชื
 
 4. เปิดเว็บที่ **http://localhost:5173/** โดย Backend ใช้พอร์ต **3000** เป็นค่าเริ่มต้น
 
-สำหรับการทดสอบฟีเจอร์ Bulk User Import ให้เปิด Worker แยกอีกหนึ่ง Terminal หลังตั้งค่า Backend และ Database สำเร็จ:
-
-```bash
-npm run worker --workspace=apps/backend
-```
+Backend เริ่ม User Import Worker ให้อัตโนมัติ ตรวจข้อความ `User import worker ready.` ก่อนทดสอบ Bulk User Import
 
 > การเปิด Frontend อย่างเดียวไม่เพียงพอสำหรับ Login และ Dashboard ที่ต้องใช้ API/Database; การตั้งค่าฐานข้อมูลหรือบัญชีทดสอบต้องดำเนินการเฉพาะสภาพแวดล้อมที่ได้รับอนุญาต
 

@@ -13,6 +13,9 @@ if ($connection.HostAddress -cne '127.0.0.1' -or $connection.Database -cne 'CNC-
 $codeRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $envFile=Join-Path $codeRoot '.env'
 $envRelative='.env'
+if ((Test-Path -LiteralPath $envFile) -and ([IO.File]::ReadLines($envFile) | Where-Object { $_ -cmatch '^\s*(?:export\s+)?WEBSITE_DB_\w+\s*=' } | Select-Object -First 1)) {
+  throw 'Managed Website settings are already present. Use the managed setup verification or first-install enrollment; legacy provisioning did not run.'
+}
 $gitOutput=& git -C $codeRoot check-ignore --quiet --no-index -- $envRelative 2>&1
 if($LASTEXITCODE -ne 0){throw 'Runtime env path is not gitignored; no secrets were created.'}
 $gitOutput=& git -C $codeRoot ls-files --error-unmatch -- $envRelative 2>&1

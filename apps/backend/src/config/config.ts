@@ -1,6 +1,7 @@
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import { isPrivateApiBindHost, resolveApiBindHost } from './bind-host.js';
+import { parsePort } from '../../../../config/central-config.mjs';
 
 const schema = z.object({
   DATABASE_URL: z.string().url(),
@@ -16,7 +17,7 @@ const schema = z.object({
   ALLOW_HTTP_PRODUCTION: z.enum(['true', 'false']).default('false'),
   SHARED_LOGIN_PASSWORD_FILE: z.string().min(1),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  PORT: z.string().default('3000'),
   API_BIND_HOST: z.string().default('auto'),
 });
 
@@ -67,7 +68,7 @@ export function validateConfig(env: Record<string, string | undefined>) {
     secure: value.COOKIE_SECURE === 'true',
     httpProductionApproved: value.NODE_ENV === 'production' && (origin?.protocol === 'http:' || (autoPublicOrigin && value.ALLOW_HTTP_PRODUCTION === 'true')),
     passwordFile: value.SHARED_LOGIN_PASSWORD_FILE,
-    port: value.PORT,
+    port: parsePort(value.PORT, 'PORT'),
     apiBindHost,
   };
 }

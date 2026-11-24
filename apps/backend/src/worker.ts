@@ -11,12 +11,12 @@ import { settleWorkerOperation } from './worker-failure.js';
 
 let workerFailureReported=false;
 async function main() {
-  loadCentralEnv();
-  const incidentSpool=createIncidentSpool();
+  const env = loadCentralEnv();
+  const incidentSpool=createIncidentSpool(env.CNC_ERROR_SPOOL_DIRECTORY);
   process.once('uncaughtExceptionMonitor',()=>{
     incidentSpool.enqueueFatalSync({source:'worker',severity:'critical',errorCode:'WORKER_UNCAUGHT_EXCEPTION'});
   });
-  const config = validateConfig(process.env);
+  const config = validateConfig(env);
   const db = new PrismaClient({ adapter: createPrismaDbAdapter(config.databaseUrl) });
   const report=createSystemErrorLogger(db,incidentSpool);
   let stopRecovery:undefined|(()=>void);
@@ -24,7 +24,7 @@ async function main() {
     const [identity] = await db.$queryRawUnsafe<DatabaseIdentity[]>(runtimeDatabaseIdentitySQL);
     assertRuntimeDatabaseIdentity(identity, config);
     stopRecovery=startIncidentRecovery(report);
-    await runImportWorker(db, config.databaseUrl, await createImportStorage(process.env.CNC_IMPORT_DIRECTORY), readFileSync(config.passwordFile, 'utf8'));
+    await runImportWorker(db, config.databaseUrl, await createImportStorage(env.CNC_IMPORT_DIRECTORY), readFileSync(config.passwordFile, 'utf8'));
   } catch {
     workerFailureReported=true;
     // If PostgreSQL is down, incident persistence itself may reject or never resolve.

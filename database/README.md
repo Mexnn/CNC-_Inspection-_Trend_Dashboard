@@ -224,14 +224,12 @@ owner/marker, 8 tables/6 FK/78+161 columns และสิทธิ์ provision
 ที่มีอยู่จะใช้ซ้ำเมื่อ role marker, target, file ACL, password login และสิทธิ์ตรง;
 หาก role เดิมไม่ใช่ของ bootstrap หรือไฟล์หาย/ไม่ตรง ให้หยุดโดยไม่ rotate.
 
-ไฟล์ `apps/backend/.env.database.local` ถูก `.gitignore` และจำกัด ACL เฉพาะ
-ผู้ใช้ Windows ปัจจุบัน; มีคีย์ `DATABASE_URL` สำหรับ role เว็บเท่านั้น.
-ห้ามพิมพ์/แชร์ค่าคีย์หรือใส่ไฟล์นี้ใน Git. ส่วนคีย์เว็บอื่นเป็นความรับผิดชอบ
-Backend ในไฟล์ของ Backend เอง เช่น `JWT_ACCESS_SECRET`, `CSRF_SIGNING_SECRET`,
-`PUBLIC_APP_ORIGIN`, `COOKIE_SECURE`, `SHARED_LOGIN_PASSWORD_FILE`,
-`JWT_ISSUER`, `JWT_AUDIENCE`; ให้ Backend โหลดไฟล์ทั้งสองโดยไม่เขียนทับกัน.
-สคริปต์นี้ยังไม่ได้ผูกกับการเริ่มเว็บ; Backend ต้องเชื่อม bootstrap เข้า startup
-ตาม workflow ที่ผู้ใช้อนุมัติ และใช้ `DATABASE_URL` ของ role เว็บเท่านั้น.
+Legacy bootstrap เก็บ `DATABASE_URL` ของ role เว็บใน `Code/.env` ที่ Git
+ไม่ติดตามและจำกัด ACL เฉพาะบัญชี Windows ผู้ใช้ติดตั้งที่ผ่าน Phase 00
+จะใช้ `WEBSITE_DB_*` และเก็บ identity ที่ได้รับอนุมัติพร้อม auth state ใน
+`Code/.secrets` เมื่อพบการตั้งค่าแบบนี้ `setup:local` จะตรวจ target และสิทธิ์
+ผ่านการอ่านเท่านั้น ส่วนสคริปต์ bootstrap จะหยุดก่อนเข้าฐานข้อมูล
+ดูขั้นตอนใน [DEPLOYMENT.md](../DEPLOYMENT.md)
 
 บนเครื่องนี้ role เว็บเป็น LOGIN แบบ SCRAM, NOINHERIT และไม่มี membership,
 SUPERUSER, CREATEDB, CREATEROLE, REPLICATION หรือ BYPASSRLS. HBA อนุญาต

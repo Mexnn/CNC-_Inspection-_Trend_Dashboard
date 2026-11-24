@@ -1,10 +1,6 @@
 # Backend — Single Configuration and Runtime
 
-The Backend, Worker, Frontend development proxy and CLI share **one private
-`Code/.env`** file. Use `Code/.env.example` as the key reference; actual secrets
-must never enter the Git repository or browser bundle. `CNC_ENV_FILE` can select
-a different **single** absolute configuration file when deploying to another
-host; do not layer multiple active env files.
+Backend, Worker, CLI and the Development proxy share the configuration reader. Enter connection values in the single private `Code/.env`. Approved Website identity and auth state live in the protected Git-ignored `.secrets` directory. Follow [DEPLOYMENT.md](../../DEPLOYMENT.md) for migration, first enrollment and rollback.
 
 ## Run locally
 
@@ -32,22 +28,14 @@ must be provisioned by an authorized administrator.
 
 ## Database identity without hardcoding
 
-The runtime validates `DATABASE_URL` and queries PostgreSQL for
-`current_database()`, `current_user`, database owner and optional marker.
-`DB_EXPECTED_OWNER` is required in Production, while
-`DB_EXPECTED_MARKER` is optional for deployments whose DBA configured one.
-An unexpectedly privileged runtime role, wrong database name, user, owner or
-configured marker prevents startup. Backend and Worker use the same guard.
-Special Mock-only destructive/setup scripts retain their *stronger* fixed
-identity checks; this does not make them Production tooling.
+The runtime builds the Website connection from the five Website fields. It verifies the enrolled endpoint, database and login before connecting, then checks the actual database, current role, privileges, approved owner and marker. Backend and Worker use the same guard. The isolated Mock setup and data tools retain their fixed target checks. Prisma client generation reads the schema without a database connection.
 
 ## Production requirements
 
 - Production can use a fixed HTTPS Origin, or dynamic Trusted Proxy mode with `PUBLIC_APP_ORIGIN=auto`, `COOKIE_SECURE=auto`, `ALLOW_HTTP_PRODUCTION=true` (factory-approved HTTP/HTTPS) and optional `TRUSTED_PROXY_IPS` (defaults to loopback). `API_BIND_HOST=auto` selects loopback for same-server ingress or the sole available private IPv4 interface for remote trusted ingress; multi-NIC servers require explicit private-interface configuration. Do not expose the Backend directly. The proxy must overwrite forwarded host/proto headers; never trust arbitrary client-supplied values.
-- Set a real `DB_EXPECTED_OWNER` in the **single** private `Code/.env`.
+- Enroll the independently approved Website owner and marker before starting the service.
 - Install dependencies and build with `npm ci` and `npm run build`. Run
-  `node apps/backend/dist/server.js` and
-  `node apps/backend/dist/worker.js` as supervised services when required.
+  `node apps/backend/dist/server.js` as a supervised service. The Backend starts its managed Worker.
 - Use an approved HTTP/HTTPS reverse proxy on the internal network to serve the
   built `apps/frontend/dist/` and forward `/api` to private Backend.
   **Do not use Vite's development server for Production.**

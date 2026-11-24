@@ -24,15 +24,16 @@ import { createImportService } from './modules/user-import/service.js';
 import { createImportStorage } from './modules/user-import/storage.js';
 import { acquireImportProcessLock } from './modules/user-import/process-lock.js';
 import { IMPORT_API_LOCK, reconcileValidating } from './modules/user-import/reconcile.js';
+import { runtimeFingerprint } from '../../../config/central-config.mjs';
 
 let startupStep = 'configuration';
 async function main() {
-  loadCentralEnv();
-  const incidentSpool = createIncidentSpool();
+  const env = loadCentralEnv();
+  const incidentSpool = createIncidentSpool(env.CNC_ERROR_SPOOL_DIRECTORY);
   process.once('uncaughtExceptionMonitor', () => {
     incidentSpool.enqueueFatalSync({source:'backend',severity:'critical',errorCode:'BACKEND_UNCAUGHT_EXCEPTION'});
   });
-  const config = validateConfig(process.env);
+  const config = validateConfig(env);
   const sharedPassword = readFileSync(config.passwordFile, 'utf8');
   if (!sharedPassword || Buffer.byteLength(sharedPassword, 'utf8') > 72) throw new Error('Invalid password configuration');
   startupStep = 'database-connection';
@@ -51,7 +52,7 @@ async function main() {
   const auth = await createAuthStore(db);
   const users = createUserStore(db, auth.lookup, sharedPassword);
   startupStep = 'import-storage';
-  const imports = createImportService(createImportRepository(db), await createImportStorage(process.env.CNC_IMPORT_DIRECTORY));
+  const imports = createImportService(createImportRepository(db), await createImportStorage(env.CNC_IMPORT_DIRECTORY));
   apiLock.assertAlive();
   const incidentWriter = createSystemErrorLogger(db,incidentSpool);
   const stopIncidentRecovery = startIncidentRecovery(incidentWriter);
@@ -65,7 +66,7 @@ async function main() {
       return tx.$queryRawUnsafe<T[]>(sql, ...values);
     }, {maxWait:1_000, timeout:7_500}),
   };
-  const factoryImport = isDevelopmentFactoryWebsite(process.env.NODE_ENV, config.databaseUrl, config.expectedDatabaseMarker)
+  const factoryImport = isDevelopmentFactoryWebsite(env.NODE_ENV, config.databaseUrl, config.expectedDatabaseMarker)
     ? createImportedFactorySource(dashboardDb) : undefined;
   const app = createApp([userImportRouter(config, auth.lookup, imports), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, dashboardDb, undefined, undefined, undefined, factoryImport), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, createSystemErrorRepository(db)), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, trustedProxyIps: config.trustedProxyIps });
   app.locals.systemIncidentWriter = incidentWriter;
@@ -74,7 +75,7 @@ async function main() {
   let worker: ReturnType<typeof startManagedWorker> | undefined;
   const server = app.listen(config.port, config.apiBindHost, () => {
     process.stdout.write(`Backend listening on port ${config.port}\n`);
-    try { worker = startManagedWorker(); }
+    try { worker = startManagedWorker(undefined, runtimeFingerprint(env)); }
     catch {
       void incidentWriter({source:'worker',severity:'critical',errorCode:'IMPORT_WORKER_START_FAILED'});
       process.stderr.write('User import worker could not start; user import confirmation is unavailable.\n');
@@ -83,7 +84,7 @@ async function main() {
   apiLock.onLost(() => { void incidentWriter({source:'backend',severity:'critical',errorCode:'API_PROCESS_LOCK_LOST'}); stopIncidentRecovery(); worker?.stop(); server.close(); process.stderr.write('API process lock lost; stopping.\n'); process.exitCode = 1; void db.$disconnect(); });
   const shutdown = () => { stopIncidentRecovery(); worker?.stop(); server.close(() => { void apiLock.close().finally(() => db.$disconnect()); }); };
   process.once('SIGINT', shutdown); process.once('SIGTERM', shutdown);
-  server.once('error', () => { void incidentWriter({source:'backend',severity:'critical',errorCode:'BACKEND_LISTENER_FAILED'}); stopIncidentRecovery(); worker?.stop(); void apiLock.close().finally(() => db.$disconnect()); process.stderr.write('API listener failed.\n'); process.exitCode = 1; });
+  server.once('error', (error) => { void incidentWriter({source:'backend',severity:'critical',errorCode:'BACKEND_LISTENER_FAILED'}); stopIncidentRecovery(); worker?.stop(); void apiLock.close().finally(() => db.$disconnect()); process.stderr.write((error as NodeJS.ErrnoException).code === 'EADDRINUSE' ? 'Backend port ' + config.port + ' is already in use.\n' : 'API listener failed.\n'); process.exitCode = 1; });
   } catch (error) { await apiLock.close(); await db.$disconnect(); throw error; }
 }
 

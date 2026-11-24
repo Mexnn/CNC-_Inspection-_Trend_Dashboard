@@ -1,13 +1,11 @@
-import { existsSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
-import { loadEnvFile } from 'node:process';
-import { fileURLToPath } from 'node:url';
+import { readRuntimeEnv, runtimeFingerprint } from '../../../../config/central-config.mjs';
 
-/** One active configuration file for Backend, Worker and CLI, independent of cwd. */
-export function loadCentralEnv(): void {
-  const filename = process.env.CNC_ENV_FILE ?? fileURLToPath(new URL('../../../../.env', import.meta.url));
-  if (!isAbsolute(filename) || !existsSync(filename)) {
-    throw new Error('Central configuration file is missing; create Code/.env from Code/.env.example');
+/** The managed Worker re-reads the same files and rejects a split startup. */
+export function loadCentralEnv(): Record<string, string | undefined> {
+  const env = readRuntimeEnv();
+  const parentFingerprint = process.env.CNC_MANAGED_CONFIG_FINGERPRINT;
+  if (parentFingerprint && runtimeFingerprint(env) !== parentFingerprint) {
+    throw new Error('Configuration changed during managed Worker startup; restart Backend');
   }
-  loadEnvFile(filename);
+  return env;
 }

@@ -6,11 +6,11 @@ import { loadCentralEnv } from '../config/load-env.js';
 import { PrismaClient } from '../generated/prisma/client.js';
 
 async function main() {
-  loadCentralEnv();
-  const config = validateConfig(process.env);
+  const env = loadCentralEnv();
+  const config = validateConfig(env);
   // This command creates ONLY local test users in the original isolated Mock.
   const target = new URL(config.databaseUrl);
-  if (process.env.NODE_ENV === 'production' ||
+  if (env.NODE_ENV === 'production' ||
       !['localhost','127.0.0.1'].includes(target.hostname) ||
       target.port !== '55438' ||
       decodeURIComponent(target.pathname.slice(1)) !== 'CNC-_Inspection-_Trend_Dashboard' ||

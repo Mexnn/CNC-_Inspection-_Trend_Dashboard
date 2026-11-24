@@ -4,14 +4,13 @@
 
 The dashboard uses the same Backend/Worker code and frontend build across
 Development and Production. Moving to a new server changes the deployment's
-**single** `Code/.env` and server infrastructure, not application TypeScript.
+`Code/.env`, approved database enrollment and server infrastructure without editing application TypeScript.
 The Production environment has not been deployed or UAT-approved in this
 Project, so this is an operator checklist, not a claim of Production readiness.
 
 ## Development browser Origin (automatic)
 
-Keep `PUBLIC_APP_ORIGIN=auto` and `COOKIE_SECURE=auto` together in the single
-private `Code/.env`. Vite's same-origin `/api` proxy supplies the browser-facing
+Development starts with the paired `PUBLIC_APP_ORIGIN=auto` and `COOKIE_SECURE=auto` defaults. Vite's same-origin `/api` proxy supplies the browser-facing
 `X-Forwarded-Host` and `X-Forwarded-Proto` from the active request, so authorized
 `localhost`, `127.0.0.1` and actual LAN IPv4 URLs work without editing an IP
 or domain in Source Code or restarting for a workstation IP change. The Backend
@@ -21,30 +20,23 @@ the internal Backend hop, not a fixed public URL. These Development settings do
 not make Vite a Production server; factory ingress must enforce Host allowlisting
 and overwrite untrusted forwarded headers.
 
-## One active configuration
+## Initialize or migrate local configuration
 
-- Copy `Code/.env.example` to a new private `Code/.env` on that server.
-  Never copy a developer's live credentials or check `.env` into Git.
-- Set `DATABASE_URL` for the provisioned application DB role (not a DBA role).
-  Set `DB_EXPECTED_OWNER` to the actual DB owner; set
-  `DB_EXPECTED_MARKER` only if provisioned by the DBA.
-- Set `NODE_ENV=production` with a single `PUBLIC_APP_ORIGIN` (exact scheme, host and port) and independently generated JWT/CSRF secrets. **Default is HTTPS:** `PUBLIC_APP_ORIGIN=https://<internal-host>`, `COOKIE_SECURE=true`, `ALLOW_HTTP_PRODUCTION=false`.
-- For **factory-authorized internal HTTP only**, set `PUBLIC_APP_ORIGIN=http://<approved-internal-host>`, `COOKIE_SECURE=false`, `ALLOW_HTTP_PRODUCTION=true`. All three must agree or Backend startup rejects the configuration. Never turn this on for a public site. The override is a deliberate plaintext-network exception, not an equivalent security level to HTTPS. Obtain company security approval and enforce private firewall access before deployment.
-- Keep `SHARED_LOGIN_PASSWORD_FILE` protected. Neither HTTP nor HTTPS disables Login/CSRF/Origin/RBAC. Confirm the same exact Origin is visible to the browser, reverse proxy and Backend; forwarding `Host` alone does not replace the browser `Origin` header.
-- Set `PORT` (private Backend port, default 3000),
-  `API_BIND_HOST=auto` (the Backend selects its listener interface) and a protected
-  `CNC_IMPORT_DIRECTORY` for user import operations. Auto selects loopback for a
-  same-host trusted proxy. If remote proxy addresses are listed in `TRUSTED_PROXY_IPS`,
-  auto selects the sole active private IPv4 interface; if multiple private interfaces
-  exist, startup refuses to guess. Then specify the approved private listener IP
-  explicitly in config without editing Source Code.
-- `WEB_PORT`, `WEB_BIND_HOST`, `API_PROXY_HOST` are for **local Vite dev**,
-  not Production. There is no requirement to hardcode changing DHCP LAN IPs.
-- `CNC_ENV_FILE` can point to one alternative absolute env path for
-  supervised installations; it is a replacement, **not a second layer**.
-- A configured DB owner/marker and runtime non-superuser check reject
-  unintended database connections at startup. Schema compatibility and
-  migration approvals are separate from these connection checks.
+Run these commands from `Code/` with the account that will run the application.
+
+- For an existing installation with `DATABASE_URL` and approved owner/marker settings, run `npm run config:local -- migrate`. It keeps the existing username, password, connection options, JWT/CSRF keys, issuer, audience, login password file and network settings. It stores the original environment in a protected rollback file before replacing `.env`.
+- For a new installation, run `npm run config:local -- init` and fill in the five `WEBSITE_DB_*` values using the approved application role. Enter database passwords as their raw values. Use quotes for whitespace or `#`, or a JSON string for mixed punctuation and escaped quotes in an enrolled file. Leave all five Factory fields blank if credentials are unavailable. Keep `FACTORY_SYNC_ENABLED=false` and the 15,000 ms interval.
+- Get the expected owner and nonempty database marker from the authorized database administrator, independently of the application connection. Provide an existing absolute path to the protected shared login password file. Run `npm run config:local -- enroll --owner "<approved owner>" --marker "<approved marker>" --login-file "<absolute private password file>"`. This records the approved Website endpoint/database/user and generates the authentication keys once. Backend and Worker check the actual database identity at startup. To change the Website endpoint, database or login, stop the services, enter the approved values in `.env`, then run `npm run config:local -- approve-target --owner "<approved owner>" --marker "<approved marker>"`. This keeps the existing auth state and backs up the previous pin. Add `--login-file "<new absolute path>"` when the existing password file has been copied to a different location and both copies are available for verification.
+- Keep `.env`, `.secrets/<env filename>.phase00.json`, the private shared password file and the migration backup out of Git. Back them up privately and preserve their permissions when moving machines. Restore the original state if it is missing or unreadable. Do not clear it to retry startup. Stop the local services before rollback and restore the protected `.secrets/<env filename>.phase00.json.legacy.env` to `.env` without weakening its access permissions. Retain the state and backup until the rollback is verified. No database rollback is needed for these file changes.
+- `CNC_ENV_FILE` can specify an alternative absolute environment file. Its private state sits in the sibling `.secrets` directory. The configuration commands write only inside the Git-ignored Code workspace.
+
+## Advanced service settings
+
+Provide advanced settings in the service/process environment. Database identity and authentication credentials come from the enrolled state. The default Backend and Vite ports are 3000 and 5173. Set `PORT` or `WEB_PORT` only for an intentional change. An occupied listener fails with a port conflict. Vite development routes `/api` to the local Backend and applies the existing subnet gate. Use `WEB_BIND_HOST=127.0.0.1` for local-only Development.
+
+For Production, set `NODE_ENV=production` and serve the built frontend through an approved reverse proxy. Use HTTPS with either the paired auto settings or an exact `PUBLIC_APP_ORIGIN=https://<internal-host>` and `COOKIE_SECURE=true`. Keep `ALLOW_HTTP_PRODUCTION=false`. Approved internal HTTP requires `ALLOW_HTTP_PRODUCTION=true` and either the paired auto settings or the exact HTTP origin with `COOKIE_SECURE=false`. The proxy must replace forwarded Host and protocol and enforce its Host allowlist. Limit `TRUSTED_PROXY_IPS` to actual proxy peers.
+
+Backend `API_BIND_HOST=auto` uses loopback for a same-host proxy. With remote trusted ingress it selects the sole eligible private IPv4 interface. If the machine has several private interfaces, configure the approved private listener explicitly. Configure `CNC_IMPORT_DIRECTORY` and `CNC_ERROR_SPOOL_DIRECTORY` only when private service storage needs a custom location.
 
 ## Runtime topology
 
