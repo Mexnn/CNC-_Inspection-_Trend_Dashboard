@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { analyzeDistribution, VISUAL_SD_FLOOR_RATIO } from './distribution-math';
+import { analyzeDistribution, verifiedCenterNominal, VISUAL_SD_FLOOR_RATIO } from './distribution-math';
 import type { MeasurementSample, DistributionPlot } from './distribution-math';
 import { visualTone, VISUAL_REFERENCE_COLORS, GREEN_POSITION_MIN, GREEN_POSITION_MAX } from './distribution-visual-color';
 
@@ -66,8 +66,11 @@ function ReferenceCurve({analysis,label}:{analysis:DistributionPlot;label:string
  </>;
 }
 
-export function DistributionCurve({label,samples,cohort}:{label:string;samples:MeasurementSample[];cohort:string[]}){
- const analysis=analyzeDistribution(samples,cohort);
+export function DistributionCurve({label,samples,cohort,section}:{label:string;samples:MeasurementSample[];cohort:string[];section?:'center'|'arm'|'boom'}){
+ const analysis=analyzeDistribution(samples,cohort,section);
+ const firstSample=samples[0];
+ const firstInterpretationVerified=section==='center'&&firstSample&&firstSample.min!==null&&firstSample.max!==null&&
+  verifiedCenterNominal(firstSample,Number(firstSample.min),Number(firstSample.max))!==null;
  const calculable=analysis.status==='ready'||analysis.status==='zero_sd';
  const tone=calculable?visualTone(analysis.mean,analysis.min,analysis.max):null;
  const directionText=tone?.status==='toward_min'?'แนวโน้มเอนไปทาง MIN':
@@ -102,7 +105,8 @@ export function DistributionCurve({label,samples,cohort}:{label:string;samples:M
     <span>ในช่วงสเปก <strong>{analysis.withinSpec}</strong> คัน</span>
     <span>สูงกว่า MAX <strong>{analysis.aboveMax}</strong> คัน</span>
    </div>
-   <small className="pc-std-source">STD Nominal จาก Check Sheet: {samples[0]?.std}</small>
+   <small className="pc-std-source">STD ดิบจาก Check Sheet: {samples[0]?.std}</small>
+   {firstInterpretationVerified&&firstSample?.stdInterpretation&&<small className="pc-std-derived">STD ตีความตาม Sec273: {firstSample.stdInterpretation.derived} · Nominal {firstSample.stdInterpretation.nominal} · หลักฐาน: {firstSample.stdInterpretation.evidence}</small>}
   </details>}
  </article>;
 }

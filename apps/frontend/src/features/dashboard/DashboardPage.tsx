@@ -5,6 +5,9 @@ import { dashboardService, DashboardError } from './dashboard-service';
 import type { DashboardResult, RangeResult, PeriodAvailability, PeriodMode, Point, Section, SectionId } from './dashboard-types';
 import { calendarRange } from './CalendarPicker';
 import { DashboardFilters, thaiDate } from './DashboardFilters';
+import { isBoomUnavailable, useBoomAvailability } from './use-boom-availability';
+import { BoomSourceNotice } from './BoomSourceNotice';
+import { CenterSourceNotice } from './CenterSourceNotice';
 import { ChartNoAxesCombined, ListFilter, LoaderCircle } from 'lucide-react';
 import './dashboard-modern.css';
 
@@ -24,10 +27,10 @@ function validateSelection(value:unknown):Selection|null {
  const model=dates?textValue(value.model):'';
  return {section,period:dates?period:'day',from:dates?from:'',to:dates?to:'',model,point:model?textValue(value.point):''};
 }
-export function DashboardPage({onSessionExpired,userId}:{onSessionExpired:()=>void;userId?:string}){
+export function DashboardPage({onSessionExpired,userId,showDemoFooter=true}:{onSessionExpired:()=>void;userId?:string;showDemoFooter?:boolean}){
  const [initial]=useState(()=>readPreference(userId,'detailed',validateSelection,blank));
  const [sections,setSections]=useState<Section[]>([]);
- const [section,setSection]=useState<SectionId|''>(initial.section);
+ const [sectionChoice,setSection]=useState<SectionId|''>(initial.section);
  const [months,setMonths]=useState<string[]>([]);
  const [availability,setAvailability]=useState<PeriodAvailability|null>(null);
  const [period,setPeriod]=useState<PeriodMode>(initial.period);
@@ -37,48 +40,68 @@ export function DashboardPage({onSessionExpired,userId}:{onSessionExpired:()=>vo
  const [dailyResult,setDailyResult]=useState<DashboardResult|null>(null);
  const [rangeResult,setRangeResult]=useState<RangeResult|null>(null);
  const [loading,setLoading]=useState(true),[error,setError]=useState<Error|null>(null),[retry,setRetry]=useState(0);
- useEffect(()=>{writePreference(userId,'detailed',{section,period,from,to,model,point});},[userId,section,period,from,to,model,point]);
+ const {available:boomAvailable,invalidate:invalidateBoom}=useBoomAvailability(retry);
+ const section=sectionChoice==='boom'&&!boomAvailable?'':sectionChoice;
+ const sectionAvailable=section==='boom'||sections.some(item=>item.id===section&&item.available);
+ useEffect(()=>{writePreference(userId,'detailed',{section:sectionChoice,period,from,to,model,point});},[userId,sectionChoice,period,from,to,model,point]);
  useEffect(()=>{
+  const controller=new AbortController();
+  setError(null);
+  void dashboardService.sections(controller.signal).then(rows=>{
+   if(!controller.signal.aborted)setSections(rows);
+  }).catch(e=>{
+   if(controller.signal.aborted)return;
+   if(e instanceof ApiError&&e.status===401)onSessionExpired();
+   else setError(e instanceof DashboardError?e:new Error('ไม่สามารถโหลดรายการ Section ได้'));
+   setLoading(false);
+  });
+  return()=>controller.abort();
+ },[retry,onSessionExpired]);
+ useEffect(()=>{
+  if(!section||!sectionAvailable)return;
+  const selected=section;
   const controller=new AbortController();let active=true;
   async function load(){
    setLoading(true);setError(null);
    try{
-    const nextSections=await dashboardService.sections(controller.signal);
-    if(!active)return;setSections(nextSections);
-    if(!section)return;
-    if(!nextSections.some(item=>item.id===section&&item.available)){setSection('');setFrom('');setTo('');setModel('');setPoint('');return;}
+    if(!active)return;
     const [nextMonths,nextPoints]=await Promise.all([
-     dashboardService.availableMonths(section,controller.signal),
-     dashboardService.points(section,controller.signal),
+     dashboardService.availableMonths(selected,controller.signal),
+     dashboardService.points(selected,controller.signal),
     ]);
     if(!active)return;setMonths(nextMonths);setPoints(nextPoints);
     if(!from||!to)return;
     const [nextModels,nextAvailability]=await Promise.all([
-     period==='day' ? dashboardService.models(section,from,controller.signal)
-      : dashboardService.modelsRange(section,from,to,controller.signal),
-     dashboardService.periodAvailability(section,from,to,controller.signal),
+     period==='day' ? dashboardService.models(selected,from,controller.signal)
+      : dashboardService.modelsRange(selected,from,to,controller.signal),
+     dashboardService.periodAvailability(selected,from,to,controller.signal),
     ]);
     if(!active)return;setModels(nextModels);setAvailability(nextAvailability);
     if(model&&!nextModels.includes(model)){setModel('');setPoint('');return;}
     if(point&&!nextPoints.some(item=>item.point_id===point)){setPoint('');return;}
     if(!model||!point)return;
     if(period==='day'){
-     const next=await dashboardService.result(section,from,model,point,controller.signal);
+     const next=await dashboardService.result(selected,from,model,point,controller.signal);
      if(active)setDailyResult(next);
     }else{
-     const next=await dashboardService.rangeResult(section,from,to,model,point,controller.signal);
+     const next=await dashboardService.rangeResult(selected,from,to,model,point,controller.signal);
      if(active)setRangeResult(next);
     }
    }catch(e){
     if(!active)return;
     if(e instanceof ApiError&&e.status===401){onSessionExpired();return;}
+    if(section==='boom'){
+     setDailyResult(null);setRangeResult(null);
+     if(isBoomUnavailable(e))invalidateBoom();
+    }
     setError(e instanceof DashboardError?e:new Error('ไม่สามารถติดต่อบริการได้ในขณะนี้ กรุณาลองอีกครั้ง'));
    }finally{if(active)setLoading(false);}
   }
   void load();return()=>{active=false;controller.abort();};
- },[section,period,from,to,model,point,retry,onSessionExpired]);
+ },[section,sectionAvailable,period,from,to,model,point,retry,onSessionExpired,invalidateBoom]);
  const resetResult=()=>{setDailyResult(null);setRangeResult(null);};
  const selectSection=(value:SectionId|'')=>{
+  if(value==='boom'&&!boomAvailable)return;
   setSection(value);setFrom('');setTo('');setPeriod('day');setModel('');setPoint('');
   setMonths([]);setAvailability(null);setModels([]);setPoints([]);resetResult();
  };
@@ -90,7 +113,7 @@ export function DashboardPage({onSessionExpired,userId}:{onSessionExpired:()=>vo
  };
  const selectedPoint=points.find(p=>p.point_id===point);
  const hasSelection=Boolean(section&&from&&to&&model&&point);
- const result=period==='day'?dailyResult:rangeResult;
+ const result=section?(period==='day'?dailyResult:rangeResult):null;
  const periodCaption=from?(from===to?thaiDate(from):thaiDate(from)+' – '+thaiDate(to)):'';
  const noData=hasSelection&&!loading&&!error&&(!result||result.count===0);
  const selectedDays=from&&to?Math.round((Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000)+1:0;
@@ -108,7 +131,7 @@ export function DashboardPage({onSessionExpired,userId}:{onSessionExpired:()=>vo
     <h2>เลือกข้อมูลที่ต้องการวิเคราะห์</h2>
     <p>รายวัน: 30 คันล่าสุด · หลายวัน: ทุก Serial ที่ผ่านเงื่อนไขในช่วงเวลาที่เลือก</p></div>
     <span className="workspace-indicator">FILTER PARAMETERS</span></div>
-   <DashboardFilters sections={sections} section={section} months={months} from={from} to={to} period={period}
+   <DashboardFilters sections={sections.map(item=>item.id==='boom'?{...item,available:boomAvailable}:item)} section={section} months={months} from={from} to={to} period={period}
     onSessionExpired={onSessionExpired}
     models={models} model={model} points={points} point={point} onSection={selectSection} onRange={selectRange}
     onModel={value=>{setModel(value);setPoint('');resetResult();}}
@@ -123,6 +146,8 @@ export function DashboardPage({onSessionExpired,userId}:{onSessionExpired:()=>vo
      'เลือกเงื่อนไขให้ครบก่อนแสดงผลการตรวจ'}</p></div>
     <div className="analysis-meta"><span className="analysis-meta-label">{period==='day'?'LATEST VALID VEHICLES':'ELIGIBLE UNIQUE SERIALS'}</span>
      <strong>{result?.count??'—'} <small>{period==='day'?'/ 30 คัน':'คัน'}</small></strong></div></div>
+   {!error&&!loading&&<BoomSourceNotice source={result?.boom_source}/>}
+   {!error&&!loading&&section==='center'&&<CenterSourceNotice source={result?.center_source}/>}
    {error?<div className="empty" role="alert"><p>ไม่สามารถโหลดข้อมูล Dashboard ได้</p>
      <p>{error.message}</p>{error instanceof DashboardError&&<p>รหัส: {error.code}{error.requestId?' · Request ID: '+error.requestId:''}</p>}
      <button className="button primary" type="button" onClick={()=>setRetry(x=>x+1)}>ลองอีกครั้ง</button></div>
@@ -134,12 +159,13 @@ export function DashboardPage({onSessionExpired,userId}:{onSessionExpired:()=>vo
      <h2>ไม่พบรถที่มีข้อมูลครบตามเงื่อนไข</h2><p>ลองเลือกช่วงเวลา รุ่น หรือจุดตรวจอื่นจากตัวกรองด้านบน</p></div>
    :result?<div className="dashboard-result">
      <Suspense fallback={<p role="status">กำลังโหลดกราฟ…</p>}>
-      {result.kind==='measurement'?<MeasurementChart key={[section,period,from,to,model,point].join(':')} items={result.items}/>:
+      {result.kind==='measurement'?<MeasurementChart key={[section,period,from,to,model,point].join(':')} section={section||undefined} items={result.items}/>:
        <ChoiceChart key={[section,period,from,to,model,point].join(':')} result={result}/>}
      </Suspense>
     </div>:null}
   </section>
   <footer className="dashboard-footnote">CNC INSPECTION TREND <span>·</span>
-   UNIQUE COMPLETE SERIALS <span>·</span> DATA FROM SELECTED PERIOD <span>·</span> DEMO MODE</footer>
+   UNIQUE COMPLETE SERIALS <span>·</span> DATA FROM SELECTED PERIOD
+   {showDemoFooter&&<> <span>·</span> DEMO MODE</>}</footer>
  </main>;
 }

@@ -24,6 +24,12 @@ test('the previous synthetic-data badge is removed but the demo footer remains',
  expect(html).toContain('DEMO MODE');
 });
 
+test('the Factory dashboard can omit the demo footer while source status is loading or imported',()=>{
+ const html=renderToStaticMarkup(<DashboardPage onSessionExpired={()=>{}} showDemoFooter={false}/>);
+ expect(html).toContain('DATA FROM SELECTED PERIOD');
+ expect(html).not.toContain('DEMO MODE');
+});
+
 test('multi-day Choice reuses the exact daily ring, status filter and 15-row table for all 360 Serials',()=>{
  const items=Array.from({length:360},(_,i)=>({
   ordinal:i+1,rep_top_id:String(i+1),serial:'DEMO-'+(i+1),

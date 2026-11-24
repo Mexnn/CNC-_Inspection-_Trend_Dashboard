@@ -52,3 +52,14 @@ it('retains one successful dashboard retry after a genuine non-aborted 401 recov
  expect(fetcher).toHaveBeenCalledTimes(2);expect(auth).toHaveBeenCalledTimes(1);
  }finally{auth.mockRestore();}
 });
+
+it('passes verified CENTER freshness metadata only to CENTER views',async()=>{
+ const source={generation:1,captured_at:'2026-11-23T08:00:00.000Z',stale:true};
+ const response=(center_source:unknown)=>new Response(JSON.stringify({data:{count:1},meta:{center_source}}),{status:200});
+ const fetcher=vi.fn().mockResolvedValueOnce(response(source)).mockResolvedValueOnce(response(source))
+  .mockResolvedValueOnce(response({...source,captured_at:'invalid'}));
+ const service=createDashboardService(fetcher),signal=new AbortController().signal;
+ expect((await service.live('center',signal)).center_source).toEqual(source);
+ expect((await service.live('arm',signal)).center_source).toBeUndefined();
+ expect((await service.live('center',signal)).center_source).toBeUndefined();
+});

@@ -5,6 +5,7 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { UserManagement } from '../features/users/UserManagement';
 import { UserDialog } from '../features/users/UserDialog';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
+import {dashboardService} from '../features/dashboard/dashboard-service';
 import { DistributionPage } from '../features/process-capability/DistributionPage';
 import { LiveDefectPage } from '../features/live/LiveDefectPage';
 import { UserImportDialog } from '../features/user-import/UserImportDialog';
@@ -54,10 +55,22 @@ export function App({ service = accountService }: { service?: AccountService }) 
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [dashboardOpen, setDashboardOpen] = useState(true);
+  const [previewStatus,setPreviewStatus]=useState<{available:boolean;capturedAt:string|null;counts:string|null}|false|null>(null);
   const [page, setPage] = useState<'live' | 'dashboard' | 'distribution' | 'users' | 'import-history' | 'import-detail' | 'system-errors'>('live');
   const [importOpen, setImportOpen] = useState(false);
   const [resumeBatch, setResumeBatch] = useState<Batch | undefined>();
   const [batchId, setBatchId] = useState('');
+  useEffect(()=>{if(!session){setPreviewStatus(null);return;}
+    const controller=new AbortController();
+    void dashboardService.previewStatus(controller.signal).then(result=>{
+      if(controller.signal.aborted)return;
+      const groups=result.stations;
+      if(!result.primary){setPreviewStatus(false);return;}
+      setPreviewStatus({available:result.available,capturedAt:groups?.center?.captured_at??null,
+        counts:groups?(['center','arm','boom'] as const).map(s=>s.toUpperCase()+' '+(groups[s]?.displayed??0)).join(' · '):null});
+    }).catch(()=>{if(!controller.signal.aborted)setPreviewStatus(null);});
+    return()=>controller.abort();
+  },[session?.user_id]);
   const sessionRef=useRef<Session|null>(null); sessionRef.current=session;
   const authGeneration=useRef(0);
   const loggingOut=useRef(false);
@@ -75,7 +88,7 @@ export function App({ service = accountService }: { service?: AccountService }) 
     if(current && !previous){authGeneration.current++;sessionMarker(true);setExpired(false);setVerificationState('ready');}
     sessionRef.current=current;setSession(current);
   },[]);
-  const expireSession = useCallback(() => { if(!sessionRef.current || loggingOut.current)return; clearPreferences(sessionRef.current.user_id); authGeneration.current++; service.invalidateSession?.(); sessionRef.current=null; setDialog(null); setImportOpen(false); setResumeBatch(undefined); setBatchId(''); setMenuOpen(false); setUsers([]); setSession(null); setPage('live'); if(window.location.hash)history.replaceState(null,'',window.location.pathname+window.location.search); setError(null); setExpired(true); signalSessionChange(); }, [service]);
+  const expireSession = useCallback(() => { if(!sessionRef.current || loggingOut.current)return;  clearPreferences(sessionRef.current.user_id); authGeneration.current++; service.invalidateSession?.(); sessionRef.current=null; setDialog(null); setImportOpen(false); setResumeBatch(undefined); setBatchId(''); setMenuOpen(false); setUsers([]); setSession(null); setPage('live'); if(window.location.hash)history.replaceState(null,'',window.location.pathname+window.location.search); setError(null); setExpired(true); signalSessionChange(); }, [service]);
   const verifyExpiry = useMemo(()=>{
     let generation=0;
     const verify=createExpiryVerifier(async()=>{generation=authGeneration.current;return service.currentSession();},()=>{if(generation===authGeneration.current)expireSession();});
@@ -157,8 +170,16 @@ export function App({ service = accountService }: { service?: AccountService }) 
     {menuOpen && <button type="button" className="menu-scrim" aria-label="ปิดเมนู" onClick={() => setMenuOpen(false)} />}
     <aside className={`sidebar ${menuOpen ? 'open' : ''}`} id="main-navigation"><div className="brand"><span className="brand-mark">CNC</span><span>CNC Inspection<br /><small>Trend Dashboard</small></span><button type="button" className="sidebar-close" aria-label="ปิดเมนู" onClick={() => setMenuOpen(false)}><X size={20} /></button></div><p className="sidebar-label">WORKSPACE</p><nav aria-label="เมนูหลัก"><DashboardNavigation page={page} open={dashboardOpen} onToggle={()=>setDashboardOpen(value=>{const next=!value;writePreference(session.user_id,'navigation',{page:page==='import-detail'?'import-history':page,open:next});return next;})} onNavigate={goPage} />{session.role === 'admin' && <><button type="button" className={page==='users'?'nav-current':''} aria-current={page==='users'?'page':undefined} onClick={()=>goPage('users')}><Users size={18} aria-hidden="true" />จัดการผู้ใช้</button><button type="button" className={page.startsWith('import-')?'nav-current':''} aria-current={page.startsWith('import-')?'page':undefined} onClick={()=>goHistory()}><History size={18} aria-hidden="true" />ประวัติการเพิ่มผู้ใช้</button><button type="button" className={page==='system-errors'?'nav-current':''} aria-current={page==='system-errors'?'page':undefined} onClick={()=>goPage('system-errors')}><ShieldAlert size={18} aria-hidden="true" />บันทึกข้อผิดพลาดระบบ</button></>}</nav><div className="sidebar-footer"><Activity size={16} aria-hidden="true" /> CNC INSPECTION</div></aside>
     <div className="main-area"><header className="topbar"><button type="button" className="menu-button" aria-label={menuOpen ? 'ปิดเมนู' : 'เปิดเมนู'} aria-expanded={menuOpen} aria-controls="main-navigation" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button><span className="topbar-title">{page==='users' ? 'จัดการผู้ใช้' : page==='import-history' ? 'ประวัติการเพิ่มผู้ใช้' : page==='import-detail' ? 'รายละเอียดการเพิ่มผู้ใช้' : page==='system-errors' ? 'บันทึกข้อผิดพลาดระบบ' : page==='live' ? 'Live Defect Monitoring' : page==='distribution' ? 'Process Capability Analysis' : 'แดชบอร์ดแนวโน้ม'}</span><div className="account"><span className="avatar" aria-hidden="true">{session.full_name.trim().charAt(0).toUpperCase()}</span><span className="account-name">{session.full_name}<small>{session.role === 'admin' ? 'Admin' : 'Viewer'}</small></span><button className="logout-button" aria-label="ออกจากระบบ" type="button" disabled={busy} onClick={logout}><LogOut size={17} aria-hidden="true" /><span>ออกจากระบบ</span></button></div></header>
+      {previewStatus&&['live','dashboard','distribution'].includes(page)&&<section aria-label="แหล่งข้อมูล Dashboard" style={{padding:'8px 20px',borderBottom:'1px solid #d1d5db'}}>
+        <span role="status" style={{fontSize:'12px'}}>
+          {previewStatus.available
+           ? 'One-time Factory Import · '+(previewStatus.capturedAt?new Date(previewStatus.capturedAt).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'}):'')
+              +' · '+(previewStatus.counts??'')+' · Technical Preview'
+           : 'ยังไม่มีข้อมูลนำเข้าจาก Factory'}
+        </span>
+      </section>}
       {error && <p className="error page-error" role="alert">{error}</p>}
-      {session.role==='admin' && page==='system-errors' ? <SystemErrorsPage key={session.user_id} userId={session.user_id} onExpired={verifyExpiry}/> : session.role==='admin' && page==='import-history' ? <UserImportHistory key={session.user_id} userId={session.user_id} onOpen={goHistory} onBack={()=>goPage('users')} onExpired={verifyExpiry}/> : session.role==='admin' && page==='import-detail' ? <UserImportDetail key={batchId} batchId={batchId} userId={session.user_id} onBack={()=>goHistory()} onContinue={batch=>{setResumeBatch(batch);setImportOpen(true);}} onExpired={verifyExpiry}/> : page==='users' && session.role==='admin' ? <UserManagement key={session.user_id} userId={session.user_id} users={users} loading={loadingUsers} error={usersError} onRefresh={() => { void loadUsers(); }} onAdd={() => {setDialogError(null); setDialog('add');}} onEdit={user => {setDialogError(null); setDialog(user);}} onImport={()=>{setResumeBatch(undefined);setImportOpen(true);}} onHistory={()=>goHistory()} /> : page==='live' ? <LiveDefectPage userId={session.user_id} key={session.user_id} onSessionExpired={verifyExpiry} onOpenDetailed={()=>goPage('dashboard')}/> : page==='distribution' ? <DistributionPage userId={session.user_id} key={session.user_id} onSessionExpired={verifyExpiry}/> : <DashboardPage userId={session.user_id} key={session.user_id} onSessionExpired={verifyExpiry} />}
+      {session.role==='admin' && page==='system-errors' ? <SystemErrorsPage key={session.user_id} userId={session.user_id} onExpired={verifyExpiry}/> : session.role==='admin' && page==='import-history' ? <UserImportHistory key={session.user_id} userId={session.user_id} onOpen={goHistory} onBack={()=>goPage('users')} onExpired={verifyExpiry}/> : session.role==='admin' && page==='import-detail' ? <UserImportDetail key={batchId} batchId={batchId} userId={session.user_id} onBack={()=>goHistory()} onContinue={batch=>{setResumeBatch(batch);setImportOpen(true);}} onExpired={verifyExpiry}/> : page==='users' && session.role==='admin' ? <UserManagement key={session.user_id} userId={session.user_id} users={users} loading={loadingUsers} error={usersError} onRefresh={() => { void loadUsers(); }} onAdd={() => {setDialogError(null); setDialog('add');}} onEdit={user => {setDialogError(null); setDialog(user);}} onImport={()=>{setResumeBatch(undefined);setImportOpen(true);}} onHistory={()=>goHistory()} /> : page==='live' ? <LiveDefectPage userId={session.user_id} key={session.user_id} onSessionExpired={verifyExpiry} onOpenDetailed={()=>goPage('dashboard')}/> : page==='distribution' ? <DistributionPage userId={session.user_id} key={session.user_id} onSessionExpired={verifyExpiry}/> : <DashboardPage userId={session.user_id} key={session.user_id} onSessionExpired={verifyExpiry} showDemoFooter={previewStatus===false} />}
     </div>{dialog && <UserDialog key={dialog === 'add' ? 'add' : dialog.user_id} user={dialog === 'add' ? null : dialog} busy={busy} error={dialogError} onClose={() => setDialog(null)} onSave={save} />}{importOpen && session.role==='admin' && <UserImportDialog userId={session.user_id} initialBatch={resumeBatch} onClose={()=>{setImportOpen(false);void loadUsers();}} onHistory={()=>{setImportOpen(false);goHistory();}} onExpired={verifyExpiry}/>}
   </div></div></>;
 }

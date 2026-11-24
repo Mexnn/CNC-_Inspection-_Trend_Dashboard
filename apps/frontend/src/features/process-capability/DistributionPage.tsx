@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { readPreference, writePreference, record, textValue } from '../../lib/ui-preferences';
 import { ApiError } from '../../lib/account-service';
 import { dashboardService } from '../dashboard/dashboard-service';
+import type { SectionId } from '../dashboard/dashboard-types';
+import { isBoomUnavailable, useBoomAvailability } from '../dashboard/use-boom-availability';
+import { BoomSourceNotice } from '../dashboard/BoomSourceNotice';
+import { CenterSourceNotice } from '../dashboard/CenterSourceNotice';
 import type { DistributionGroupOption, DistributionSnapshot } from './distribution-types';
 import { DistributionCurve } from './DistributionCurve';
 import { startDistributionPolling } from './distribution-poll';
@@ -13,17 +17,20 @@ import './distribution.css';
  * Its synthetic DEMO scenario/edge switches are intentionally absent.
  * Sec234 keeps the newer owner-approved one-axis button interaction.
  */
-type Selection={section:''|'center'|'arm';model:string;point:string;axis:string};
+type Selection={section:''|SectionId;model:string;point:string;axis:string};
 const blank:Selection={section:'',model:'',point:'',axis:''};
 function validate(value:unknown):Selection|null {
  if(!record(value))return null;
- const section=value.section==='center'||value.section==='arm'?value.section:'';
+ const section=value.section==='center'||value.section==='arm'||value.section==='boom'?value.section:'';
  const model=section?textValue(value.model):'',point=model?textValue(value.point):'';
  return {section,model,point,axis:point?textValue(value.axis):''};
 }
 export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=>void;userId?:string}){
  const [initial]=useState(()=>readPreference(userId,'distribution',validate,blank));
- const [section,setSection]=useState<''|'center'|'arm'>(initial.section);
+ const [sectionChoice,setSection]=useState<''|SectionId>(initial.section);
+ const [retry,setRetry]=useState(0);
+ const {available:boomAvailable,invalidate:invalidateBoom}=useBoomAvailability(retry);
+ const section=sectionChoice==='boom'&&!boomAvailable?'':sectionChoice;
  const [models,setModels]=useState<string[]>([]);
  const [model,setModel]=useState(initial.model),[point,setPoint]=useState(initial.point),[axis,setAxis]=useState(initial.axis);
  const [modelsReady,setModelsReady]=useState(''),[groupsReady,setGroupsReady]=useState('');
@@ -31,40 +38,57 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
  const [groups,setGroups]=useState<DistributionGroupOption[]>([]);
  const [snapshot,setSnapshot]=useState<DistributionSnapshot|null>(null);
  const [loading,setLoading]=useState(false),[error,setError]=useState('');
- const [retry,setRetry]=useState(0);
- useEffect(()=>{writePreference(userId,'distribution',{section,model,point,axis});},[userId,section,model,point,axis]);
+ useEffect(()=>{writePreference(userId,'distribution',{section:sectionChoice,model,point,axis});},[userId,sectionChoice,model,point,axis]);
  useEffect(()=>{
   if(!section)return;
   const c=new AbortController();let active=true;
   setLoading(true);setError('');setGroupsReady('');
   void dashboardService.distributionGroups(section,c.signal)
    .then(groups=>{if(active){setGroups(groups);const {point:currentPoint,axis:currentAxis}=selectedRef.current;const group=groups.find(item=>item.id===currentPoint);if(currentPoint&&!group){setPoint('');setAxis('');}else if(currentAxis&&group&&!group.components.some(item=>item.id===currentAxis))setAxis('');setGroupsReady(section);}})
-   .catch(e=>{if(active&&!c.signal.aborted){if(e instanceof ApiError&&e.status===401)onSessionExpired();else setError('โหลดตัวเลือก Section ไม่สำเร็จ');}})
+   .catch(e=>{
+    if(!active||c.signal.aborted)return;
+    if(e instanceof ApiError&&e.status===401)onSessionExpired();
+    else setError('โหลดตัวเลือก Section ไม่สำเร็จ');
+    if(section==='boom'&&isBoomUnavailable(e))invalidateBoom();
+   })
    .finally(()=>{if(active)setLoading(false);});
   return()=>{active=false;c.abort();};
- },[section,retry,onSessionExpired]);
+ },[section,retry,onSessionExpired,invalidateBoom]);
  useEffect(()=>{
   if(!section)return;
   const c=new AbortController();let active=true;
   setLoading(true);setError('');
   setModelsReady('');
   void dashboardService.distributionModels(section,c.signal).then(data=>{if(active){setModels(data);if(model&&!data.includes(model)){setModel('');setPoint('');setAxis('');}setModelsReady(section);}})
-   .catch(e=>{if(active&&!c.signal.aborted){if(e instanceof ApiError&&e.status===401)onSessionExpired();else setError('โหลดรายการ Model ไม่สำเร็จ');}})
+   .catch(e=>{
+    if(!active||c.signal.aborted)return;
+    if(e instanceof ApiError&&e.status===401)onSessionExpired();
+    else setError('โหลดรายการ Model ไม่สำเร็จ');
+    if(section==='boom'&&isBoomUnavailable(e))invalidateBoom();
+   })
    .finally(()=>{if(active)setLoading(false);});
   return()=>{active=false;c.abort();};
- },[section,retry,onSessionExpired]);
+ },[section,retry,onSessionExpired,invalidateBoom]);
  useEffect(()=>{
   if(!section||!model||modelsReady!==section||groupsReady!==section||!models.includes(model))return;
   const poll=startDistributionPolling({
    read:signal=>dashboardService.distribution(section,model,signal),
    publish:data=>{setSnapshot(data);setError('');},
-   fail:e=>{setSnapshot(null);if(e instanceof ApiError&&e.status===401)onSessionExpired();else setError('อ่านข้อมูลล่าสุดไม่สำเร็จ กรุณาลองอีกครั้ง');},
+   fail:e=>{
+    setSnapshot(null);
+    if(e instanceof ApiError&&e.status===401)onSessionExpired();
+    else setError('อ่านข้อมูลล่าสุดไม่สำเร็จ กรุณาลองอีกครั้ง');
+    if(section==='boom'&&isBoomUnavailable(e))invalidateBoom();
+   },
    hidden:()=>document.hidden,
   });
   document.addEventListener('visibilitychange',poll.visibilityChanged);
   return()=>{poll.stop();document.removeEventListener('visibilitychange',poll.visibilityChanged);};
- },[section,model,retry,onSessionExpired,modelsReady,models,groupsReady]);
- const onSection=(value:''|'center'|'arm')=>{setSection(value);setModelsReady('');setGroupsReady('');setModels([]);setModel('');setPoint('');setAxis('');setGroups([]);setSnapshot(null);setError('');};
+ },[section,model,retry,onSessionExpired,modelsReady,models,groupsReady,invalidateBoom]);
+ const onSection=(value:''|SectionId)=>{
+  if(value==='boom'&&!boomAvailable)return;
+  setSection(value);setModelsReady('');setGroupsReady('');setModels([]);setModel('');setPoint('');setAxis('');setGroups([]);setSnapshot(null);setError('');
+ };
  const onModel=(value:string)=>{setModel(value);setPoint('');setAxis('');setSnapshot(null);setError('');};
  const selected=snapshot?.groups.find(group=>group.id===point);
  const activeComponent=selected?.components.find(component=>component.id===axis)??selected?.components[0];
@@ -87,10 +111,11 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
      <div className="field">
       <label htmlFor="pc-section">Section</label>
       <select id="pc-section" aria-label="Section" value={section}
-       onChange={event=>onSection(event.target.value as ''|'center'|'arm')}>
+       onChange={event=>onSection(event.target.value as ''|SectionId)}>
        <option value="">เลือก Section</option>
        <option value="center">CENTER</option>
        <option value="arm">ARM</option>
+       <option value="boom" disabled={!boomAvailable}>{boomAvailable?'BOOM':'BOOM · ยังไม่พร้อม'}</option>
       </select>
      </div>
      <div className="field">
@@ -124,6 +149,8 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
      </div>
      <span className="pill">{selected?`1 จุดตรวจ / ${selected.components.length} แกน`:'เลือกจุดตรวจ'}</span>
     </div>
+    <BoomSourceNotice source={section==='boom'?snapshot?.boom_source:undefined}/>
+    {section==='center'&&<CenterSourceNotice source={snapshot?.center_source}/>}
     {error?<div className="pc-empty" role="alert">{error}
      <div><button type="button" onClick={()=>setRetry(value=>value+1)}>ลองอีกครั้ง</button></div>
     </div>:section&&!loading&&models.length===0?<div className="pc-empty" role="status">ไม่พบ Model สำหรับ Section นี้</div>:
@@ -148,7 +175,7 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
       <div className="chart-grid">
        {activeComponent&&<div className="pc-one-chart">
         <DistributionCurve key={activeComponent.id} label={activeComponent.label}
-         samples={activeComponent.samples} cohort={cohort}/>
+         samples={activeComponent.samples} cohort={cohort} section={snapshot.section}/>
        </div>}
       </div>
       <details className="cohort">

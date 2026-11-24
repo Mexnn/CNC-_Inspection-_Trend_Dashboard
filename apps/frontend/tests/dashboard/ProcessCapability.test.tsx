@@ -60,7 +60,7 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
   expect(refs(second)).toEqual(r);
   expect(first).toContain('data-chart-mode="linear-spec-midpoint"');
   expect(first).toContain('270 (0,+0.081)');
-  expect(first).toContain('STD Nominal');
+  expect(first).toContain('STD ดิบจาก Check Sheet');
   expect(first).not.toContain('class="pc-actual-tick"');
   const meanX=(html:string)=>Number(html.match(/data-mean-x="([^"]+)"/)?.[1]);
   expect(meanX(second)).toBeGreaterThan(meanX(first));
@@ -84,6 +84,19 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
    expect(r.map(x=>x.x)).toEqual([66,235,404]);
   }
   expect(standardNominal('270 (0,+0.081)',270,270.08)).toBeNull();
+ });
+ it('uses only an evidence-backed, bounds-consistent CENTER Sec273 interpretation and keeps raw STD visible',()=>{
+  const data=rows(seq(30,i=>66.6+i*.01),66.5,'67 (-5,+0)',67).map(row=>({...row,
+   stdInterpretation:{derived:'67 (-0.5,+0)',nominal:'67',discrepancy:true,evidence:'Sec273 confirmed nominal and source MIN/MAX'},
+  }));
+  expect(analyzeDistribution(data,ids,'center').status).toBe('ready');
+  const html=renderToStaticMarkup(<DistributionCurve label="6.2 Thickness" samples={data} cohort={ids} section="center"/>);
+  expect(html).toContain('STD ดิบจาก Check Sheet: 67 (-5,+0)');
+  expect(html).toContain('STD ตีความตาม Sec273: 67 (-0.5,+0)');
+  expect(analyzeDistribution(data,ids,'arm').status).toBe('invalid_spec');
+  expect(analyzeDistribution(data.map(row=>({...row,stdInterpretation:undefined})),ids,'center').status).toBe('invalid_spec');
+  expect(analyzeDistribution(data.map((row,i)=>i===0?{...row,stdInterpretation:{...row.stdInterpretation!,derived:'67 (-1,+0)'}}:row),ids,'center').status).toBe('invalid_spec');
+  expect(analyzeDistribution(data.map((row,i)=>i===0?{...row,stdInterpretation:{...row.stdInterpretation!,evidence:' '}}:row),ids,'center').status).toBe('invalid_spec');
  });
  it('counts strict Actual failures independently of the fitted Mean and standard deviation',()=>{
   const v=seq(30,i=>270+.021+i*.001);

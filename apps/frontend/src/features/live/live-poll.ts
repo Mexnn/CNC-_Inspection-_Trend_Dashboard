@@ -1,7 +1,8 @@
 import { dashboardService } from '../dashboard/dashboard-service';
+import type { SectionId } from '../dashboard/dashboard-types';
 import type { LiveSnapshot } from './live-types';
 
-export type LiveSection = 'center' | 'arm';
+export type LiveSection = SectionId;
 export const LIVE_REQUEST_TIMEOUT_MS = 8_000;
 
 /** Time-bound one section independently, including an API that ignores AbortSignal. */

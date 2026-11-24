@@ -70,6 +70,20 @@ it('formats Actual, MIN and MAX at exactly four decimals in the measurement tabl
  expect(html).toContain('title="12.35">12.3500</td>');
  expect(html).toContain('STD (0,+0.1)');
 });
+it('shows CENTER raw and verified Sec273 STD separately, suppressing invalid interpretation metadata',()=>{
+ const source={...item,min:'66.5',max:'67',actual:'66.8',std_text:'67 (-5,+0)',outlier:false,spec_issue:null,
+  std_interpretation:{derived:'67 (-0.5,+0)',nominal:'67',discrepancy:true,evidence:'Sec273 source evidence'}};
+ const html=renderToStaticMarkup(<MeasurementChart items={[source]} section="center"/>);
+ expect(html).toContain('<th>STD ดิบ</th><th>STD Sec273</th>');
+ expect(html).toContain('67 (-5,+0)');
+ expect(html).toContain('67 (-0.5,+0)');
+ const bad=renderToStaticMarkup(<MeasurementChart items={[{...source,std_interpretation:{...source.std_interpretation,derived:'67 (-1,+0)'}}]} section="center"/>);
+ expect(bad).toContain('>—</td>');
+ expect(bad).not.toContain('67 (-1,+0)');
+ const arm=renderToStaticMarkup(<MeasurementChart items={[source]} section="arm"/>);
+ expect(arm).not.toContain('STD Sec273');
+ expect(arm).not.toContain('67 (-0.5,+0)');
+});
 
 it('never replaces inspection measurements with presentation-only Outlier examples',()=>{
  const sourceRow={...item,actual:'0.5000000000',min:'0.0000000000',max:'1.0000000000',outlier:false,spec_issue:null};

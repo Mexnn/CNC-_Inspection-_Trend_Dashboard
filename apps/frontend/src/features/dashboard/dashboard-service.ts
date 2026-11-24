@@ -1,15 +1,19 @@
 import { accountService, ApiError } from '../../lib/account-service';
 import { reportClientError } from '../../lib/client-telemetry';
-import type { DashboardResult, RangeResult, CalendarDay, PeriodAvailability, Point, Section, SectionId } from './dashboard-types';
+import type { DashboardSourceMetadata, DashboardResult, RangeResult, CalendarDay, PeriodAvailability, Point, Section, SectionId } from './dashboard-types';
 import type { LiveSnapshot } from '../live/live-types';
 import type { DistributionGroupOption, DistributionSnapshot } from '../process-capability/distribution-types';
+let factoryPreviewSelected=false;
+export function setFactoryPreviewMode(selected:boolean){factoryPreviewSelected=selected;}
+export function isFactoryPreviewMode(){return factoryPreviewSelected;}
 export class DashboardError extends Error {
  constructor(public readonly status:number, public readonly code:string, public readonly requestId:string | null, message:string) { super(message); }
 }
 export function createDashboardService(fetcher:typeof fetch=fetch) {
- async function get<T>(endpoint:string, query:Record<string,string>, signal:AbortSignal):Promise<T> {
+ async function get<T extends object>(endpoint:string, query:Record<string,string>, signal:AbortSignal):Promise<T> {
   const params=new URLSearchParams(query); const url=`/api/v1/dashboard/${endpoint}${params.size ? `?${params}` : ''}`;
-  async function send() { return fetcher(url,{credentials:'same-origin',cache:'no-store',signal}); }
+  async function send() { return fetcher(url,{credentials:'same-origin',cache:'no-store',signal,
+    ...(factoryPreviewSelected?{headers:{'X-CNC-Data-Source':'factory_snapshot'}}:{})}); }
   let response=await send();
   if(response.status===401) {
    // A timed-out/unmounted Live poll must not trigger stale session recovery or a second request.
@@ -25,19 +29,33 @@ export function createDashboardService(fetcher:typeof fetch=fetch) {
    if(response.status>=500) reportClientError('CLIENT_API_FAILURE','dashboard');
    throw new DashboardError(response.status,body.error?.code ?? 'UNKNOWN',body.request_id ?? null,body.error?.message_th ?? 'ไม่สามารถโหลดข้อมูลได้ กรุณาลองอีกครั้ง');
   }
-  const envelope=await response.json() as {data:T}; return envelope.data;
+  const envelope=await response.json() as {data:T;meta?:DashboardSourceMetadata};
+  const center=envelope.meta?.center_source;
+  if(query.section==='center'&&center&&typeof center.stale==='boolean'&&
+    Number.isSafeInteger(center.generation)&&center.generation>0&&
+    typeof center.captured_at==='string'&&Number.isFinite(Date.parse(center.captured_at))){
+   return {...envelope.data,center_source:center};
+  }
+  const source=envelope.meta?.boom_source;
+  if(query.section==='boom'&&source&&(source.state==='fresh'||source.state==='stale')&&
+     typeof source.sourceAt==='string'&&Number.isFinite(Date.parse(source.sourceAt))){
+   return {...envelope.data,boom_source:source};
+  }
+  return envelope.data;
  }
  return {
-  sections:async(signal:AbortSignal)=>(await get<{sections:Section[]}>('sections',{},signal)).sections,
-  live:(section:'center'|'arm',signal:AbortSignal)=>get<LiveSnapshot>('live',{section},signal),
+  previewStatus:(signal:AbortSignal)=>get<{available:boolean;primary?:boolean;stations:Record<SectionId,{captured_at:string;displayed:number;retrieved:number;quarantined:number;engineering_approved:false}>|null}>('preview-status',{},signal),
+  sections:async(signal:AbortSignal)=>(await get<{sections:Section[]}>('sections',{scope:'core'},signal)).sections,
+  boomAvailability:async(signal:AbortSignal)=>(await get<{available:boolean}>('boom-availability',{},signal)).available===true,
+  live:(section:SectionId,signal:AbortSignal)=>get<LiveSnapshot>('live',{section},signal),
   dates:async(section:SectionId,signal:AbortSignal)=>(await get<{dates:string[]}>('available-dates',{section},signal)).dates,
   availableMonths:async(section:SectionId,signal:AbortSignal)=>(await get<{months:string[]}>('available-months',{section},signal)).months,
   calendarMonth:async(section:SectionId,month:string,signal:AbortSignal)=>(await get<{days:CalendarDay[]}>('calendar-month',{section,month},signal)).days,
   periodAvailability:(section:SectionId,from:string,to:string,signal:AbortSignal)=>get<PeriodAvailability>('period-availability',{section,from,to},signal),
   models:async(section:SectionId,date:string,signal:AbortSignal)=>(await get<{models:string[]}>('models',{section,date},signal)).models,
-  distributionGroups:async(section:'center'|'arm',signal:AbortSignal)=>(await get<{groups:DistributionGroupOption[]}>('distribution-groups',{section},signal)).groups,
-  distributionModels:async(section:'center'|'arm',signal:AbortSignal)=>(await get<{models:string[]}>('distribution-models',{section},signal)).models,
-  distribution:(section:'center'|'arm',model:string,signal:AbortSignal)=>get<DistributionSnapshot>('distribution',{section,model},signal),
+  distributionGroups:async(section:SectionId,signal:AbortSignal)=>(await get<{groups:DistributionGroupOption[]}>('distribution-groups',{section},signal)).groups,
+  distributionModels:async(section:SectionId,signal:AbortSignal)=>(await get<{models:string[]}>('distribution-models',{section},signal)).models,
+  distribution:(section:SectionId,model:string,signal:AbortSignal)=>get<DistributionSnapshot>('distribution',{section,model},signal),
   points:async(section:SectionId,signal:AbortSignal)=>(await get<{points:Point[]}>('points',{section},signal)).points,
   result:(section:SectionId,date:string,model:string,point_id:string,signal:AbortSignal)=>get<DashboardResult>('result',{section,date,model,point_id},signal),
   modelsRange:async(section:SectionId,from:string,to:string,signal:AbortSignal)=>(await get<{models:string[]}>('models-range',{section,from,to},signal)).models,

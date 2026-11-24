@@ -1,5 +1,7 @@
+export type StdInterpretation={derived:string;nominal:string;discrepancy:boolean;evidence:string};
 export type MeasurementSample={
   reportId:string;actual:string|null;min:string|null;std:string|null;max:string|null;
+  stdInterpretation?:StdInterpretation;
 };
 // Proposed presentation width only; never substitutes for the statistical SD.
 export const VISUAL_SD_FLOOR_RATIO=0.12;
@@ -35,6 +37,23 @@ export function standardNominal(raw:string|null,min:number,max:number):number|nu
  if(Math.abs(expectedMin-min)>tolerance||Math.abs(expectedMax-max)>tolerance)return null;
  return nominal;
 }
+
+// Sec273 interpretation is supplied only for eligible CENTER rows. Validate
+// the complete server assertion against the independent bounds before use.
+// The raw Check Sheet value remains untouched and is always shown separately.
+export function verifiedCenterNominal(sample:MeasurementSample,min:number,max:number):number|null{
+ return verifiedStdInterpretation(sample.std,sample.stdInterpretation,min,max);
+}
+export function verifiedStdInterpretation(raw:string|null,interpretation:StdInterpretation|undefined,min:number,max:number):number|null{
+ if(!interpretation||typeof interpretation.derived!=='string'||typeof interpretation.nominal!=='string'||
+    typeof interpretation.evidence!=='string'||!interpretation.evidence.trim()||typeof interpretation.discrepancy!=='boolean')return null;
+ const nominal=numberFromSource(interpretation.nominal);
+ const derived=standardNominal(interpretation.derived,min,max);
+ if(nominal===null||derived===null||nominal!==derived)return null;
+ const rawNominal=raw===null?null:standardNominal(raw,min,max);
+ const expectedDiscrepancy=rawNominal===null||rawNominal!==nominal;
+ return interpretation.discrepancy===expectedDiscrepancy?nominal:null;
+}
 /**
  * Fixed LINEAR measurement viewport, centered on the SPECIFICATION midpoint.
  * MIN and MAX occupy symmetric guides with 38px horizontal margins inside
@@ -50,7 +69,7 @@ export function fixedSpecificationDomain(min:number,_std:number,max:number):[num
  return Number.isFinite(start)&&Number.isFinite(end)&&end>start?[start,end]:null;
 }
 
-export function analyzeDistribution(samples:readonly MeasurementSample[],cohort:readonly string[]):DistributionAnalysis{
+export function analyzeDistribution(samples:readonly MeasurementSample[],cohort:readonly string[],section?:'center'|'arm'|'boom'):DistributionAnalysis{
  const n=cohort.length;
  if(n<2||n>30)return {status:'insufficient_data',n,reason:n<2?'ต้องมีข้อมูลอย่างน้อย 2 คันจึงคำนวณ Sample SD และ Normal Fit ได้':'จำนวนรถเกินขอบเขต 30 คันล่าสุด'};
  if(samples.length!==n)return {status:'unavailable',n,reason:'จำนวนข้อมูลจุดตรวจไม่ตรงกับจำนวนรถที่เลือก'};
@@ -66,7 +85,8 @@ export function analyzeDistribution(samples:readonly MeasurementSample[],cohort:
   if(!sample)return {status:'unavailable',n,reason:'ข้อมูลจุดตรวจไม่ตรงกับชุดรถ'};
   const value=numberFromSource(sample.actual);
   const min=numberFromSource(sample.min),max=numberFromSource(sample.max);
-  const std=min!==null&&max!==null?standardNominal(sample.std,min,max):null;
+  const interpreted=section==='center'&&min!==null&&max!==null?verifiedCenterNominal(sample,min,max):null;
+  const std=min!==null&&max!==null?(interpreted??standardNominal(sample.std,min,max)):null;
   if(value===null)return {status:'unavailable',n,reason:'ค่า Actual ขาดหายหรือไม่ใช่ตัวเลขที่คำนวณได้'};
   if(std===null&&sample.std!==null&&sample.std.trim()!=='')return {status:'invalid_spec',n,reason:'รูปแบบ STD ไม่รองรับ หรือค่าคลาดเคลื่อนไม่ตรงกับ MIN/MAX จาก Check Sheet'};
   if(min===null||std===null||max===null||min>max)return {status:'invalid_spec',n,reason:'MIN / STD / MAX ไม่เป็นตัวเลขหรือขอบเขตผิดปกติ'};

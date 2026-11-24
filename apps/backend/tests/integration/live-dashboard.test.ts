@@ -155,7 +155,7 @@ it('protects /live for Viewer and enforces validated section without changing De
   try {
     assert.equal((await fetch(`${base}/live?section=center`)).status,401);
     assert.equal((await fetch(`${base}/live`,{headers})).status,400);
-    assert.equal((await fetch(`${base}/live?section=boom`,{headers})).status,400);
+    assert.equal((await fetch(`${base}/live?section=boom`,{headers})).status,422);
     assert.equal((await fetch(`${base}/live?section=center&date=2026-11-03`,{headers})).status,400);
     for(const section of ['center','arm'] as const){
       const r=await fetch(`${base}/live?section=${section}`,{headers});

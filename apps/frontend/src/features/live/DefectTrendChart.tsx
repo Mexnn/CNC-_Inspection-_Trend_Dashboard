@@ -1,7 +1,7 @@
 import type { LiveVehicle } from './live-types';
 import './defect-trend-axes.css';
 
-type Section = 'center' | 'arm';
+import type { SectionId as Section } from '../dashboard/dashboard-types';
 
 const PLOT_TOP = 22;
 const PLOT_BOTTOM = 118;

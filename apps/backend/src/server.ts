@@ -10,6 +10,7 @@ import { authRouter } from './modules/auth/router.js';
 import { createUserStore } from './modules/users/store.js';
 import { usersRouter } from './modules/users/router.js';
 import { dashboardRouter } from './modules/dashboard/router.js';
+import { createImportedFactorySource, isDevelopmentFactoryWebsite } from './modules/dashboard/factory-imported-source.js';
 import type { ReadDatabase } from './modules/dashboard/contracts.js';
 import { userImportTemplateRouter } from './modules/user-import/template.js';
 import { systemErrorsRouter } from './modules/system-errors/router.js';
@@ -64,7 +65,9 @@ async function main() {
       return tx.$queryRawUnsafe<T[]>(sql, ...values);
     }, {maxWait:1_000, timeout:7_500}),
   };
-  const app = createApp([userImportRouter(config, auth.lookup, imports), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, dashboardDb), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, createSystemErrorRepository(db)), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, trustedProxyIps: config.trustedProxyIps });
+  const factoryImport = isDevelopmentFactoryWebsite(process.env.NODE_ENV, config.databaseUrl, config.expectedDatabaseMarker)
+    ? createImportedFactorySource(dashboardDb) : undefined;
+  const app = createApp([userImportRouter(config, auth.lookup, imports), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, dashboardDb, undefined, undefined, undefined, factoryImport), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, createSystemErrorRepository(db)), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, trustedProxyIps: config.trustedProxyIps });
   app.locals.systemIncidentWriter = incidentWriter;
   startupStep = 'http-listener';
   // Backend is private; LAN browsers access it through the Frontend's same-origin /api proxy.

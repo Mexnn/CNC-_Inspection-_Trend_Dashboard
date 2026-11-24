@@ -1,4 +1,6 @@
-export type Section = 'center' | 'arm';
+import { boomMapping } from './boom-mapping.js';
+
+export type Section = 'center' | 'arm' | 'boom';
 type Base = {point_id:string;label:string;actual:string};
 export type Point = (Base & {kind:'choice'}) | (Base & {kind:'measurement';std:string;min:string;max:string});
 const col=(n:number,s='n')=>`cluster_1_${n}_${s}`;
@@ -54,7 +56,14 @@ for(const [n,label,a,b] of [[9,'Top boss',161,162],[10,'Idler boss',164,163],[11
   choice(`a${n}_pin`,`${n} ตรวจเช็คด้วยการสวม Pin ทะลุผ่าน จุด ${label}`,b,'t'),
  );
 }
+const boom: Point[] = boomMapping.map(point => {
+ const base = {point_id:point.id, label:point.kind==='measurement'?point.label+' — '+point.component:point.label, actual:point.id+'_actual'};
+ return point.kind==='choice' ? {...base,kind:'choice'} :
+  {...base,kind:'measurement',std:point.id+'_std',min:point.id+'_min',max:point.id+'_max'};
+});
+
 export const registry=Object.freeze({
  center:Object.freeze({table:'public.report_1562',model:col(0,'t'),serial:col(1,'t'),points:Object.freeze(center)}),
  arm:Object.freeze({table:'public.report_1597',model:col(1,'t'),serial:col(2,'t'),points:Object.freeze(arm)}),
+ boom:Object.freeze({table:'public.boom_inspection_mirror',model:'model',serial:'serial',points:Object.freeze(boom)}),
 });

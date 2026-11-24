@@ -3,12 +3,15 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Activity, AlertCircle, ArrowRight, ChevronDown, CircleHelp, Clock3, Database, RefreshCw, X } from 'lucide-react';
 import { ApiError } from '../../lib/account-service';
 import { DashboardError } from '../dashboard/dashboard-service';
+import type { SectionId as Section } from '../dashboard/dashboard-types';
+import { isBoomUnavailable, useBoomAvailability } from '../dashboard/use-boom-availability';
+import { BoomSourceNotice } from '../dashboard/BoomSourceNotice';
+import { CenterSourceNotice } from '../dashboard/CenterSourceNotice';
 import { fetchLiveWithinDeadline, LiveRequestTimeoutError } from './live-poll';
 import type { LiveDefectPoint, LiveSnapshot, LiveVehicle } from './live-types';
 import { DefectTrendChart } from './DefectTrendChart';
 import './live-defect.css';
 
-type Section = 'center' | 'arm';
 type VehicleSelection = { section: Section; repTopId: string };
 export type RankingGraphSelection = { section: Section; repTopId: string; pointId: string };
 
@@ -28,13 +31,15 @@ export function toggleRankingGraphSelection(current: RankingGraphSelection | nul
 }
 
 /** Resolve a Ranking navigation from the latest Line snapshot, not a stale Serial string. */
-export function resolveRankingGraphSelection(snapshots: Record<Section, LiveSnapshot | null>, selected: RankingGraphSelection | null) {
+export function resolveRankingGraphSelection(snapshots: Partial<Record<Section, LiveSnapshot | null>>, selected: RankingGraphSelection | null) {
   if (!selected) return null;
   const vehicle = snapshots[selected.section]?.vehicles.find(v => v.rep_top_id === selected.repTopId);
   const point = vehicle?.status === 'ng' ? vehicle.defects.find(p => p.point_id === selected.pointId) : null;
   return vehicle && point ? {vehicle, point} : null;
 }
 const SECTIONS: Section[] = ['center', 'arm'];
+const SECTIONS_WITH_BOOM: Section[] = ['center', 'arm', 'boom'];
+const sectionNumbers = {center:'01',arm:'02',boom:'03'};
 const POLL_MS = 15_000;
 const localStamp = (stamp: string | null) => stamp ? stamp.replace('T', ' ').split('.')[0] : '—';
 
@@ -57,12 +62,14 @@ export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetc
   return <section ref={cardRef} className="live-panel live-line-card" aria-label={`ไลน์ ${section.toUpperCase()}`}>
     <div className="live-line-heading">
       <div>
-        <span className="live-line-kicker">SECTION· {section === 'center' ? '01' : '02'}</span>
+        <span className="live-line-kicker">SECTION· {sectionNumbers[section]}</span>
         <h2>{section.toUpperCase()}</h2>
       </div>
       <span className="live-line-small-meta">{snapshot ? `Latest ${snapshot.count} / 30 เบอร์รถ · ทุก Model` : 'Latest 30 เบอร์รถ · ทุก Model'}</span>
     </div>
     {error && <div className="live-line-warning" role="alert"><AlertCircle size={16} />{error}{snapshot && ' · แสดงข้อมูลรอบก่อน'}</div>}
+    <BoomSourceNotice source={snapshot?.boom_source}/>
+    {section==='center'&&<CenterSourceNotice source={snapshot?.center_source}/>}
     {loading && !snapshot
       ? <div className="live-loading" role="status">กำลังอ่านผลตรวจ…</div>
       : error && !snapshot
@@ -125,8 +132,9 @@ export function RankingPointSerialDetails({ vehicles, reportedCount, onSelect, s
   </>;
 }
 
-export function DefectRanking({ snapshots, section, loading = false, error = null, onSection, onSerialSelect, selectedRanking }: {
-  snapshots: Record<Section, LiveSnapshot | null>;
+export function DefectRanking({ snapshots, section, sections = SECTIONS, loading = false, error = null, onSection, onSerialSelect, selectedRanking }: {
+  snapshots: Partial<Record<Section, LiveSnapshot | null>>;
+  sections?: readonly Section[];
   section: Section;
   loading?: boolean;
   error?: string | null;
@@ -143,7 +151,7 @@ export function DefectRanking({ snapshots, section, loading = false, error = nul
     <div className="live-panel-heading">
       <div><h2 id="live-ranking-title">จุดตรวจที่พบ Defect บ่อย</h2><p>กดจุดตรวจเพื่อดูว่าเป็นเบอร์รถใดบ้างจาก 30 เบอร์ล่าสุด</p></div>
       <div className="live-section-switch" aria-label="เลือกไลน์ Ranking">
-        {SECTIONS.map(item => <button key={item} type="button" aria-pressed={section === item}
+        {sections.map(item => <button key={item} type="button" aria-pressed={section === item}
           className={section === item ? 'is-current' : ''} onClick={() => {setExpandedPoint(null); onSection(item);}}>{item.toUpperCase()}</button>)}
       </div>
     </div>
@@ -270,29 +278,37 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {}, us
   onSessionExpired: () => void;
   onOpenDetailed?: () => void;
 }) {
-  const [snapshots, setSnapshots] = useState<Record<Section, LiveSnapshot | null>>({center:null,arm:null});
-  const [errors, setErrors] = useState<Record<Section, string | null>>({center:null,arm:null});
-  const [loading, setLoading] = useState<Record<Section, boolean>>({center:true,arm:true});
-  const [lastFetched, setLastFetched] = useState<number | null>(null);
-  const [lineFetched, setLineFetched] = useState<Record<Section, number | null>>({center:null,arm:null});
   const [refreshTick, setRefreshTick] = useState(0);
+  const {available:boomAvailable,invalidate:invalidateBoom} = useBoomAvailability(refreshTick);
+  const sections = boomAvailable ? SECTIONS_WITH_BOOM : SECTIONS;
+  const [snapshots, setSnapshots] = useState<Record<Section, LiveSnapshot | null>>({center:null,arm:null,boom:null});
+  const [errors, setErrors] = useState<Record<Section, string | null>>({center:null,arm:null,boom:null});
+  const [loading, setLoading] = useState<Record<Section, boolean>>({center:true,arm:true,boom:true});
+  const [lastFetched, setLastFetched] = useState<number | null>(null);
+  const [lineFetched, setLineFetched] = useState<Record<Section, number | null>>({center:null,arm:null,boom:null});
   const [selection, setSelection] = useState<VehicleSelection | null>(null);
-  const [rankingSection, setRankingSection] = usePreference<Section>(userId,'live-ranking',v=>v==='center'||v==='arm'?v:null,'center');
+  const [rankingChoice, setRankingSection] = usePreference<Section>(userId,'live-ranking',v=>v==='center'||v==='arm'||v==='boom'?v:null,'center');
+  const rankingSection = sections.includes(rankingChoice) ? rankingChoice : 'center';
   const [rankingGraphSelection, setRankingGraphSelection] = useState<RankingGraphSelection | null>(null);
-  const lineRefs = useRef<Record<Section, HTMLElement | null>>({center:null,arm:null});
+  const lineRefs = useRef<Partial<Record<Section, HTMLElement | null>>>({});
+  const boomEnabled=useRef(false);
+  const refreshBoom=useRef<(()=>void)|null>(null);
 
   useEffect(() => {
-    const controllers: Record<Section, AbortController> = {center:new AbortController(),arm:new AbortController()};
-    const inFlight: Record<Section, boolean> = {center:false,arm:false};
+    const controllers = new Map(SECTIONS_WITH_BOOM.map(section => [section,new AbortController()]));
+    const inFlight = new Set<Section>();
+    const abortAll = () => controllers.forEach(controller => controller.abort());
     let active = true;
     let sessionExpired = false;
 
     async function refreshSection(section: Section) {
-      if (!active || sessionExpired || inFlight[section] || document.visibilityState === 'hidden') return;
-      inFlight[section] = true;
+      const controller = controllers.get(section);
+      if (!controller || !active || sessionExpired || inFlight.has(section) || document.visibilityState === 'hidden' ||
+          (section==='boom'&&!boomEnabled.current)) return;
+      inFlight.add(section);
       try {
-        const snapshot = await fetchLiveWithinDeadline(section, controllers[section].signal);
-        if (!active || sessionExpired) return;
+        const snapshot = await fetchLiveWithinDeadline(section, controller.signal);
+        if (!active || sessionExpired || (section==='boom'&&!boomEnabled.current)) return;
         setSnapshots(previous => ({...previous, [section]: snapshot}));
         setErrors(previous => ({...previous, [section]: null}));
         const fetchedAt = Date.now();
@@ -302,10 +318,14 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {}, us
         if (!active || sessionExpired) return;
         if (caught instanceof ApiError && caught.status === 401) {
           sessionExpired = true;
-          controllers.center.abort();
-          controllers.arm.abort();
+          abortAll();
           onSessionExpired();
           return;
+        }
+        if(section==='boom' && isBoomUnavailable(caught)){
+          setSnapshots(previous=>({...previous,boom:null}));
+          setLineFetched(previous=>({...previous,boom:null}));
+          invalidateBoom();
         }
         setErrors(previous => ({...previous, [section]:
           caught instanceof LiveRequestTimeoutError ? 'โหลดข้อมูลเกินเวลา 8 วินาที'
@@ -313,24 +333,29 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {}, us
             ? `โหลดไม่สำเร็จ (${caught.code}${caught.requestId ? ' · ' + caught.requestId : ''})`
             : 'เชื่อมต่อข้อมูลไม่สำเร็จ'}));
       } finally {
-        inFlight[section] = false;
+        inFlight.delete(section);
         if (active && !sessionExpired) setLoading(previous => ({...previous, [section]:false}));
       }
     }
 
-    const refreshAll = () => { for (const section of SECTIONS) void refreshSection(section); };
+    refreshBoom.current=()=>{void refreshSection('boom');};
+    const refreshAll = () => { for (const section of SECTIONS_WITH_BOOM) void refreshSection(section); };
     refreshAll();
     const timer = window.setInterval(refreshAll, POLL_MS);
     const onVisible = () => { if (document.visibilityState === 'visible') refreshAll(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       active = false;
-      controllers.center.abort();
-      controllers.arm.abort();
+      refreshBoom.current=null;
+      abortAll();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [onSessionExpired, refreshTick]);
+  }, [onSessionExpired, refreshTick, invalidateBoom]);
+  useEffect(()=>{
+    boomEnabled.current=boomAvailable;
+    if(boomAvailable)refreshBoom.current?.();
+  },[boomAvailable]);
 
   const rankedItem = resolveRankingGraphSelection(snapshots, rankingGraphSelection);
   const rankingSelectionExpired = !!rankingGraphSelection && !!snapshots[rankingGraphSelection.section] && !rankedItem;
@@ -360,14 +385,15 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {}, us
     const points = card?.querySelectorAll<HTMLButtonElement>('.live-trend-point');
     Array.from(points ?? []).find(button => button.dataset.repTopId === vehicle.rep_top_id)?.focus({preventScroll:true});
   }
+  const hasError = sections.some(section => errors[section]);
   return <main className="content live-page">
     <div className="live-page-head">
       <div><span className="live-eyebrow"><Activity size={15} aria-hidden="true"/> CNC MONITORING</span>
         <h1>Live Defect Monitoring</h1>
-        <p>ติดตามผล Defect ตามเบอร์รถ 30 เบอร์ล่าสุด · CENTER และ ARM · รวมทุก Model</p>
+        <p>ติดตามผล Defect ตามเบอร์รถ 30 เบอร์ล่าสุด · {sections.map(section => section.toUpperCase()).join(' / ')} · รวมทุก Model</p>
       </div>
       <div className="live-refresh-status">
-        <span><span aria-hidden="true" className={errors.center || errors.arm ? 'live-status-dot is-error' : lastFetched ? 'live-status-dot' : 'live-status-dot is-pending'}/>{errors.center || errors.arm ? 'บางไลน์โหลดข้อมูลไม่สำเร็จ' : lastFetched ? 'รีเฟรชทุก 15 วินาที' : 'กำลังเชื่อมต่อข้อมูล'}</span>
+        <span><span aria-hidden="true" className={hasError ? 'live-status-dot is-error' : lastFetched ? 'live-status-dot' : 'live-status-dot is-pending'}/>{hasError ? 'บางไลน์โหลดข้อมูลไม่สำเร็จ' : lastFetched ? 'รีเฟรชทุก 15 วินาที' : 'กำลังเชื่อมต่อข้อมูล'}</span>
         <small>ดึงข้อมูลสำเร็จล่าสุด: {lastFetched ? new Date(lastFetched).toLocaleTimeString('th-TH',{hour12:false}) : '—'}</small>
         <button className="live-refresh-button" type="button" onClick={() => setRefreshTick(x => x + 1)}>
           <RefreshCw size={15} aria-hidden="true"/> รีเฟรช
@@ -375,22 +401,23 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {}, us
       </div>
     </div>
     <div className="live-ranking-layout">
-      <DefectRanking snapshots={snapshots} section={rankingSection} loading={loading[rankingSection]} error={errors[rankingSection]}
+      <DefectRanking snapshots={snapshots} section={rankingSection} sections={sections} loading={loading[rankingSection]} error={errors[rankingSection]}
         onSection={section => { setRankingSection(section); setRankingGraphSelection(null); }}
         onSerialSelect={navigateToRankingVehicle} selectedRanking={rankedItem ? rankingGraphSelection : null} />
     </div>
     <div className="live-lines-stacked">
-      {SECTIONS.map(section => <LineCard key={section} section={section} snapshot={snapshots[section]}
+      {sections.map(section => <LineCard key={section} section={section} snapshot={snapshots[section]}
         loading={loading[section]} error={errors[section]} lastSuccessfulFetch={lineFetched[section]}
         selectedId={displayItem?.section === section ? displayItem.vehicle.rep_top_id : undefined}
         rankingSelection={rankingGraphSelection?.section === section ? rankedItem : null}
         rankingExpired={rankingGraphSelection?.section === section && rankingSelectionExpired}
         cardRef={element => {lineRefs.current[section] = element;}}
         onSelect={vehicle => selectVehicle(section, vehicle)} />)}
-      <section className="live-panel live-boom-placeholder" aria-label="สถานะ BOOM">
+      {!boomAvailable && <section className="live-panel live-boom-placeholder" aria-label="สถานะ BOOM">
         <div><span className="live-line-kicker">SECTION · 03</span><h2>BOOM</h2></div>
-        <span><Database size={18} aria-hidden="true"/> Waiting for Data</span>
-      </section>
+        <span><Database size={18} aria-hidden="true"/> Waiting for Data · รอยืนยันแหล่งข้อมูล BOOM</span>
+        {errors.boom&&<span role="status">{errors.boom}</span>}
+      </section>}
     </div>
     {selection && <VehicleDetailDrawer item={displayItem} missing={!selectedItem}
       position={position} onClose={closeDrawer} onOpenDetailed={() => { closeDrawer(); onOpenDetailed(); }} />}

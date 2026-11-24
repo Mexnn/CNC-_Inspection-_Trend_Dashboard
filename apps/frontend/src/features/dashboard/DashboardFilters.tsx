@@ -31,13 +31,13 @@ export function DashboardFilters(p:Props){
    <CalendarPicker section={p.section} months={p.months} from={p.from} to={p.to} period={p.period} onRange={p.onRange} onSessionExpired={p.onSessionExpired}/>
   </div>
   <label><span className="filter-step" aria-hidden="true">3</span>Model
-   <select aria-label="Model" value={p.model} disabled={!p.from || !p.models.length} onChange={e=>p.onModel(e.target.value)}>
+   <select aria-label="Model" value={p.model} disabled={!p.section || !p.from || !p.models.length} onChange={e=>p.onModel(e.target.value)}>
     <option value="">เลือก Model</option>
     {p.models.map(m=><option key={m} value={m}>{m}</option>)}
    </select>
   </label>
   <label><span className="filter-step" aria-hidden="true">4</span>จุดตรวจ
-   <select aria-label="จุดตรวจ" value={p.point} disabled={!p.model || !p.points.length} onChange={e=>p.onPoint(e.target.value)}>
+   <select aria-label="จุดตรวจ" value={p.point} disabled={!p.section || !p.model || !p.points.length} onChange={e=>p.onPoint(e.target.value)}>
     <option value="">เลือกจุดตรวจ</option>
     {p.points.map(point=><option key={point.point_id} value={point.point_id}>{point.label}</option>)}
    </select>

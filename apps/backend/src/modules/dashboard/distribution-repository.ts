@@ -1,6 +1,8 @@
 import { registry, type Point, type Section } from './point-registry.js';
+import { boomMapping } from './boom-mapping.js';
 import { rollingDistributionSelectionSql } from './repository.js';
 import type { ReadDatabase } from './contracts.js';
+import type { CenterStdInterpretation } from './center-factory.js';
 
 type Measurement=Extract<Point,{kind:'measurement'}>;
 export type DistributionSection=Section;
@@ -9,6 +11,7 @@ type GroupDefinition={id:string;label:string;components:Array<{id:string;label:s
 const measurements:Record<Section,Measurement[]> = {
   center:registry.center.points.filter((p):p is Measurement=>p.kind==='measurement'),
   arm:registry.arm.points.filter((p):p is Measurement=>p.kind==='measurement'),
+  boom:registry.boom.points.filter((p):p is Measurement=>p.kind==='measurement'),
 };
 function component(section:Section,id:string,label:string){
   if(!measurements[section].some(p=>p.point_id===id))
@@ -39,8 +42,16 @@ export const armDistributionGroups:GroupDefinition[]=[
   component('arm',id+'_gap_lh','LH'),component('arm',id+'_gap_rh','RH'),
  ]};}),
 ];
-for(const section of ['center','arm'] as const){
- const selected=(section==='center'?distributionGroups:armDistributionGroups).flatMap(g=>g.components.map(p=>p.id));
+const boomGroups = new Map<string,GroupDefinition>();
+for(const point of boomMapping){
+ if(point.kind==='choice')continue;
+ const group=boomGroups.get(point.group)??{id:point.group,label:point.label,components:[]};
+ group.components.push(component('boom',point.id,point.component));
+ boomGroups.set(point.group,group);
+}
+const groupsBySection = {center:distributionGroups,arm:armDistributionGroups,boom:[...boomGroups.values()]};
+for(const section of ['center','arm','boom'] as const){
+ const selected=groupsBySection[section].flatMap(g=>g.components.map(p=>p.id));
  const all=measurements[section].map(p=>p.point_id);
  if(selected.length!==all.length||new Set(selected).size!==all.length||all.some(id=>!selected.includes(id)))
   throw new Error('Distribution group/registry mismatch: '+section);
@@ -50,13 +61,13 @@ export type DistributionSnapshot={
  section:Section;model:string;count:number;
  vehicles:Array<{reportId:string;serial:string;registeredAt:string}>;
  groups:Array<{id:string;label:string;components:Array<{id:string;label:string;
-  samples:Array<{reportId:string;actual:string|null;min:string|null;std:string|null;max:string|null}>;
+  samples:Array<{reportId:string;actual:string|null;min:string|null;std:string|null;max:string|null;stdInterpretation?:CenterStdInterpretation}>;
  }>;}>;
 };
 const quote=(column:string)=>'"'+column+'"';
 export function createDistributionRepository(db:ReadDatabase){
  return {
-  groups:(section:Section)=>section==='center'?distributionGroups:armDistributionGroups,
+  groups:(section:Section)=>groupsBySection[section],
   async models(section:Section){
    const r=registry[section];
    const rows=await db.query<{model:string}>(`SELECT DISTINCT BTRIM(${quote(r.model)}) AS model FROM ${r.table} WHERE sys_regist_time IS NOT NULL AND NULLIF(BTRIM(${quote(r.model)}),'') IS NOT NULL AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL ORDER BY model`,[]);
