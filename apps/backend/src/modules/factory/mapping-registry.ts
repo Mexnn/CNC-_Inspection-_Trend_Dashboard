@@ -37,7 +37,7 @@ const unique = (keys:readonly string[]) => new Set(keys).size===keys.length;
 const pointKey = (station:Section,id:string) => JSON.stringify([station,id]);
 const cellKey = (ref:CellRef) => JSON.stringify([ref.sheetNumber,ref.clusterId,ref.type]);
 const locatorKey = (ref:CellRef) => JSON.stringify([ref.sheetNumber,ref.clusterId]);
-const releaseDigest = (release:MappingRelease|CoverageRelease) => createHash('sha256').update(JSON.stringify(release)).digest('hex');
+export const releaseDigest = (release:MappingRelease|CoverageRelease) => createHash('sha256').update(JSON.stringify(release)).digest('hex');
 const anchored = (scope:FormScope) => scope.originalFormId===originals[scope.station]&&
   [scope.formId,scope.formRevision].every(value=>Number.isSafeInteger(value)&&value>0);
 const validCell = (ref:CellRef) => [ref.sheetNumber,ref.clusterId].every(value=>Number.isSafeInteger(value)&&value>=0)&&

@@ -6,6 +6,7 @@ export interface ChoiceItem {ordinal:number;rep_top_id:string;serial:string;regi
 export type Result=(Base & {kind:'measurement';items:MeasurementItem[]}) | (Base & {kind:'choice';items:ChoiceItem[];summary:{ok_count:number;ng_count:number;unknown_count:number;valid_count:number;ok_percent:number|null;ng_percent:number|null}});
 export interface ReadDatabase {
   choiceStorage?: import('./choice.js').ChoiceStorage;
+  authoritativeOutcome?: boolean;
   query<T extends object>(sql:string,values:unknown[]):Promise<T[]>;
   /** Optional bounded, read-only database transaction for Live snapshots. */
   queryLive?<T extends object>(sql:string,values:unknown[]):Promise<T[]>;

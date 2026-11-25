@@ -1,0 +1,524 @@
+import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
+/* global AbortSignal, document, fetch, innerWidth */
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
+import process from 'node:process';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL, URL } from 'node:url';
+import bcrypt from 'bcrypt';
+import pg from 'pg';
+import { originals } from '../../../apps/backend/src/modules/factory/contracts.ts';
+import { createDefinitionObservation } from '../../../apps/backend/src/modules/factory/mapping-definition.ts';
+import { createMappingRegistry } from '../../../apps/backend/src/modules/factory/mapping-registry.ts';
+import { createIntegration } from '../../../apps/backend/src/modules/factory/integration.ts';
+import { assertEndpoint, createSyntheticSource } from '../../../apps/backend/src/modules/factory/synthetic-source.ts';
+import { createPostgresIntegration, provisionReleases } from '../../../apps/backend/src/modules/factory/postgres-integration.ts';
+import { createSyncRuntime } from '../../../apps/backend/src/modules/factory/sync-runtime.ts';
+import { stations } from '../../../apps/backend/src/modules/factory/offline-sync.ts';
+import { registry } from '../../../apps/backend/src/modules/dashboard/point-registry.ts';
+
+const root=fileURLToPath(new URL('../../../',import.meta.url));
+const sourceSchema=`
+  CREATE TABLE def_top(def_top_id int PRIMARY KEY,def_top_org int,rev_no int,def_top_name text,
+    public_status int,deleted int,sys_regist_time timestamp,sys_update_time timestamp);
+  CREATE TABLE def_sheet(def_sheet_id int PRIMARY KEY,def_top_id int,def_sheet_no int);
+  CREATE TABLE def_cluster(def_sheet_id int,cluster_id int,cluster_type text,cell_addr text,input_parameter text,PRIMARY KEY(def_sheet_id,cluster_id));
+  CREATE TABLE rep_top(rep_top_id int PRIMARY KEY,rep_top_org int,rev_no int,def_top_id int,
+    edit_refer_status int,deleted int,sys_regist_time timestamp,sys_update_time timestamp);
+  CREATE TABLE rep_sheet(rep_sheet_id int PRIMARY KEY,rep_top_id int,rep_sheet_no int);
+  CREATE TABLE rep_cluster(rep_sheet_id int,cluster_id int,cluster_type text,input_value text,PRIMARY KEY(rep_sheet_id,cluster_id));
+  CREATE TABLE synthetic_change(sequence int GENERATED ALWAYS AS IDENTITY PRIMARY KEY,station text NOT NULL,
+    kind text NOT NULL,form_id int,report_id int,original_id int,evidence text);
+  GRANT SELECT ON ALL TABLES IN SCHEMA public TO synthetic_read;`;
+const password=()=>randomBytes(24).toString('hex');
+const q=(client,sql,values=[])=>client.query(sql,values).then(result=>result.rows);
+const scalar=async(client,sql,values=[])=>Object.values((await q(client,sql,values))[0])[0];
+const receipt=(name,evidence={})=>process.stdout.write(JSON.stringify({task:name,status:'PASS',...evidence})+'\n');
+
+function makeStation(station){
+  const fields=[];
+  const field=(type,value)=>{
+    const clusterId=fields.length;
+    fields.push({sheetNumber:1,clusterId,type,address:'A'+(clusterId+1),parameters:'synthetic fixture',value});
+    return {sheetNumber:1,clusterId,type};
+  };
+  const model='SYN-'+station.toUpperCase(), serialPrefix='QA-'+station.toUpperCase()+'-';
+  const identity={model:field('KeyboardText',model),serial:field('KeyboardText','replaced-per-report')};
+  const points=registry[station].points.map(point=>{
+    const common={point:point.point_id,status:'VERIFIED',models:[model],evidence:['synthetic fixture specification']};
+    if(point.kind==='choice')return {...common,kind:'choice',actual:field('MultipleChoiceNumber','1'),encoding:{version:'synthetic-1',codes:{1:1,2:0}}};
+    return {...common,kind:'measurement',actual:field('InputNumeric','10'),std:field('KeyboardText','10'),
+      min:field('InputNumeric','9'),max:field('InputNumeric','11'),unit:'mm',
+      specifications:[{model,std:'10',min:'9',max:'11',status:'VERIFIED',evidence:'synthetic fixture specification'}]};
+  });
+  return {station,model,serialPrefix,fields,identity,points};
+}
+
+async function addDefinition(source,group,formId,revision,fields=group.fields){
+  const original=originals[group.station];
+  const form={id:formId,original,revision,name:group.station,publication:'2',deleted:'0',registeredAt:null,updatedAt:null,projection:null};
+  await q(source,'INSERT INTO def_top VALUES($1,$2,$3,$4,2,0,NULL,NULL)',[formId,original,revision,group.station]);
+  await q(source,'INSERT INTO def_sheet VALUES($1,$1,1)',[formId]);
+  for(const field of fields)await q(source,'INSERT INTO def_cluster VALUES($1,$2,$3,$4,$5)',
+    [formId,field.clusterId,field.type,field.address,field.parameters]);
+  const definition=createDefinitionObservation({station:group.station,form,fields,sheetNumbers:[1],workbookSha256:null,
+    source:{source:'fixture-layout',snapshot:'fixture-layout',kind:'verified-export'}});
+  const scope=definition.scope;
+  const fingerprint=definition.fingerprints.full;
+  return {
+    mapping:{...scope,fingerprint,status:'VERIFIED',evidence:['synthetic fixture mapping'],identity:group.identity,points:group.points},
+    coverage:{...scope,fingerprint,model:group.model,coverage:'verified',evidence:'synthetic fixture coverage',
+      points:group.points.map(point=>({point:point.point,kind:point.kind,applicability:'required'}))},
+  };
+}
+
+async function addReport(source,group,{formId,id,original=id,revision=1,serial=id,ng=false,status=4,deleted=0}){
+  const first=group.points[0];
+  await q(source,"INSERT INTO rep_top VALUES($1,$2,$3,$4,$5,$6,timezone('Asia/Bangkok',now()),timezone('Asia/Bangkok',now()))",
+    [id,original,revision,formId,status,deleted]);
+  await q(source,'INSERT INTO rep_sheet VALUES($1,$1,1)',[id]);
+  for(const field of group.fields){
+    const value=field.clusterId===group.identity.serial.clusterId?group.serialPrefix+serial:
+      ng&&field.clusterId===first.actual.clusterId?(first.kind==='choice'?'2':'12'):field.value;
+    await q(source,'INSERT INTO rep_cluster VALUES($1,$2,$3,$4)',[id,field.clusterId,field.type,value]);
+  }
+}
+
+const event=(source,station,kind,formId,reportId,originalId,evidence=null)=>q(source,`
+  INSERT INTO synthetic_change(station,kind,form_id,report_id,original_id,evidence) VALUES($1,$2,$3,$4,$5,$6)
+  RETURNING sequence`,[station,kind,formId,reportId,originalId,evidence]).then(rows=>rows[0].sequence);
+const progress=(db,sourceId,station)=>scalar(db,'SELECT runtime_progress FROM factory_v2.sync_checkpoint WHERE source_id=$1 AND station=$2',[sourceId,station]);
+async function waitFor(check,timeout=15000,interval=125){
+  const end=Date.now()+timeout;
+  while(Date.now()<end){
+    const value=await check();
+    if(value)return value;
+    await sleep(interval);
+  }
+  throw Error('FIXTURE_WAIT_TIMEOUT');
+}
+
+async function withTransaction(client,work){
+  await client.query('BEGIN');
+  try{await work();await client.query('COMMIT');}
+  catch(error){await client.query('ROLLBACK');throw error;}
+}
+
+function launch(children,entry,args,env){
+  const proc=fork(join(root,'apps/backend/dist',entry),args,{cwd:root,env,execArgv:[],silent:true,windowsHide:true});
+  children.add(proc);
+  const log={stdout:'',stderr:'',ticks:[]};
+  proc.stdout.setEncoding('utf8').on('data',chunk=>{
+    log.stdout+=chunk;
+    log.ticks=[...log.stdout.matchAll(/^SYNTHETIC_SYNC_TICK (\S+) (\d+)$/gm)]
+      .map(([,result,started])=>({started:Number(started),result}));
+  });
+  proc.stderr.setEncoding('utf8').on('data',chunk=>{log.stderr+=chunk;});
+  return {proc,log};
+}
+
+async function stop(child,force=false){
+  if(child.proc.exitCode!==null||child.proc.signalCode!==null)return;
+  const exited=once(child.proc,'exit');
+  if(force)child.proc.kill();
+  else child.proc.send('shutdown');
+  const [code]=await Promise.race([exited,sleep(8000,[],{ref:false})]);
+  if(!force)assert.equal(code,0,child.log.stderr);
+}
+
+async function browserEvidence(origin,loginPassword,groups,updates,apply){
+  const module=process.env.CNC_SEC312_PLAYWRIGHT??join(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs');
+  const {chromium}=await import(pathToFileURL(module));
+  const browser=await chromium.launch({headless:true,channel:'msedge'});
+  const contexts=[];
+  const expected=(group,index)=>group.serialPrefix+updates[index].serial;
+  try{
+    const screens=[];
+    for(const width of [1440,390]){
+      const context=await browser.newContext({viewport:{width,height:width===390?844:1000}});
+      contexts.push(context);
+      const page=await context.newPage();
+      page.setDefaultTimeout(12000);
+      const errors=[];
+      page.on('pageerror',error=>errors.push(error.message));
+      page.on('response',response=>{if(response.status()>=400&&response.url().includes('/api/v1/dashboard/'))errors.push('Dashboard '+response.status());});
+      const anonymous=await context.request.get(origin+'/api/v1/dashboard/preview-status');
+      assert.equal(anonymous.status(),401);
+      await page.goto(origin);
+      await page.locator('#employee-id').fill('00001');
+      await page.locator('#password').fill(loginPassword);
+      const login=page.waitForResponse(response=>response.url().endsWith('/api/v1/auth/login'));
+      await page.locator('button[type=submit]').click();
+      assert.equal((await login).status(),200);
+      await page.getByRole('region',{name:'แหล่งข้อมูล Dashboard'}).getByText(/ข้อมูลสังเคราะห์/).waitFor();
+      assert.match(await page.title(),/Dashboard/i);
+      for(const group of groups)
+        await page.getByRole('region',{name:'ไลน์ '+group.station.toUpperCase()}).locator('.live-trend-point').first().waitFor();
+      screens.push({width,page,context,errors});
+    }
+    await apply();
+    for(const {width,page,context,errors} of screens){
+      for(const [index,group] of groups.entries()){
+        const serial=expected(group,index);
+        const line=page.getByRole('region',{name:'ไลน์ '+group.station.toUpperCase()});
+        await line.getByRole('button',{name:new RegExp(serial+'.*1 พบ Defect')}).waitFor({timeout:35000});
+        const response=await context.request.get(origin+'/api/v1/dashboard/live?section='+group.station);
+        assert.equal(response.status(),200);
+        const data=(await response.json()).data;
+        assert.equal(data.vehicles.find(row=>row.serial===serial)?.status,'ng');
+        assert.equal(data.vehicles.find(row=>row.serial===serial)?.rep_top_id,String(updates[index].id));
+        const fresh=group.serialPrefix+(updates[index].id+10);
+        await line.getByRole('button',{name:new RegExp(fresh+'.*0 ปกติ')}).waitFor();
+        assert.equal(data.vehicles.find(row=>row.serial===fresh)?.status,'ok');
+        receipt('7-browser-live',{width,station:group.station,revisionId:updates[index].id,newId:updates[index].id+10,revisionOutcome:'NG'});
+      }
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+      const output=process.env.CNC_SEC312_SCREENSHOTS;
+      if(output)await page.screenshot({path:join(output,'synthetic-live-'+width+'.png')});
+      const navigation=page.locator('#main-navigation');
+      const open=page.getByRole('button',{name:'เปิดเมนู'});
+      const clickMenu=async(name)=>{
+        if(await open.isVisible())await open.click();
+        await navigation.getByRole('button',{name,exact:true}).click();
+      };
+      await clickMenu('แดชบอร์ดแนวโน้ม');
+      for(const group of groups){
+        await page.getByLabel('Section',{exact:true}).selectOption(group.station);
+        await page.getByRole('button',{name:'เลือกช่วงเวลาการตรวจ'}).click();
+        await page.getByRole('dialog',{name:'เลือกวันที่และช่วงเวลา'})
+          .locator('.calendar-grid button[aria-label*="มีบันทึก"][aria-label*="รายการ"]:enabled').last().click();
+        await page.getByLabel('Model',{exact:true}).selectOption(group.model);
+        const choice=group.points.find(point=>point.kind==='choice');
+        await page.getByLabel('จุดตรวจ',{exact:true}).selectOption(choice.point);
+        await page.locator('.choice-view tbody .chart-status').first().waitFor();
+        receipt('7-browser-detailed',{width,station:group.station,outcomeRendered:true});
+      }
+      await clickMenu('Process Capability Analysis');
+      for(const group of groups){
+        await page.getByLabel('Section',{exact:true}).selectOption(group.station);
+        await page.getByLabel('Model',{exact:true}).selectOption(group.model);
+        const points=page.getByLabel('จุดตรวจ Measurement',{exact:true});
+        const option=points.locator('option:not([value=""])').first();
+        await option.waitFor({state:'attached'});
+        await points.selectOption(await option.getAttribute('value'));
+        await page.locator('.pc-one-chart').waitFor();
+        receipt('7-browser-capability',{width,station:group.station,chartRendered:true});
+      }
+      await clickMenu('บันทึกข้อผิดพลาดระบบ');
+      const health=page.getByRole('region',{name:'สถานะการซิงก์'});
+      await health.getByText('การซิงก์ข้อมูลสังเคราะห์').waitFor();
+      for(const group of groups)await health.getByText(group.station.toUpperCase(),{exact:true}).waitFor();
+      assert.ok((await health.getByText(/Mapping coverage/).count())===3);
+      assert.deepEqual(errors,[]);
+      if(output)await page.screenshot({path:join(output,'synthetic-health-'+width+'.png')});
+      receipt('6-browser-health',{width,stations:3,consoleErrors:0});
+    }
+  }finally{
+    await Promise.allSettled(contexts.map(context=>context.close()));
+    await browser.close();
+  }
+}
+
+async function verifyProcesses({admin,db,source,sourceId,dir,mapping,coverage,sourceEndpoint,destination,
+  webPassword,loginPassword,children,groups,sink,adapter}){
+  const probe=createServer().listen(0,'127.0.0.1');
+  await once(probe,'listening');
+  const port=probe.address().port;
+  await new Promise(resolve=>probe.close(resolve));
+  const origin='http://127.0.0.1:'+port;
+  const envFile=join(dir,'web.env'), loginFile=join(dir,'login.txt');
+  const workerFile=join(dir,'sync-fixture.json');
+  writeFileSync(loginFile,loginPassword);
+  writeFileSync(workerFile,JSON.stringify({source:sourceEndpoint,destination,sourceId,mapping,coverage}));
+  writeFileSync(envFile,Object.entries({
+    DATABASE_URL:`postgresql://synthetic_web:${webPassword}@127.0.0.1:${admin.port}/${destination.database}?sslmode=disable`,
+    DB_EXPECTED_OWNER:admin.user,DB_EXPECTED_MARKER:destination.marker,JWT_ACCESS_SECRET:password()+password(),
+    CSRF_SIGNING_SECRET:password()+password(),JWT_ISSUER:'synthetic-qa',JWT_AUDIENCE:'synthetic-qa',
+    SHARED_LOGIN_PASSWORD_FILE:loginFile,NODE_ENV:'test',PUBLIC_APP_ORIGIN:origin,COOKIE_SECURE:'false',
+    API_BIND_HOST:'127.0.0.1',PORT:port,CNC_IMPORT_DIRECTORY:join(dir,'import'),CNC_ERROR_SPOOL_DIRECTORY:join(dir,'spool'),
+    FACTORY_SYNC_ENABLED:'false',FACTORY_SYNC_INTERVAL_MS:15000,
+  }).map(([key,value])=>key+'='+JSON.stringify(String(value).replaceAll('\\','/'))).join('\n'));
+  const env={...Object.fromEntries(Object.entries(process.env).filter(([key])=>
+    /^(systemroot|systemdrive|path|pathext|temp|tmp|userprofile|windir|appdata|localappdata)$/i.test(key))),CNC_ENV_FILE:envFile};
+  const worker=()=>launch(children,'factory-sync-worker.js',['--synthetic',workerFile],env);
+  const web=()=>launch(children,'server.js',['--built-web','--synthetic-source-id='+sourceId],env);
+  const healthy=async()=>fetch(origin+'/health/live',{signal:AbortSignal.timeout(700)}).then(response=>response.ok).catch(()=>false);
+  const disabled=launch(children,'factory-sync-worker.js',[],env);
+  assert.equal((await once(disabled.proc,'exit'))[0],0,disabled.log.stderr);
+  assert.match(disabled.log.stdout,/FACTORY_SYNC_DISABLED/);
+  let sync=worker();
+  try{
+    await waitFor(()=>sync.log.ticks.length>0||sync.proc.exitCode!==null);
+    assert.match(sync.log.stdout,/SYNTHETIC_SYNC_TICK caught-up/,sync.log.stderr);
+    const duplicate=worker();
+    assert.equal((await once(duplicate.proc,'exit'))[0],1);
+    let website=web();
+    await waitFor(async()=>await healthy()||website.proc.exitCode!==null);
+    assert.equal(await healthy(),true,website.log.stderr);
+    const updates=groups.map(group=>{
+      const base=originals[group.station]*100;
+      return {formId:originals[group.station]+5000,id:base+8,original:base+2,revision:2,serial:base+2,ng:true};
+    });
+    const cursors=new Map();
+    await browserEvidence(origin,loginPassword,groups,updates,async()=>{
+      await withTransaction(source,async()=>{
+        for(const [index,group] of groups.entries()){
+          const update=updates[index];
+          await addReport(source,group,update);
+          await event(source,group.station,'report',update.formId,update.id,update.original);
+          const id=update.id+10;
+          await addReport(source,group,{formId:update.formId,id});
+          cursors.set(group.station,await event(source,group.station,'report',update.formId,id,id));
+        }
+      });
+    });
+    for(const [station,sequence] of cursors)assert.ok((await progress(db,sourceId,station)).afterEvent>=sequence);
+    assert.ok(sync.log.ticks.length>=2);
+    const cadence=sync.log.ticks[1].started-sync.log.ticks[0].started;
+    assert.ok(cadence>=13000&&cadence<=17500,'cadence '+cadence);
+    receipt('3-worker-15s',{elapsedMs:cadence,duplicateWorkerRejected:true,disabled:true});
+
+    await stop(website);
+    assert.equal(await healthy(),false);
+    const group=groups[0], report=updates[0].id+1;
+    let sequence;
+    await withTransaction(source,async()=>{
+      await addReport(source,group,{formId:updates[0].formId,id:report});
+      sequence=await event(source,group.station,'report',updates[0].formId,report,report);
+    });
+    await waitFor(async()=>(await progress(db,sourceId,group.station)).afterEvent>=sequence,25000);
+    assert.equal(await healthy(),false);
+    receipt('7-backend-unavailable',{workerCommitted:true,checkpoint:sequence});
+    website=web();
+    await waitFor(async()=>await healthy()||website.proc.exitCode!==null);
+    assert.equal(await healthy(),true,website.log.stderr);
+
+    await stop(sync,true);
+    await waitFor(async()=>await scalar(db,'SELECT count(*)::int FROM factory_v2.runtime_health WHERE worker_present')===0);
+    const lostNetwork=createServer(socket=>socket.destroy()).listen(0,'127.0.0.1');
+    await once(lostNetwork,'listening');
+    const writeWorkerConfig=(endpoint,leaseSeconds)=>writeFileSync(workerFile,JSON.stringify({source:endpoint,destination,sourceId,mapping,coverage,leaseSeconds}));
+    writeWorkerConfig({...sourceEndpoint,port:lostNetwork.address().port});
+    try{
+      sync=worker();
+      await waitFor(()=>sync.log.ticks.length>0||sync.proc.exitCode!==null);
+      assert.match(sync.log.stdout,/SYNTHETIC_SYNC_TICK retry/,sync.log.stderr);
+      assert.equal(await scalar(db,"SELECT count(*)::int FROM factory_v2.runtime_health WHERE error_class='unavailable'"),3);
+      assert.equal((await progress(db,sourceId,group.station)).afterEvent,sequence);
+      await stop(sync);
+    }finally{
+      await new Promise(resolve=>lostNetwork.close(resolve));
+      writeWorkerConfig(sourceEndpoint);
+    }
+
+    await withTransaction(source,async()=>{
+      for(const id of [report+1,report+2,report+3]){
+        await addReport(source,group,{formId:updates[0].formId,id});
+        sequence=await event(source,group.station,'report',updates[0].formId,id,id);
+      }
+    });
+    const future=createSyncRuntime({enabled:true,source:()=>adapter,sink,maxPages:2,now:()=>Date.now()+4*86400000});
+    assert.equal(await future.tick(),'catching-up');
+    assert.equal(await future.tick(),'caught-up');
+    assert.equal((await progress(db,sourceId,group.station)).afterEvent,sequence);
+    sync=worker();
+    await waitFor(()=>sync.log.ticks.length>0||sync.proc.exitCode!==null);
+    assert.match(sync.log.stdout,/caught-up/,sync.log.stderr);
+    await stop(sync);
+    const stalledSockets=new Set();
+    const stalledErrors=[];
+    const stalledNetwork=createServer(socket=>{
+      stalledSockets.add(socket);
+      socket.on('error',error=>stalledErrors.push(error.code));
+      socket.once('close',()=>stalledSockets.delete(socket));
+    }).listen(0,'127.0.0.1');
+    await once(stalledNetwork,'listening');
+    writeWorkerConfig({...sourceEndpoint,port:stalledNetwork.address().port},5);
+    let abandonedRun;
+    try{
+      sync=worker();
+      abandonedRun=await waitFor(async()=>await scalar(db,"SELECT active_run FROM factory_v2.sync_checkpoint WHERE source_id=$1 AND station='center'",[sourceId]),5000,10);
+      await waitFor(()=>stalledSockets.size>0,2000,10);
+      await stop(sync,true);
+    }finally{
+      for(const socket of stalledSockets)socket.destroy();
+      await new Promise(resolve=>stalledNetwork.close(resolve));
+      writeWorkerConfig(sourceEndpoint);
+    }
+    assert.ok(stalledErrors.every(code=>code==='ECONNRESET'),'unexpected stalled fixture transport error');
+    assert.equal(await scalar(db,'SELECT status FROM factory_v2.sync_run WHERE run_id=$1',[abandonedRun]),'running');
+    // Wait for PostgreSQL's lease clock rather than racing the runtime retry timer.
+    await waitFor(async()=>await scalar(db,
+      'SELECT lease_until <= clock_timestamp() FROM factory_v2.sync_checkpoint WHERE active_run=$1',[abandonedRun]),7000);
+    sync=worker();
+    await waitFor(async()=>await scalar(db,'SELECT error_class FROM factory_v2.sync_run WHERE run_id=$1',[abandonedRun])==='lease-expired');
+    assert.equal((await progress(db,sourceId,group.station)).afterEvent,sequence);
+    await stop(sync);
+    await stop(website);
+    receipt('3-worker-recovery',{crash:true,leaseExpiredAndReclaimed:true,tcpDrop:true,stationRetries:3,multiDayClock:4,graceful:true});
+  }catch(error){
+    if(sync.log.stderr)process.stderr.write(sync.log.stderr);
+    throw error;
+  }
+}
+
+export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir}){
+  const db=new pg.Client({...admin,database});
+  const source=new pg.Client({...admin,database:sourceDatabase});
+  const sourceEndpoint={host:'127.0.0.1',port:admin.port,database:sourceDatabase,user:'synthetic_read',password:password(),marker:'isolated-source:'+nonce};
+  const destination={host:'127.0.0.1',port:admin.port,database,user:'synthetic_sync',password:password(),marker:'isolated-phase03:'+nonce};
+  const pool=new pg.Pool({...destination,ssl:false,statement_timeout:5000,connectionTimeoutMillis:2500});
+  const webPassword=password(), loginPassword=password();
+  const children=new Set();
+  try{
+    await Promise.all([db.connect(),source.connect()]);
+    assert.equal(await scalar(db,"SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname=current_database()"),destination.marker);
+    assert.equal(await scalar(source,'SELECT current_database()'),sourceDatabase);
+    for(const [user,secret] of [[sourceEndpoint.user,sourceEndpoint.password],[destination.user,destination.password],['synthetic_web',webPassword]]){
+      await db.query(`CREATE ROLE ${user} LOGIN PASSWORD '${secret}'`);
+    }
+    await source.query(`COMMENT ON DATABASE ${sourceDatabase} IS '${sourceEndpoint.marker}'`);
+    await source.query(sourceSchema);
+    await db.query('GRANT phase03_sync TO synthetic_sync; GRANT phase03_api TO synthetic_web');
+    await db.query(readFileSync(join(root,'database/app-migrations/001-website.sql'),'utf8'));
+    await db.query('GRANT SELECT,INSERT,UPDATE,DELETE ON users,user_sessions,user_import_batches,user_import_errors,activity_logs,system_error_logs TO synthetic_web; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO synthetic_web');
+    const passwordHash=await bcrypt.hash(loginPassword,4);
+    await q(db,"INSERT INTO users(username,password_hash,role,display_name) VALUES('00001',$1,'admin','Synthetic QA')",[passwordHash]);
+    const sourceId=await scalar(db,"INSERT INTO factory_v2.source_system(source_key,source_kind,source_timezone,evidence_ref) VALUES('integrated-fixture','synthetic','Asia/Bangkok','Sec312 fixture') RETURNING source_id");
+    const groups=stations.map(makeStation);
+    const mapping={schemaVersion:1,version:'synthetic-map-v1',canonicalPoints:[],forms:[]};
+    const coverage={version:'synthetic-coverage-v1',forms:[]};
+    for(const group of groups){
+      const {station}=group;
+      mapping.canonicalPoints.push(...registry[station].points.map(point=>({station,id:point.point_id,meaning:point.label,evidence:'synthetic test only'})));
+      const rootForm=originals[station], secondForm=rootForm+5000, firstId=rootForm*100;
+      for(const [i,formId] of [rootForm,secondForm].entries()){
+        const releases=await addDefinition(source,group,formId,i+1);
+        mapping.forms.push(releases.mapping);coverage.forms.push(releases.coverage);
+      }
+      await addReport(source,group,{formId:rootForm,id:firstId});
+      await addReport(source,group,{formId:rootForm,id:firstId+1,ng:true});
+      await addReport(source,group,{formId:secondForm,id:firstId+2});
+      await q(db,'INSERT INTO factory_v2.source_station VALUES($1,$2)',[sourceId,station]);
+      await q(db,'INSERT INTO factory_v2.sync_checkpoint(source_id,station) VALUES($1,$2)',[sourceId,station]);
+    }
+    const selection={registry:createMappingRegistry([mapping],[coverage]),mappingVersion:mapping.version,coverageVersion:coverage.version};
+    await withTransaction(db,()=>provisionReleases(db,sourceId,selection,'synthetic fixture review'));
+    const pinned=await pool.connect();
+    try{await assertEndpoint(pinned,destination);}finally{pinned.release();}
+    const sink=createPostgresIntegration(pool,{sourceId,kind:'synthetic',selection});
+    const newBoomForm=originals.boom+6000;
+    const precedingField=groups[2].fields.at(-1);
+    const adapter=createIntegration(createSyntheticSource(sourceEndpoint),selection,{
+      workbook:async()=>null,
+      correspondence:scope=>scope.formId===newBoomForm?[{
+        before:precedingField,after:{...precedingField,clusterId:precedingField.clusterId+1,type:'KeyboardText'},
+        evidence:'independent synthetic change specification',
+        beforeMeaning:{label:'old test label',unit:null,semanticId:'old-test-role'},
+        afterMeaning:{label:'new test label',unit:null,semanticId:'new-test-role'},
+      }]:[],
+    });
+    const read=station=>current=>adapter.read(station,current);
+    const run=(station,hooks)=>sink.run(station,read(station),hooks);
+    await assert.rejects(run('center',{beforeCommit:()=>{throw Error('injected-before-commit');}}),/injected-before-commit/);
+    assert.equal(await progress(db,sourceId,'center'),null);
+    assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.raw_observation'),0);
+    await assert.rejects(run('center',{afterCommit:()=>{throw Error('injected-lost-ack');}}),/injected-lost-ack/);
+    assert.equal((await progress(db,sourceId,'center')).historical.afterReportId,originals.center*100);
+    assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.raw_observation'),1);
+    assert.ok(await scalar(db,'SELECT count(*)::int FROM factory_v2.normalized_point'));
+    assert.equal(await scalar(db,'SELECT outcome FROM factory_v2.dashboard_inspection'),1);
+    assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.processing_result WHERE mapping_sha256 IS NOT NULL AND coverage_scope_id IS NOT NULL'),1);
+    receipt('1-integration',{rollback:true,lostAck:true,raw:1,normalized:registry.center.points.length,outcome:'OK'});
+
+    let opens=0;
+    const runtime=createSyncRuntime({enabled:false,sink,source:()=>{opens++;return adapter;},maxPages:1});
+    assert.equal(await runtime.tick(),'disabled');
+    assert.equal(opens,0);
+    for(const station of stations){
+      for(let i=0;i<5;i++){
+        if((await run(station)).caughtUp)break;
+      }
+      assert.equal((await progress(db,sourceId,station)).caughtUp,true);
+    }
+    assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.dashboard_inspection'),9);
+    assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.dashboard_inspection WHERE outcome=0'),3);
+    assert.equal(await scalar(db,"SELECT count(*)::int FROM factory_v2.sync_checkpoint WHERE watermark_status='NONE'"),3);
+    receipt('2-backfill',{stations:3,forms:6,visible:9,ng:3,resumed:true,watermark:'NONE'});
+
+    const center=groups[0], boom=groups[2];
+    const base=originals.center*100;
+    let seq;
+    await withTransaction(source,async()=>{
+      await addReport(source,center,{formId:originals.center+5000,id:base+3,original:base,revision:2,serial:base,ng:true});
+      seq=await event(source,'center','report',originals.center+5000,base+3,base);
+      await event(source,'center','report',originals.center+5000,base+3,base);
+    });
+    await run('center');await run('center');
+    assert.ok((await progress(db,sourceId,'center')).afterEvent>seq);
+    assert.equal(await scalar(db,'SELECT outcome FROM factory_v2.dashboard_inspection WHERE original_id=$1',[base]),0);
+    assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.raw_observation WHERE report_id=$1',[base+3]),1);
+    await withTransaction(source,async()=>{
+      await q(source,'UPDATE rep_top SET edit_refer_status=3 WHERE rep_top_id=$1',[base+3]);
+      await event(source,'center','report',originals.center+5000,base+3,base);
+    });
+    await run('center');
+    assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.dashboard_inspection WHERE original_id=$1',[base]),0);
+    await withTransaction(source,async()=>{
+      await q(source,'UPDATE rep_top SET edit_refer_status=4 WHERE rep_top_id=$1',[base+3]);
+      await event(source,'center','report',originals.center+5000,base+3,base);
+    });
+    await run('center');
+    assert.equal(await scalar(db,'SELECT outcome FROM factory_v2.dashboard_inspection WHERE original_id=$1',[base]),0);
+    const deleted=originals.arm*100+1;
+    await withTransaction(source,async()=>{
+      await q(source,'DELETE FROM rep_top WHERE rep_top_id=$1',[deleted]);
+      await event(source,'arm','hard-delete',null,deleted,deleted,'fixture transaction observed complete removal');
+    });
+    await run('arm');
+    assert.equal(await scalar(db,'SELECT state FROM factory_v2.document_lineage WHERE original_id=$1',[deleted]),'hard_deleted');
+    assert.equal(await scalar(db,"SELECT count(*)::int FROM factory_v2.reconciliation_event WHERE status='VERIFIED'"),3);
+    const skipped=originals.arm*100+5;
+    await withTransaction(source,async()=>{
+      await addReport(source,groups[1],{formId:originals.arm,id:skipped});
+      await event(source,'arm','report',originals.arm,skipped,skipped);
+      await q(source,'DELETE FROM rep_top WHERE rep_top_id=$1',[skipped]);
+      await event(source,'arm','hard-delete',null,skipped,skipped,'fixture removal before catch-up');
+    });
+    await run('arm');await run('arm');
+    assert.equal(await scalar(db,"SELECT count(*)::int FROM factory_v2.quarantine WHERE reason='source-event-superseded'"),1);
+    assert.equal(await scalar(db,"SELECT count(*)::int FROM factory_v2.quarantine WHERE reason='delete-predecessor-unconfirmed'"),1);
+    receipt('incremental-reconciliation',{revision:true,duplicate:true,statusChange:true,hardDelete:true,superseded:true});
+
+    const changedForm=newBoomForm, changedReport=originals.boom*100+5;
+    await withTransaction(source,async()=>{
+      const fields=boom.fields.filter(field=>field.clusterId!==boom.fields.length-1);
+      fields.push({...boom.fields.at(-1),clusterId:boom.fields.length,type:'KeyboardText',address:'Z1'});
+      await addDefinition(source,boom,changedForm,3,fields);
+      await event(source,'boom','definition',changedForm,null,null);
+      await addReport(source,boom,{formId:changedForm,id:changedReport});
+      await event(source,'boom','report',changedForm,changedReport,changedReport);
+    });
+    await run('boom');await run('boom');
+    assert.equal(await scalar(db,"SELECT count(*)::int FROM factory_v2.processing_result WHERE mapping_status='unresolved'"),1);
+    assert.equal(await scalar(db,"SELECT count(*)::int FROM factory_v2.quarantine WHERE reason='unknown-form'"),1);
+    const proposal=await scalar(db,"SELECT proposal FROM factory_v2.definition_proposal WHERE proposal->'after'->>'formId'=$1",[String(changedForm)]);
+    assert.equal(proposal.classification,'revision');
+    assert.equal(proposal.mappingVerified,false);
+    assert.ok(proposal.changes.some(change=>change.kinds.includes('added')));
+    assert.ok(proposal.changes.some(change=>change.kinds.includes('removed')));
+    assert.ok(proposal.changes.some(change=>change.kinds.includes('type-changed')&&change.kinds.includes('semantic-changed')));
+    receipt('5-form-detection',{revision:true,typeChange:true,semanticChange:true,quarantine:true,mappingActivated:false});
+
+    await verifyProcesses({admin,db,source,sourceId,dir,mapping,coverage,sourceEndpoint,destination,
+      webPassword,loginPassword,children,groups,sink,adapter});
+  }finally{
+    for(const proc of children)if(proc.exitCode===null&&proc.signalCode===null)proc.kill();
+    await Promise.allSettled([db.end(),source.end(),pool.end()]);
+  }
+}

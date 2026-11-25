@@ -29,8 +29,7 @@ export async function extractRawDocument(session:FactoryReadSession, station:Sec
 }
 
 /** Resolve all sibling metadata before reading a winner's payload, even across Form revisions. */
-export async function readAndProcessLineage(session:FactoryReadSession,station:Section,seed:ReportVersion,
-  forms:ReadonlyMap<number,Form>,resolve:ResolveMapping|MappingContext){
+export async function readLineage(session:FactoryReadSession,station:Section,seed:ReportVersion){
   const original=originalId(seed), versions:ReportVersion[]=[];
   let after=0, done=false;
   while(!done){
@@ -39,7 +38,12 @@ export async function readAndProcessLineage(session:FactoryReadSession,station:S
     after=page.next;
     done=page.done;
   }
-  const lineage=buildLineage(station,original,versions,versions.some(row=>row.id===seed.id),session.source);
+  return buildLineage(station,original,versions,versions.some(row=>row.id===seed.id),session.source);
+}
+
+export async function readAndProcessLineage(session:FactoryReadSession,station:Section,seed:ReportVersion,
+  forms:ReadonlyMap<number,Form>,resolve:ResolveMapping|MappingContext){
+  const lineage=await readLineage(session,station,seed);
   const winner=authoritativeVersion(lineage);
   const form=winner?forms.get(winner.formId):undefined;
   const raw=winner&&form&&formOriginal(form)===originals[station]

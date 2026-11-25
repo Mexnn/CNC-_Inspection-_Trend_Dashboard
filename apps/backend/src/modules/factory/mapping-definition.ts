@@ -13,6 +13,8 @@ export type DefinitionObservation = Readonly<{
   scope:FormScope;
   source:SourceEvidence;
   fingerprints:Readonly<{full:DefinitionFingerprint;sec265:DefinitionFingerprint|null}>;
+  sheetNumbers:readonly number[];
+  workbookSha256:string|null;
   fields:readonly DefinitionField[];
 }>;
 export type DefinitionSnapshot = Readonly<{
@@ -64,7 +66,7 @@ export function createDefinitionObservation(input:DefinitionSnapshot):Definition
     full:`definition-v1:${full}`,sec265:compatible?`sec265:${compatible}:${workbookSha256}`:null,
   });
   return Object.freeze({[observed]:true as const,scope:Object.freeze(scope),source:Object.freeze({...source}),
-    fingerprints,fields:Object.freeze(fields)});
+    fingerprints,sheetNumbers:Object.freeze(sheets),workbookSha256,fields:Object.freeze(fields)});
 }
 
 export function observationMatches(observation:DefinitionObservation,scope:FormScope,source:SourceEvidence){
@@ -85,7 +87,7 @@ export type DefinitionChange = Readonly<{
 const differs = (a:string|null|undefined,b:string|null|undefined) => a!=null&&b!=null&&a!==b;
 
 /** Reports structural differences. Only reviewed correspondence can assert semantic continuity or change. */
-export function proposeDefinitionChange(previous:DefinitionObservation|null,next:DefinitionObservation,
+export function proposeDefinitionChange(previous:Pick<DefinitionObservation,'scope'|'fields'|'fingerprints'>|null,next:DefinitionObservation,
   reviewed:readonly ReviewedCorrespondence[]=[]){
   if(previous&&(previous.scope.station!==next.scope.station||previous.scope.originalFormId!==next.scope.originalFormId))
     throw Error('DEFINITION_COMPARISON_SCOPE');

@@ -55,21 +55,27 @@ export function App({ service = accountService }: { service?: AccountService }) 
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [dashboardOpen, setDashboardOpen] = useState(true);
-  const [previewStatus,setPreviewStatus]=useState<{available:boolean;capturedAt:string|null;counts:string|null}|false|null>(null);
+  const [previewStatus,setPreviewStatus]=useState<{available:boolean;synthetic:boolean;capturedAt:string|null;counts:string|null}|false|null>(null);
   const [page, setPage] = useState<'live' | 'dashboard' | 'distribution' | 'users' | 'import-history' | 'import-detail' | 'system-errors'>('live');
   const [importOpen, setImportOpen] = useState(false);
   const [resumeBatch, setResumeBatch] = useState<Batch | undefined>();
   const [batchId, setBatchId] = useState('');
   useEffect(()=>{if(!session){setPreviewStatus(null);return;}
     const controller=new AbortController();
-    void dashboardService.previewStatus(controller.signal).then(result=>{
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    let synthetic=false;
+    const refresh=()=>void dashboardService.previewStatus(controller.signal).then(result=>{
       if(controller.signal.aborted)return;
       const groups=result.stations;
       if(!result.primary){setPreviewStatus(false);return;}
-      setPreviewStatus({available:result.available,capturedAt:groups?.center?.captured_at??null,
+      synthetic=result.source==='synthetic';
+      setPreviewStatus({available:result.available,synthetic,capturedAt:groups?.center?.captured_at??null,
         counts:groups?(['center','arm','boom'] as const).map(s=>s.toUpperCase()+' '+(groups[s]?.displayed??0)).join(' · '):null});
-    }).catch(()=>{if(!controller.signal.aborted)setPreviewStatus(null);});
-    return()=>controller.abort();
+    }).catch(()=>{
+      if(!controller.signal.aborted)setPreviewStatus(synthetic?{available:false,synthetic,capturedAt:null,counts:null}:null);
+    }).finally(()=>{if(synthetic&&!controller.signal.aborted)timer=setTimeout(refresh,15000);});
+    refresh();
+    return()=>{controller.abort();clearTimeout(timer);};
   },[session?.user_id]);
   const sessionRef=useRef<Session|null>(null); sessionRef.current=session;
   const authGeneration=useRef(0);
@@ -172,7 +178,9 @@ export function App({ service = accountService }: { service?: AccountService }) 
     <div className="main-area"><header className="topbar"><button type="button" className="menu-button" aria-label={menuOpen ? 'ปิดเมนู' : 'เปิดเมนู'} aria-expanded={menuOpen} aria-controls="main-navigation" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={20} /> : <Menu size={20} />}</button><span className="topbar-title">{page==='users' ? 'จัดการผู้ใช้' : page==='import-history' ? 'ประวัติการเพิ่มผู้ใช้' : page==='import-detail' ? 'รายละเอียดการเพิ่มผู้ใช้' : page==='system-errors' ? 'บันทึกข้อผิดพลาดระบบ' : page==='live' ? 'Live Defect Monitoring' : page==='distribution' ? 'Process Capability Analysis' : 'แดชบอร์ดแนวโน้ม'}</span><div className="account"><span className="avatar" aria-hidden="true">{session.full_name.trim().charAt(0).toUpperCase()}</span><span className="account-name">{session.full_name}<small>{session.role === 'admin' ? 'Admin' : 'Viewer'}</small></span><button className="logout-button" aria-label="ออกจากระบบ" type="button" disabled={busy} onClick={logout}><LogOut size={17} aria-hidden="true" /><span>ออกจากระบบ</span></button></div></header>
       {previewStatus&&['live','dashboard','distribution'].includes(page)&&<section aria-label="แหล่งข้อมูล Dashboard" style={{padding:'8px 20px',borderBottom:'1px solid #d1d5db'}}>
         <span role="status" style={{fontSize:'12px'}}>
-          {previewStatus.available
+          {previewStatus.synthetic
+           ? 'ข้อมูลสังเคราะห์ · '+(previewStatus.available?(previewStatus.counts??''):'ยังไม่มีผลซิงก์ล่าสุด')
+           : previewStatus.available
            ? 'One-time Factory Import · '+(previewStatus.capturedAt?new Date(previewStatus.capturedAt).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'}):'')
               +' · '+(previewStatus.counts??'')+' · Technical Preview'
            : 'ยังไม่มีข้อมูลนำเข้าจาก Factory'}

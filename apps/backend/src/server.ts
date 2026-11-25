@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { startManagedWorker } from './managed-worker.js';
 import { createPrismaDbAdapter } from './config/db-adapter.js';
 import { createApp } from './app.js';
@@ -11,6 +12,8 @@ import { createUserStore } from './modules/users/store.js';
 import { usersRouter } from './modules/users/router.js';
 import { dashboardRouter } from './modules/dashboard/router.js';
 import { createImportedFactorySource, isDevelopmentFactoryWebsite } from './modules/dashboard/factory-imported-source.js';
+import { createSyntheticDashboardSource } from './modules/dashboard/factory-v2-source.js';
+import { readSyntheticHealth } from './modules/factory/runtime-health.js';
 import type { ReadDatabase } from './modules/dashboard/contracts.js';
 import { userImportTemplateRouter } from './modules/user-import/template.js';
 import { systemErrorsRouter } from './modules/system-errors/router.js';
@@ -41,7 +44,19 @@ async function main() {
   await db.$connect();
   startupStep = 'database-identity';
   const identity = await db.$queryRawUnsafe<DatabaseIdentity[]>(runtimeDatabaseIdentitySQL);
-  try { assertRuntimeDatabaseIdentity(identity[0], config); }
+  const syntheticOption=process.argv.find(arg=>arg.startsWith('--synthetic-source-id='));
+  const syntheticId=syntheticOption?.slice('--synthetic-source-id='.length);
+  try {
+    assertRuntimeDatabaseIdentity(identity[0], config);
+    if(syntheticOption){
+      const url=new URL(config.databaseUrl);
+      const token=/^phase03_fixture_([a-f0-9]{16})$/.exec(identity[0]?.db??'')?.[1];
+      if(!syntheticId||!/^[1-9][0-9]{0,8}$/.test(syntheticId)||!token||url.hostname!=='127.0.0.1'||
+        !url.port||url.port==='55438'||config.apiBindHost!=='127.0.0.1'||env.NODE_ENV!=='test'||
+        identity[0]?.marker!=='isolated-phase03:'+token||identity[0]?.username!=='synthetic_web')
+        throw Error('SYNTHETIC_WEBSITE_IDENTITY_REQUIRED');
+    }
+  }
   catch (error) { await db.$disconnect(); throw error; }
   startupStep = 'api-process-lock';
   const apiLock = await acquireImportProcessLock(config.databaseUrl, IMPORT_API_LOCK).catch(async error => { await db.$disconnect(); throw error; });
@@ -66,9 +81,13 @@ async function main() {
       return tx.$queryRawUnsafe<T[]>(sql, ...values);
     }, {maxWait:1_000, timeout:7_500}),
   };
-  const factoryImport = isDevelopmentFactoryWebsite(env.NODE_ENV, config.databaseUrl, config.expectedDatabaseMarker)
+  const factoryImport = syntheticId ? createSyntheticDashboardSource(dashboardDb,syntheticId)
+    : isDevelopmentFactoryWebsite(env.NODE_ENV, config.databaseUrl, config.expectedDatabaseMarker)
     ? createImportedFactorySource(dashboardDb) : undefined;
-  const app = createApp([userImportRouter(config, auth.lookup, imports), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, dashboardDb, undefined, undefined, undefined, factoryImport), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, createSystemErrorRepository(db)), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, trustedProxyIps: config.trustedProxyIps });
+  const errors=createSystemErrorRepository(db);
+  const systemHealth={...errors,overview:async()=>({...await errors.overview!(),
+    factorySync:syntheticId?await readSyntheticHealth(dashboardDb,syntheticId):{source:'disabled' as const,stations:[]}})};
+  const app = createApp([userImportRouter(config, auth.lookup, imports), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, dashboardDb, undefined, undefined, undefined, factoryImport), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, systemHealth), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, trustedProxyIps: config.trustedProxyIps, builtWebRoot: process.argv.includes('--built-web') ? fileURLToPath(new URL('../../frontend/dist/', import.meta.url)) : undefined });
   app.locals.systemIncidentWriter = incidentWriter;
   startupStep = 'http-listener';
   // Backend is private; LAN browsers access it through the Frontend's same-origin /api proxy.
@@ -82,8 +101,17 @@ async function main() {
     }
   });
   apiLock.onLost(() => { void incidentWriter({source:'backend',severity:'critical',errorCode:'API_PROCESS_LOCK_LOST'}); stopIncidentRecovery(); worker?.stop(); server.close(); process.stderr.write('API process lock lost; stopping.\n'); process.exitCode = 1; void db.$disconnect(); });
-  const shutdown = () => { stopIncidentRecovery(); worker?.stop(); server.close(() => { void apiLock.close().finally(() => db.$disconnect()); }); };
+  let stopping=false;
+  const shutdown = () => {
+    if(stopping)return;
+    stopping=true;
+    stopIncidentRecovery(); worker?.stop();
+    server.close(() => {
+      void apiLock.close().finally(() => db.$disconnect()).finally(() => {if(process.connected)process.disconnect?.();});
+    });
+  };
   process.once('SIGINT', shutdown); process.once('SIGTERM', shutdown);
+  if(process.send)process.on('message',message=>{if(message==='shutdown')shutdown();});
   server.once('error', (error) => { void incidentWriter({source:'backend',severity:'critical',errorCode:'BACKEND_LISTENER_FAILED'}); stopIncidentRecovery(); worker?.stop(); void apiLock.close().finally(() => db.$disconnect()); process.stderr.write((error as NodeJS.ErrnoException).code === 'EADDRINUSE' ? 'Backend port ' + config.port + ' is already in use.\n' : 'API listener failed.\n'); process.exitCode = 1; });
   } catch (error) { await apiLock.close(); await db.$disconnect(); throw error; }
 }

@@ -3,10 +3,11 @@ import helmet from 'helmet';
 import type { Router } from 'express';
 import { errorHandler } from './middleware/error-handler.js';
 import { systemErrorMonitor } from './middleware/system-error-monitor.js';
+import { createBuiltWeb } from './middleware/built-web.js';
 
 export function createApp(
   routers: Router[] = [],
-  options: { allowHttpProduction?: boolean; autoPublicOrigin?: boolean; trustedProxyIps?: string[] } = {},
+  options: { allowHttpProduction?: boolean; autoPublicOrigin?: boolean; trustedProxyIps?: string[]; builtWebRoot?: string } = {},
 ) {
   const app = express();
   app.disable('x-powered-by');
@@ -20,6 +21,7 @@ export function createApp(
     response.status(200).json({ status: 'ok' });
   });
   for (const router of routers) app.use(router);
+  if (options.builtWebRoot) app.use(createBuiltWeb(options.builtWebRoot));
   app.use((_request, response) => {
     response.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found' } });
   });

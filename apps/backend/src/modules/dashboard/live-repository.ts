@@ -36,10 +36,10 @@ const defect = (point: Point, storage?: ChoiceStorage) => point.kind === 'choice
  * Live view: 30 most recent vehicles per Section across all models.
  * Rank the latest per (Model, Serial), then classify the evidence in that row.
  */
-export function liveSql(section: Section, storage?: ChoiceStorage): string {
+export function liveSql(section: Section, storage?: ChoiceStorage, authoritativeOutcome=false): string {
   const mapping = registry[section];
   const columns = [...new Set([
-    'rep_top_id', 'sys_regist_time', ...(storage==='versioned-boom-mirror'?['source_mapping']:[]),
+    'rep_top_id', 'sys_regist_time', ...(storage==='versioned-boom-mirror'?['source_mapping']:[]), ...(authoritativeOutcome?['v2_outcome']:[]),
     ...mapping.points.flatMap(p => p.kind === 'choice' ? [p.actual] : [p.actual,p.std,p.min,p.max]),
   ])].map(quote).join(',');
   const ngFlags = mapping.points.map(p =>
@@ -67,7 +67,7 @@ export function liveSql(section: Section, storage?: ChoiceStorage): string {
       to_char(selected.sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,
       ARRAY_REMOVE(ARRAY[${ngFlags}],NULL)::text[] AS ng_point_ids,
       (${invalidFlags}) AS invalid_bounds,
-      (${invalidMeasurements}) AS invalid_measurement
+      (${invalidMeasurements}) AS invalid_measurement${authoritativeOutcome?', src.v2_outcome':''}
     FROM selected JOIN ${mapping.table} src ON src.rep_top_id=selected.rep_top_id
     ORDER BY selected.sys_regist_time,selected.rep_top_id`;
   }
@@ -90,7 +90,7 @@ export function liveSql(section: Section, storage?: ChoiceStorage): string {
     to_char(sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,
     ARRAY_REMOVE(ARRAY[${ngFlags}],NULL)::text[] AS ng_point_ids,
     (${invalidFlags}) AS invalid_bounds,
-    (${invalidMeasurements}) AS invalid_measurement
+    (${invalidMeasurements}) AS invalid_measurement${authoritativeOutcome?', v2_outcome':''}
   FROM selected ORDER BY selected.sys_regist_time,selected.rep_top_id`;
 }
 
@@ -102,6 +102,7 @@ type LiveRow = {
   ng_point_ids: string[];
   invalid_bounds: boolean;
   invalid_measurement: boolean;
+  v2_outcome?:0|1|null;
 };
 
 export function createLiveRepository(db: ReadDatabase) {
@@ -109,7 +110,8 @@ export function createLiveRepository(db: ReadDatabase) {
   const pending: Partial<Record<Section, Promise<LiveSnapshot>>> = {};
   async function build(section: Section): Promise<LiveSnapshot> {
       const mapping = registry[section];
-      const rows = await (db.queryLive ? db.queryLive<LiveRow>(liveSql(section, db.choiceStorage), []) : db.query<LiveRow>(liveSql(section, db.choiceStorage), []));
+      const sql=liveSql(section,db.choiceStorage,db.authoritativeOutcome);
+      const rows = await (db.queryLive ? db.queryLive<LiveRow>(sql, []) : db.query<LiveRow>(sql, []));
       const labels = new Map(mapping.points.map(p => [p.point_id, p.label]));
       const counts = new Map<string, number>();
       const vehicles: LiveVehicle[] = rows.map(row => {
@@ -123,7 +125,8 @@ export function createLiveRepository(db: ReadDatabase) {
           serial: row.serial,
           model: row.model,
           registered_at_local: row.registered_at_local,
-          status: defects.length ? 'ng' : (row.invalid_bounds || row.invalid_measurement) ? 'unknown' : 'ok',
+          status: db.authoritativeOutcome ? (row.v2_outcome===0?'ng':row.v2_outcome===1?'ok':'unknown') :
+            defects.length ? 'ng' : (row.invalid_bounds || row.invalid_measurement) ? 'unknown' : 'ok',
           defects,
           invalid_bounds: row.invalid_bounds,
         };

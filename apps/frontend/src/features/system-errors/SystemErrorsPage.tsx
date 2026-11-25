@@ -56,14 +56,21 @@ export function SystemErrorsPage({onExpired,userId}:{onExpired:()=>void;userId?:
  },[page,filters,view,reload,onExpired]);
  useEffect(()=>{
   const controller=new AbortController();
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  let synthetic=false;
   setOverviewError(false);setOverview(null);
-  void systemErrorService.overview(controller.signal).then(data=>{if(!controller.signal.aborted)setOverview(data);})
+  const refresh=()=>void systemErrorService.overview(controller.signal).then(data=>{
+    if(controller.signal.aborted)return;
+    synthetic=data.factorySync?.source==='synthetic';
+    setOverview(data);setOverviewError(false);
+   })
    .catch(error=>{
     if(controller.signal.aborted)return;
     setOverview(null);setOverviewError(true);
     if(error instanceof ApiError && error.status===401)onExpired();
-   });
-  return()=>controller.abort();
+   }).finally(()=>{if(synthetic&&!controller.signal.aborted)timer=setTimeout(refresh,15000);});
+  refresh();
+  return()=>{controller.abort();clearTimeout(timer);};
  },[reload,onExpired]);
  useEffect(()=>{
   if(!selected){setDetail(null);return;}
@@ -101,6 +108,22 @@ export function SystemErrorsPage({onExpired,userId}:{onExpired:()=>void;userId?:
     <div className="system-health-card"><AlertCircle size={20}/><span>Critical ในประวัติ</span><strong>{overview?overview.critical.toLocaleString('th-TH'):'—'}</strong></div>
    </div>
    <p className="system-health-note">จำนวนเป็นประวัติสะสม ไม่ยืนยันว่าเหตุการณ์ยังดำเนินอยู่ · สถานะ Worker ตรวจจาก Leader + Readiness Lock ของ PostgreSQL ไม่ใช่การรับรองว่าทุก Import สำเร็จ · เวลาบันทึกก่อนการแก้ Prisma UTC อาจคลาดเคลื่อน 7 ชั่วโมง · ไม่ปรับประวัติย้อนหลังโดยอัตโนมัติ</p>
+   {overview?.factorySync&&<section aria-label="สถานะการซิงก์">
+    <h3>{overview.factorySync.source==='synthetic'?'การซิงก์ข้อมูลสังเคราะห์':'ปิดการซิงก์ Factory'}</h3>
+    <div className="system-health-cards">{overview.factorySync.stations.map(station=>{
+     const time=(value:string|null)=>value?new Date(value).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'}):'—';
+     return <article key={station.station} className="system-health-card">
+      <strong>{station.station.toUpperCase()}</strong>
+      <span>Sync Worker · {station.worker}</span><span>การเชื่อมต่อ · {station.connection}</span>
+      <span>ข้อมูลล่าสุด · {station.freshness}</span>
+      <span>Catch-up · {station.caughtUp===null?'ไม่ทราบ':station.caughtUp?'ตามทัน':'กำลังตามข้อมูล'}</span>
+      <span>ซิงก์สำเร็จ · {time(station.lastSuccess)}</span><span>พยายามล่าสุด · {time(station.lastAttempt)}</span>
+      <span>รอบถัดไปโดยประมาณ · {time(station.nextAttempt)}</span><span>Retry · {station.retryCount}</span>
+      <span>Quarantine · {station.quarantine}</span><span>Mapping proposals · {station.mappingProposals}</span>
+      <span>Mapping coverage · {station.coverage.verified}/{station.coverage.total}</span>
+     </article>;
+    })}</div>
+   </section>}
    {!!overview?.patterns?.length && <div className="system-health-patterns">
     <h3>รูปแบบเหตุการณ์ที่พบซ้ำ <small>จาก {overview.sample_size} รายการล่าสุด ไม่ใช่จำนวนทั้งฐานข้อมูล</small></h3>
     <div className="system-health-pattern-list">{overview.patterns.map(pattern=><div className="system-health-pattern" key={pattern.error_code+pattern.source+(pattern.path??'')}>
