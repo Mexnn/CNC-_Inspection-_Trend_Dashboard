@@ -3,6 +3,14 @@ import { boomMapping } from './boom-mapping.js';
 export type Section = 'center' | 'arm' | 'boom';
 type Base = {point_id:string;label:string;actual:string};
 export type Point = (Base & {kind:'choice'}) | (Base & {kind:'measurement';std:string;min:string;max:string});
+type MeasurementPoint=Extract<Point,{kind:'measurement'}>;
+export function stationPoint(point:MeasurementPoint):MeasurementPoint;
+export function stationPoint(point:Point):Point;
+export function stationPoint(point:Point):Point{
+ const id=point.point_id;
+ if(point.kind==='choice')return {...point,actual:id+'_choice'};
+ return {...point,actual:id+'_actual',std:id+'_std',min:id+'_min',max:id+'_max'};
+}
 const col=(n:number,s='n')=>`cluster_1_${n}_${s}`;
 const choice=(point_id:string,label:string,n:number,s='n'):Point=>Object.freeze({point_id,label,kind:'choice',actual:col(n,s)});
 const measure=(point_id:string,label:string,a:number,s:number,min:number,max:number):Point=>Object.freeze({point_id,label,kind:'measurement',actual:col(a),std:col(s,'t'),min:col(min),max:col(max)});

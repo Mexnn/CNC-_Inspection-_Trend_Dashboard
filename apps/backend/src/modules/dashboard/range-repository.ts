@@ -1,5 +1,5 @@
 import { choiceValueSql, type ChoiceStorage } from './choice.js';
-import { registry, type Point, type Section } from './point-registry.js';
+import { registry, stationPoint, type Point, type Section } from './point-registry.js';
 import type { ChoiceItem, MeasurementItem, ReadDatabase } from './contracts.js';
 
 const q = (column: string) => '"' + column + '"';
@@ -32,10 +32,11 @@ export type RangeResult =
  * Rank once per Serial across the requested range. Keep unresolved fields
  * on the latest report so the API can return N/A without reviving older data.
  */
-export function selectionRangeSql(section: Section, storage?: ChoiceStorage): string {
+export function selectionRangeSql(section: Section, storage?: ChoiceStorage,stationColumns=false): string {
   const r = registry[section];
+  const points=stationColumns?r.points.map(stationPoint):r.points;
   const columns = [...new Set(['rep_top_id', 'sys_regist_time',...(storage==='versioned-boom-mirror'?['source_mapping']:[]),
-    ...r.points.flatMap(p => p.kind === 'measurement' ? [p.actual, p.std, p.min, p.max] : [p.actual])])].map(q).join(',');
+    ...points.flatMap(p => p.kind === 'measurement' ? [p.actual, p.std, p.min, p.max] : [p.actual])])].map(q).join(',');
   return 'WITH ranked AS (SELECT ' + columns + ', BTRIM(' + q(r.serial) +
     ') AS serial, ROW_NUMBER() OVER(PARTITION BY BTRIM(' + q(r.serial) +
     ') ORDER BY sys_regist_time DESC,rep_top_id DESC) AS rn FROM ' + r.table +
@@ -86,8 +87,9 @@ export function createRangeRepository(db: ReadDatabase) {
         " AND NULLIF(BTRIM(" + q(r.serial) + "),'') IS NOT NULL ORDER BY model", [from, to],
       )).map(row => row.model);
     },
-    async rangeResult(section: Section, from: string, to: string, model: string, point: Point): Promise<RangeResult> {
-      const cte = selectionRangeSql(section, db.choiceStorage);
+    async rangeResult(section: Section, from: string, to: string, model: string, selected: Point): Promise<RangeResult> {
+      const point=db.stationColumns?stationPoint(selected):selected;
+      const cte = selectionRangeSql(section, db.choiceStorage,db.stationColumns);
       const base = { section, from, to, model, point_id: point.point_id };
       if (point.kind === 'choice') {
         const items = await db.query<ChoiceItem>(

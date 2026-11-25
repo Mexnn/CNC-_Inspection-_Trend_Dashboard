@@ -1,10 +1,11 @@
 import {z} from 'zod';
 import type { ReadDatabase } from './contracts.js';
 import { schema } from './factory-observed-preview.js';
-import { registry, type Section } from './point-registry.js';
+import { registry, stationPoint, type Section } from './point-registry.js';
 import { readFactoryRuntimeHealth } from '../factory/runtime-health.js';
 
 const literal=(value:string)=>"'"+value.replaceAll("'","''")+"'";
+const servingTable={center:'factory_v2.center_inspection',arm:'factory_v2.arm_inspection',boom:'factory_v2.boom_inspection'} as const;
 function createV2DashboardSource<T extends 'factory'|'synthetic'>(db:ReadDatabase,sourceId:string,kind:T,enabled:(station:Section)=>boolean,sourceDigest?:string){
   return {
     async status(){
@@ -18,8 +19,10 @@ function createV2DashboardSource<T extends 'factory'|'synthetic'>(db:ReadDatabas
     },
     reader(database:ReadDatabase,section:Section):ReadDatabase {
       const {table,model,serial,points}=registry[section];
+      const stationColumns=kind==='factory';
       const fields=new Map<string,string>();
-      for(const point of points){
+      for(const base of points){
+        const point=stationColumns?stationPoint(base):base;
         const node='payload.points->'+literal(point.point_id);
         if(point.kind==='choice')fields.set(point.actual,node+"->'outcome'");
         else for(const [column,key] of [[point.actual,'actual'],[point.std,'std'],[point.min,'minimum'],[point.max,'maximum']] as const){
@@ -37,11 +40,14 @@ function createV2DashboardSource<T extends 'factory'|'synthetic'>(db:ReadDatabas
       const read=<T extends object>(sql:string,args:unknown[],live:boolean):Promise<T[]>=>{
         if(!enabled(section)||!sql.includes(table))return Promise.reject(Error('SYNC_DASHBOARD_SCOPE'));
         const source=sql.replaceAll(table,'__v2_inspections');
+        const inspections=kind==='factory'
+          ? `${servingTable[section]} inspection CROSS JOIN LATERAL (SELECT inspection.point_values AS points) payload`
+          : `factory_v2.dashboard_inspection inspection
+              LEFT JOIN LATERAL (SELECT jsonb_object_agg(p.point_id,to_jsonb(p)) AS points FROM factory_v2.dashboard_point p
+                WHERE p.processing_id=inspection.processing_id AND p.source_id=inspection.source_id AND p.station=inspection.station) payload ON true`;
         const extract=`__v2_inspections AS (
-          SELECT mapped.*,inspection.outcome AS v2_outcome FROM factory_v2.dashboard_inspection inspection
-          LEFT JOIN LATERAL (SELECT jsonb_object_agg(p.point_id,to_jsonb(p)) AS points FROM factory_v2.dashboard_point p
-            WHERE p.processing_id=inspection.processing_id AND p.source_id=inspection.source_id AND p.station=inspection.station) payload ON true
-          CROSS JOIN LATERAL jsonb_to_record(${objects.join(' || ')}) AS mapped(${schema(section)})
+          SELECT mapped.*,inspection.outcome AS v2_outcome FROM ${inspections}
+          CROSS JOIN LATERAL jsonb_to_record(${objects.join(' || ')}) AS mapped(${schema(section,stationColumns)})
           WHERE inspection.station=$${args.length+1} AND inspection.source_id=$${args.length+2}::bigint
           AND EXISTS(SELECT 1 FROM factory_v2.runtime_health health WHERE health.source_id=inspection.source_id
             AND health.station=inspection.station AND health.source_kind=$${args.length+3}
@@ -50,7 +56,7 @@ function createV2DashboardSource<T extends 'factory'|'synthetic'>(db:ReadDatabas
         const bound=[...args,section,sourceId,kind,sourceDigest??null];
         return live&&database.queryLive?database.queryLive<T>(scoped,bound):database.query<T>(scoped,bound);
       };
-      return {choiceStorage:'canonical-one-ok',authoritativeOutcome:true,
+      return {choiceStorage:'canonical-one-ok',authoritativeOutcome:true,stationColumns,
         query:(sql,args)=>read(sql,args,false),queryLive:(sql,args)=>read(sql,args,true)};
     },
   };
@@ -87,5 +93,11 @@ export async function openReleasedFactoryDashboard(db:ReadDatabase,value:unknown
   const candidate=createFactoryDashboardCandidate(db,release);
   // Verify exact source key and station inventory before serving any new cohort.
   await candidate.status();
+  const fixture=/^phase03_fixture_([a-f0-9]{16})$/.exec(actual.db);
+  const fixtureOnly=!!fixture&&actual.marker==='isolated-phase03:'+fixture[1]&&actual.host==='127.0.0.1'&&actual.port!==55438;
+  const schemas=await db.query<{station:Section}>(`SELECT station FROM factory_v2.station_schema_release
+    WHERE source_key=$1 AND fixture_only=$2 AND station::text=ANY($3::text[])`,
+    [release.sourceDigest,fixtureOnly,release.stations]);
+  if(schemas.length!==release.stations.length)throw Error('SYNC_DASHBOARD_STATION_SCHEMA_REQUIRED');
   return candidate;
 }

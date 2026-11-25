@@ -1,4 +1,4 @@
-import { registry, type Point, type Section } from './point-registry.js';
+import { registry, stationPoint, type Point, type Section } from './point-registry.js';
 import { boomMapping } from './boom-mapping.js';
 import { rollingDistributionSelectionSql } from './repository.js';
 import type { ReadDatabase } from './contracts.js';
@@ -74,14 +74,14 @@ export function createDistributionRepository(db:ReadDatabase){
    return rows.map(row=>row.model);
   },
   async snapshot(section:Section,model:string):Promise<DistributionSnapshot>{
-   const points=measurements[section];
+   const points=db.stationColumns?measurements[section].map(point=>stationPoint(point)):measurements[section];
    const projections=points.flatMap((point,i)=>[
     `${quote(point.actual)}::text AS a${i}`,
     `${quote(point.min)}::text AS lo${i}`,
     `${quote(point.std)}::text AS st${i}`,
     `${quote(point.max)}::text AS hi${i}`,
    ]);
-   const sql=rollingDistributionSelectionSql(section)+
+   const sql=rollingDistributionSelectionSql(section,db.stationColumns)+
     ` SELECT rep_top_id::text AS report_id,serial,to_char(sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,${projections.join(',')} FROM selected ORDER BY sys_regist_time ASC,rep_top_id ASC`;
    const rows=await db.query<Record<string,string|null>>(sql,[model]);
    const vehicles=rows.map(row=>({reportId:String(row.report_id),serial:String(row.serial),registeredAt:String(row.registered_at_local)}));

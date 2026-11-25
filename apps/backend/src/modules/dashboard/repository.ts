@@ -1,19 +1,21 @@
 import { choiceValueSql, type ChoiceStorage } from './choice.js';
-import { registry, type Section, type Point } from './point-registry.js';
+import { registry, stationPoint, type Section, type Point } from './point-registry.js';
 import type { ReadDatabase, Result, MeasurementItem, ChoiceItem } from './contracts.js';
 const quote=(column:string)=>`"${column}"`;
 // PostgreSQL numeric treats NaN as greater than finite values; neither NaN nor
 // infinities can establish a confirmed in-range or outlier measurement.
 const nonFinite=(column:string)=>`(${quote(column)}::text IN ('NaN','Infinity','-Infinity'))`;
-export function selectionSql(section:Section, storage?:ChoiceStorage) {
+export function selectionSql(section:Section, storage?:ChoiceStorage,stationColumns=false) {
  const r=registry[section];
- const columns=[...new Set(['rep_top_id','sys_regist_time',...(storage==='versioned-boom-mirror'?['source_mapping']:[]),...r.points.flatMap(p=>p.kind==='measurement'?[p.actual,p.std,p.min,p.max]:[p.actual])])].map(quote).join(',');
+ const points=stationColumns?r.points.map(stationPoint):r.points;
+ const columns=[...new Set(['rep_top_id','sys_regist_time',...(storage==='versioned-boom-mirror'?['source_mapping']:[]),...points.flatMap(p=>p.kind==='measurement'?[p.actual,p.std,p.min,p.max]:[p.actual])])].map(quote).join(',');
  return `WITH ranked AS (SELECT ${columns}, BTRIM(${quote(r.serial)}) AS serial, ROW_NUMBER() OVER(PARTITION BY BTRIM(${quote(r.serial)}) ORDER BY sys_regist_time DESC,rep_top_id DESC) AS rn FROM ${r.table} WHERE sys_regist_time >= $1::date::timestamp AND sys_regist_time < ($1::date + 1)::timestamp AND BTRIM(${quote(r.model)})=$2 AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL), selected AS (SELECT ${columns},serial FROM ranked WHERE rn=1 ORDER BY sys_regist_time DESC,rep_top_id DESC LIMIT 30)`;
 }
 // Separate rolling selection; Detailed Analysis retains its daily contract.
-export function rollingDistributionSelectionSql(section:Section) {
+export function rollingDistributionSelectionSql(section:Section,stationColumns=false) {
  const r=registry[section];
- const columns=[...new Set(['rep_top_id','sys_regist_time',...r.points.flatMap(p=>p.kind==='measurement'?[p.actual,p.std,p.min,p.max]:[p.actual])])].map(quote).join(',');
+ const points=stationColumns?r.points.map(stationPoint):r.points;
+ const columns=[...new Set(['rep_top_id','sys_regist_time',...points.flatMap(p=>p.kind==='measurement'?[p.actual,p.std,p.min,p.max]:[p.actual])])].map(quote).join(',');
  return `WITH ranked AS (SELECT ${columns}, BTRIM(${quote(r.serial)}) AS serial, ROW_NUMBER() OVER(PARTITION BY BTRIM(${quote(r.serial)}) ORDER BY sys_regist_time DESC,rep_top_id DESC) AS rn FROM ${r.table} WHERE sys_regist_time IS NOT NULL AND BTRIM(${quote(r.model)})=$1 AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL), selected AS (SELECT ${columns},serial FROM ranked WHERE rn=1 ORDER BY sys_regist_time DESC,rep_top_id DESC LIMIT 30)`;
 }
 export function createDashboardRepository(db:ReadDatabase) {
@@ -40,8 +42,9 @@ export function createDashboardRepository(db:ReadDatabase) {
    return rows[0]??{report_count:0,candidate_count:0,days_with_data:0,days_with_candidate:0};
   },
   async models(section:Section,date:string){const r=registry[section];return (await db.query<{model:string}>(`SELECT DISTINCT BTRIM(${quote(r.model)}) AS model FROM ${r.table} WHERE sys_regist_time >= $1::date::timestamp AND sys_regist_time < ($1::date+1)::timestamp AND NULLIF(BTRIM(${quote(r.model)}),'') IS NOT NULL AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL ORDER BY model`,[date])).map(x=>x.model);},
-  async result(section:Section,date:string,model:string,point:Point):Promise<Result>{
-   const prefix=selectionSql(section,db.choiceStorage),base={section,date,model,point_id:point.point_id};
+  async result(section:Section,date:string,model:string,selected:Point):Promise<Result>{
+   const point=db.stationColumns?stationPoint(selected):selected;
+   const prefix=selectionSql(section,db.choiceStorage,db.stationColumns),base={section,date,model,point_id:point.point_id};
    if(point.kind==='choice'){
     const items=await db.query<ChoiceItem>(`${prefix} SELECT ROW_NUMBER() OVER(ORDER BY selected.sys_regist_time,selected.rep_top_id)::int AS ordinal,rep_top_id::text,serial,to_char(sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,${choiceValueSql(point,db.choiceStorage)} AS value FROM selected ORDER BY selected.sys_regist_time,selected.rep_top_id`,[date,model]);
     const ok=items.filter(item=>item.value===1).length,ng=items.filter(item=>item.value===0).length,count=items.length,valid=ok+ng;

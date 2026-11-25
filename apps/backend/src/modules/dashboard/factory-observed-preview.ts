@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {registry, type Section} from './point-registry.js';
+import {registry, stationPoint, type Section} from './point-registry.js';
 import {boomFields,boomMapping,registeredBoomForms} from './boom-mapping.js';
 import type {ReadDatabase} from './contracts.js';
 
@@ -106,10 +106,16 @@ export function capturedReadProjection(section:Section,item:Observation):Record<
  return row;
 }
 
-export function schema(section:Section):string{
+export function schema(section:Section,stationColumns=false):string{
  const mapping=registry[section], types=new Map<string,string>([['rep_top_id','bigint'],['sys_regist_time','timestamp without time zone'],[mapping.model,'text'],[mapping.serial,'text']]);
- for(const point of mapping.points)if(point.kind==='choice')types.set(point.actual,section==='arm'?'text':'smallint');
- else{types.set(point.actual,'numeric(19,10)');types.set(point.std,'text');types.set(point.min,'numeric(19,10)');types.set(point.max,'numeric(19,10)');}
+ for(const base of mapping.points){
+  const point=stationColumns?stationPoint(base):base;
+  if(point.kind==='choice')types.set(point.actual,!stationColumns&&section==='arm'?'text':'smallint');
+  else{
+   const numeric=stationColumns?'numeric':'numeric(19,10)';
+   types.set(point.actual,numeric);types.set(point.std,'text');types.set(point.min,numeric);types.set(point.max,numeric);
+  }
+ }
  return [...types].map(([name,type])=>quoted(name)+' '+type).join(',');
 }
 /** Development-only. This is observed Factory evidence, not Engineering sign-off or production publication. */

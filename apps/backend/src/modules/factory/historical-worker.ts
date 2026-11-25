@@ -30,6 +30,26 @@ const enrollment=z.strictObject({
   }),
 });
 type Endpoint=z.infer<typeof target>;
+type ProjectionManifest={
+  originalFormId:number; formId:number; formRevision:number; definitionFingerprint:string;
+  points:{id:string;kind:string;bindings:Partial<Record<'actual'|'std'|'min'|'max',{
+    sheetNumber:number;clusterId:number;fieldType:string;
+  }>>}[];
+};
+
+function matchesStationMapping(station:string,manifest:ProjectionManifest,mapping:MappingRelease){
+  const form=mapping.forms.find(item=>item.station===station&&item.originalFormId===manifest.originalFormId&&
+    item.formId===manifest.formId&&item.formRevision===manifest.formRevision&&item.fingerprint===manifest.definitionFingerprint);
+  if(form?.status!=='VERIFIED')return false;
+  return manifest.points.every(item=>{
+    const binding=form.points.find(point=>point.point===item.id&&point.kind===item.kind&&point.status==='VERIFIED');
+    return binding&&Object.entries(item.bindings).every(([role,expected])=>{
+      const field=role==='actual'?binding.actual:binding.kind==='measurement'?
+        binding[role as 'std'|'min'|'max']:undefined;
+      return field?.sheetNumber===expected.sheetNumber&&field.clusterId===expected.clusterId&&field.type===expected.fieldType;
+    });
+  });
+}
 
 async function assertDestination(client:PoolClient,pin:Endpoint){
   const {rows:[row]}=await client.query(`SELECT current_database() AS db,session_user AS login,current_user AS role,
@@ -117,6 +137,10 @@ export async function runHistoricalWorker(signal:AbortSignal,fixture?:{
     leader.on('error',()=>stop.abort(Error('SYNC_LEADER_DISCONNECTED')));
     try{
       await assertDestination(leader,dest);
+      const {rows:schemas}=await leader.query<{station:string;manifest:ProjectionManifest}>(`SELECT station,manifest FROM factory_v2.station_schema_release
+        WHERE source_key=$1 AND fixture_only=$2 AND station::text=ANY($3::text[])`,[key,!!fixture,p.stations]);
+      if(schemas.length!==p.stations.length)throw Error('SYNC_STATION_SCHEMA_REQUIRED');
+      if(schemas.some(row=>!matchesStationMapping(row.station,row.manifest,mapping)))throw Error('SYNC_STATION_SCHEMA_MAPPING_MISMATCH');
       const {rows:[lock]}=await leader.query('SELECT pg_try_advisory_lock(312,$1::int) AS acquired',[r.sourceId]);
       if(!lock?.acquired)throw Error('SYNC_DUPLICATE_WORKER');
       // Live scan evidence remains read-only, not a certified immutable export.

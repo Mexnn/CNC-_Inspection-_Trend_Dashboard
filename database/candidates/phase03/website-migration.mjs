@@ -1,18 +1,21 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
+import { describeStationColumns, parseStationManifest, renderStationServing } from './station-serving.mjs';
 
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const fixtureSql=new URL('./up.sql',import.meta.url);
 const bodyMarker='SET LOCAL ROLE phase03_migrator;';
-const version='factory-v2-sec314-v1';
-export function loadMigration(){
+export const migrationVersion='factory-v2-sec325-v1';
+export function loadMigration(value){
   const source=readFileSync(fixtureSql,'utf8').replaceAll('\r\n','\n');
   const offset=source.indexOf(bodyMarker);
   if(!source.startsWith('-- Phase 03 candidate only.')||offset<0||source.lastIndexOf(bodyMarker)!==offset||
     !source.trimEnd().endsWith('COMMIT;'))throw Error('MIGRATION_SOURCE_FORMAT');
-  const body=source.slice(offset).trimEnd().slice(0,-'COMMIT;'.length);
-  return {version,sha256:sha(body),body};
+  const manifest=parseStationManifest(value);
+  const body=source.slice(offset).trimEnd().slice(0,-'COMMIT;'.length)+renderStationServing(manifest);
+  return {version:migrationVersion,sha256:sha(body),body,manifest,tables:24,views:7,
+    columns:describeStationColumns(manifest)};
 }
 
 export async function websiteIdentity(client){
@@ -42,10 +45,22 @@ export async function readExistingSchema(client){
 }
 export const existingSchemaDigest=async client=>sha(JSON.stringify(await readExistingSchema(client)));
 
+async function verifyStationCatalog(client, expected) {
+  const {rows}=await client.query(`SELECT c.relname,c.relkind,c.relispartition,a.attname,format_type(a.atttypid,a.atttypmod) AS type
+    FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid
+    WHERE n.nspname='factory_v2' AND c.relname=ANY($1::text[]) AND a.attgenerated='s' AND NOT a.attisdropped`,
+    [Object.keys(expected).map(station=>station+'_inspection')]);
+  return Object.entries(expected).every(([station, columns])=>{
+    const actual=rows.filter(row=>row.relname===station+'_inspection');
+    return actual.length===Object.keys(columns).length &&
+      actual.every(row=>row.relkind==='r'&&!row.relispartition&&columns[row.attname]===row.type);
+  });
+}
+
 const hashPattern=/^[a-f0-9]{64}$/;
 const pinFields=['database','oid','host','port','login','owner','marker'];
-export async function applyWebsiteMigration(client,approval){
-  const migration=loadMigration();
+export async function applyWebsiteMigration(client,approval,manifest){
+  const migration=loadMigration(manifest);
   if(approval?.scope!=='Sec314-website-migration-apply'||typeof approval.reference!=='string'||!approval.reference.trim()||
     !Number.isFinite(Date.parse(approval.expiresAt))||Date.parse(approval.expiresAt)<=Date.now()||
     approval.version!==migration.version||approval.migrationSha256!==migration.sha256||
@@ -58,6 +73,9 @@ export async function applyWebsiteMigration(client,approval){
     const identity=await websiteIdentity(client);
     if(!identity||identity.privileged!==false||!identity.initial_role||
       !pinFields.every(key=>identity[key]===approval.destination[key]))throw Error('WEBSITE_MIGRATION_DESTINATION_MISMATCH');
+    const fixture=/^phase03_restore_([a-f0-9]{16})$/.exec(identity.database);
+    if(migration.manifest.scope==='sec325-station-fixture'&&(!fixture||identity.marker!=='isolated-restore:'+fixture[1]||
+      identity.port===55438||identity.host!=='127.0.0.1'))throw Error('WEBSITE_MIGRATION_STATION_MANIFEST');
     const {rows:[guard]}=await client.query(`SELECT pg_try_advisory_xact_lock(314,1) AS locked,
       to_regnamespace('factory_v2') IS NULL AS absent,
       (SELECT count(*)=3 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -76,7 +94,8 @@ export async function applyWebsiteMigration(client,approval){
     const {rows:[report]}=await client.query(`SELECT count(*) FILTER(WHERE c.relkind='r')::int AS tables,
       count(*) FILTER(WHERE c.relkind='v')::int AS views FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       WHERE n.nspname='factory_v2'`);
-    if(report.tables!==20||report.views!==7||await existingSchemaDigest(client)!==approval.schemaSha256)
+    if(report.tables!==migration.tables||report.views!==migration.views||!await verifyStationCatalog(client,migration.columns)||
+      await existingSchemaDigest(client)!==approval.schemaSha256)
       throw Error('WEBSITE_MIGRATION_VERIFICATION_FAILED');
     if(Date.parse(approval.expiresAt)<=Date.now())throw Error('WEBSITE_MIGRATION_APPROVAL_EXPIRED');
     await client.query('COMMIT');

@@ -7,6 +7,7 @@ export type Result=(Base & {kind:'measurement';items:MeasurementItem[]}) | (Base
 export interface ReadDatabase {
   choiceStorage?: import('./choice.js').ChoiceStorage;
   authoritativeOutcome?: boolean;
+  stationColumns?: boolean;
   query<T extends object>(sql:string,values:unknown[]):Promise<T[]>;
   /** Optional bounded, read-only database transaction for Live snapshots. */
   queryLive?<T extends object>(sql:string,values:unknown[]):Promise<T[]>;

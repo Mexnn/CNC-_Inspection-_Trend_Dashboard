@@ -27,6 +27,7 @@ import { createSyncRuntime } from '../../../apps/backend/src/modules/factory/syn
 import { stations } from '../../../apps/backend/src/modules/factory/offline-sync.ts';
 import { registry } from '../../../apps/backend/src/modules/dashboard/point-registry.ts';
 import { createFactoryDashboardCandidate, createSyntheticDashboardSource, openReleasedFactoryDashboard } from '../../../apps/backend/src/modules/dashboard/factory-v2-source.ts';
+import { describeStationColumns, planStationEvolution, renderStationServing } from './station-serving.mjs';
 
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const sourceSchema=`
@@ -45,6 +46,41 @@ const password=()=>randomBytes(24).toString('hex');
 const q=(client,sql,values=[])=>client.query(sql,values).then(result=>result.rows);
 const scalar=async(client,sql,values=[])=>Object.values((await q(client,sql,values))[0])[0];
 const receipt=(name,evidence={})=>process.stdout.write(JSON.stringify({task:name,status:'PASS',...evidence})+'\n');
+const stationFixtureKey='c'.repeat(64);
+
+async function installFixtureStationServing(db, sourceDigest, mapping) {
+  const entries=stations.map(station=>{
+    const latest=mapping.forms.find(form=>form.station===station&&form.formRevision===2);
+    const points=latest.points.map(item=>({
+      id:item.point,kind:item.kind,evidence:'Isolated fixture',
+      bindings:Object.fromEntries(['actual','std','min','max'].filter(role=>item[role]).map(role=>[role,{
+        sheetNumber:item[role].sheetNumber,clusterId:item[role].clusterId,fieldType:item[role].type,
+      }])),
+    }));
+    return [station,{ originalFormId:latest.originalFormId,formId:latest.formId,formRevision:latest.formRevision,
+      definitionFingerprint:latest.fingerprint,schemaVersion:'fixture-v1',publication:'2',deleted:false,
+      evidence:'Isolated fixture',points }];
+  });
+  const manifest={scope:'sec325-station-fixture',sourceDigest,stations:Object.fromEntries(entries)};
+  await withTransaction(db,async()=>{
+    await db.query('SET LOCAL ROLE phase03_migrator');
+    await db.query(renderStationServing(manifest));
+  });
+  const catalog=await q(db,`SELECT c.relname,c.relkind,c.relispartition,a.attname,format_type(a.atttypid,a.atttypmod) AS type
+    FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid
+    WHERE n.nspname='factory_v2' AND c.relname=ANY($1::text[]) AND a.attgenerated='s'`,
+    [stations.map(station=>station+'_inspection')]);
+  const expected=describeStationColumns(manifest);
+  for(const station of stations){
+    const columns=catalog.filter(row=>row.relname===station+'_inspection');
+    assert.ok(columns.length>0&&columns.every(row=>row.relkind==='r'&&!row.relispartition));
+    assert.deepEqual(Object.fromEntries(columns.map(row=>[row.attname,row.type])),expected[station]);
+  }
+  assert.ok(new Set(stations.map(station=>JSON.stringify(expected[station]))).size===3);
+  receipt('station-catalog',{physicalTables:3,generatedColumns:Object.fromEntries(
+    stations.map(station=>[station,Object.keys(expected[station]).length])),columns:expected});
+  return manifest;
+}
 
 function makeStation(station){
   const fields=[];
@@ -147,6 +183,9 @@ async function verifyFactoryAuditReadiness(endpoint,dir,selection){
 
 async function verifyCertifiedWriterCandidate(db,pool,page,selection){
   const evidence={kind:'verified-export',source:'a'.repeat(64),snapshot:'isolated-certified-export-fixture'};
+  await q(db,`INSERT INTO factory_v2.station_schema_release
+    SELECT station,$1,fixture_only,schema_version,form_id,form_revision,definition_fingerprint,manifest_sha256,manifest
+    FROM factory_v2.station_schema_release WHERE source_key=$2 AND fixture_only`,[evidence.source,stationFixtureKey]);
   const sourceId=await scalar(db,"INSERT INTO factory_v2.source_system (source_key,source_kind,evidence_ref) VALUES($1,'factory','isolated contract fixture only') RETURNING source_id",[evidence.source]);
   for(const station of stations){
     await q(db,'INSERT INTO factory_v2.source_station VALUES($1,$2)',[sourceId,station]);
@@ -166,7 +205,7 @@ async function verifyCertifiedWriterCandidate(db,pool,page,selection){
   assert.equal(await scalar(db,'SELECT kind FROM factory_v2.source_snapshot WHERE source_id=$1',[sourceId]),'verified-export');
   assert.equal(await scalar(db,'SELECT snapshot_sha256 FROM factory_v2.source_snapshot WHERE source_id=$1',[sourceId]),approval.exportSha256);
   assert.equal(await scalar(db,"SELECT outcome FROM factory_v2.dashboard_inspection WHERE source_id=$1 AND station='center'",[sourceId]),1);
-  const readDb={query:(text,args)=>q(pool,text,args)};
+  const readDb={query:(text,args)=>q(db,text,args)};
   const release={scope:'factory-dashboard-cutover',sourceId,reference:'isolated inspection test',stations:['center']};
   assert.throws(()=>createFactoryDashboardCandidate(readDb,{...release,stations:['arm']}),/SYNC_DASHBOARD_RELEASE_REQUIRED/);
   const dashboard=createFactoryDashboardCandidate(readDb,release);
@@ -217,10 +256,11 @@ async function browserEvidence(origin,loginPassword,groups,updates,apply){
       contexts.push(context);
       const page=await context.newPage();
       page.setDefaultTimeout(12000);
-      const errors=[];
+      const errors=[],expectedUnavailable=new Set();
       page.on('pageerror',error=>errors.push(error.message));
       page.on('response',response=>{
-        if(response.status()>=400&&response.url().includes('/api/v1/dashboard/'))errors.push('Dashboard '+response.status());
+        if(response.status()>=400&&response.url().includes('/api/v1/dashboard/')&&
+          !(response.status()===503&&expectedUnavailable.delete(response.url())))errors.push('Dashboard '+response.status());
         if(response.url().endsWith('/api/v1/dashboard/preview-status')){
           void response.json().then(body=>console.log(JSON.stringify({task:'browser-preview-network',width,status:response.status(),
             source:body.data?.source,primary:body.data?.primary,requestId:body.meta?.request_id??body.request_id,error:body.error?.code}))).catch(()=>{});
@@ -263,10 +303,10 @@ async function browserEvidence(origin,loginPassword,groups,updates,apply){
       }
       for(const group of groups)
         await page.getByRole('region',{name:'ไลน์ '+group.station.toUpperCase()}).locator('.live-trend-point').first().waitFor();
-      screens.push({width,page,context,errors});
+      screens.push({width,page,context,errors,expectedUnavailable});
     }
     await apply();
-    for(const {width,page,context,errors} of screens){
+    for(const {width,page,context,errors,expectedUnavailable} of screens){
       for(const [index,group] of groups.entries()){
         if(!updates){
           const response=await context.request.get(origin+'/api/v1/dashboard/live?section='+group.station);
@@ -302,14 +342,69 @@ async function browserEvidence(origin,loginPassword,groups,updates,apply){
       await clickMenu('แดชบอร์ดแนวโน้ม');
       for(const group of groups){
         await page.getByLabel('Section',{exact:true}).selectOption(group.station);
-        await page.getByRole('button',{name:'เลือกช่วงเวลาการตรวจ'}).click();
-        await page.getByRole('dialog',{name:'เลือกวันที่และช่วงเวลา'})
-          .locator('.calendar-grid button[aria-label*="มีบันทึก"][aria-label*="รายการ"]:enabled').last().click();
+        const trigger=page.getByRole('button',{name:'เลือกช่วงเวลาการตรวจ'});
+        const calendar=page.getByRole('dialog',{name:'เลือกวันที่และช่วงเวลา'});
+        await trigger.click();
+        const day=calendar.locator('.calendar-grid button[aria-label*="มีบันทึก"][aria-label*="รายการ"]:enabled').last();
+        const selectedDate=await day.getAttribute('data-calendar-date');
+        await day.click();
         await page.getByLabel('Model',{exact:true}).selectOption(group.model);
         const choice=group.points.find(point=>point.kind==='choice');
         await page.getByLabel('จุดตรวจ',{exact:true}).selectOption(choice.point);
         await page.locator('.choice-view tbody .chart-status').first().waitFor();
         receipt('7-browser-detailed',{width,station:group.station,outcomeRendered:true});
+        if(!updates){
+          assert.match(selectedDate,/^\d{4}-\d{2}-\d{2}$/);
+          const previousDate=new Date(Date.parse(selectedDate+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+          const filters={section:group.station,model:group.model,point_id:choice.point,choice_encoding:'one-ok-v2'};
+          const dailyResponse=await context.request.get(origin+'/api/v1/dashboard/result',{params:{...filters,date:selectedDate}});
+          const daily=await dailyResponse.json();
+          assert.equal(dailyResponse.status(),200);
+          assert.equal(daily.data.count,3);
+          assert.ok(daily.data.items.every(item=>item.serial.startsWith(group.serialPrefix)));
+          const empty=await context.request.get(origin+'/api/v1/dashboard/result',{params:{...filters,date:selectedDate,model:group.model+'-MISSING'}});
+          assert.equal(empty.status(),200);
+          assert.equal((await empty.json()).data.count,0);
+          await trigger.click();
+          await calendar.getByRole('button',{name:'กำหนดเอง',exact:true}).click();
+          await calendar.getByLabel('ตั้งแต่',{exact:true}).fill(previousDate);
+          await calendar.getByLabel('ถึง',{exact:true}).fill(selectedDate);
+          await calendar.waitFor({state:'hidden'});
+          await page.getByLabel('Model',{exact:true}).selectOption(group.model);
+          let release,held;
+          const gate=new Promise(resolve=>{release=resolve;});
+          const intercepted=new Promise(resolve=>{held=resolve;});
+          const range=(response)=>response.url().includes('/api/v1/dashboard/range-result?')&&
+            new URL(response.url()).searchParams.get('section')===group.station;
+          const mask='**/api/v1/dashboard/range-result?*';
+          const next=page.waitForResponse(range);
+          await page.route(mask,async route=>{
+            held();
+            await gate;
+            expectedUnavailable.add(route.request().url());
+            await route.fulfill({status:503,json:{error:{code:'ISOLATED_STATION_QA',message:'Controlled failure'},request_id:'station-qa'}});
+          },{times:1});
+          try{
+            await page.getByLabel('จุดตรวจ',{exact:true}).selectOption(choice.point);
+            await Promise.race([intercepted,sleep(10000).then(()=>{throw Error('RANGE_REQUEST_NOT_INTERCEPTED');})]);
+            await page.getByRole('region',{name:'ผลการวิเคราะห์'}).getByRole('status')
+              .getByText(/กำลังโหลดและตรวจความครบ/).waitFor();
+          }finally{release();}
+          assert.equal((await next).status(),503);
+          const alert=page.getByRole('region',{name:'ผลการวิเคราะห์'}).getByRole('alert');
+          await alert.getByText(/ISOLATED_STATION_QA/).waitFor();
+          const retried=page.waitForResponse(range);
+          await alert.getByRole('button',{name:'ลองอีกครั้ง'}).click();
+          const response=await retried;
+          assert.equal(response.status(),200);
+          assert.deepEqual((await response.json()).data.items.map(item=>item.serial).sort(),
+            daily.data.items.map(item=>item.serial).sort());
+          await page.locator('.choice-view tbody .chart-status').first().waitFor();
+          receipt('station-browser-range',{width,station:group.station,daily:3,empty:0,loading:true,controlled503:true,retry:200});
+          await trigger.click();
+          await calendar.getByRole('button',{name:'รายวัน',exact:true}).click();
+          await calendar.locator(`[data-calendar-date="${selectedDate}"]:enabled`).click();
+        }
       }
       await clickMenu('Process Capability Analysis');
       for(const group of groups){
@@ -501,6 +596,7 @@ async function verifyProcesses({admin,db,source,sourceId,dir,mapping,coverage,so
 async function verifyRecurringRuntime({admin,db,dir,sourceEndpoint,destination,selection,mapping,coverage,groups,webPassword,loginPassword,children,browserOnly=false}){
   const pin={host:sourceEndpoint.host,port:sourceEndpoint.port,database:sourceEndpoint.database,user:sourceEndpoint.user,superuser:false};
   const sourcePinSha256=factoryAuditPinDigest(pin),sourceKey=factoryPinDigest(pin);
+  await installFixtureStationServing(db,sourceKey,mapping);
   const sourceId=await scalar(db,"INSERT INTO factory_v2.source_system(source_key,source_kind,evidence_ref) VALUES($1,'factory','isolated production-shaped contract only') RETURNING source_id",[sourceKey]);
   for(const station of stations){
     await q(db,'INSERT INTO factory_v2.source_station VALUES($1,$2)',[sourceId,station]);
@@ -563,6 +659,20 @@ async function verifyRecurringRuntime({admin,db,dir,sourceEndpoint,destination,s
         verifyDestination:client=>assertEndpoint(client,destination),approval:{scope:'factory-pinned-read-only-backfill',
           reference:'isolated browser seed',untilMs:approval.untilMs,sourceDigest:sourceKey,
           historicalEvidenceSha256:'e'.repeat(64),stations}});
+      const before=await sink.readCheckpoint('center');
+      const unavailable=createServer(socket=>socket.destroy()).listen(0,'127.0.0.1');
+      await once(unavailable,'listening');
+      const unavailablePool=new pg.Pool({...destination,port:unavailable.address().port,ssl:false,connectionTimeoutMillis:1500});
+      try{
+        const offline=createPostgresIntegration(unavailablePool,{sourceId,kind:'synthetic',selection});
+        await assert.rejects(offline.run('center',()=>assert.fail('An unavailable destination must not start a source read')),
+          /Connection terminated|ECONNRESET|ECONNREFUSED/);
+      }finally{
+        await unavailablePool.end();
+        await new Promise(resolve=>unavailable.close(resolve));
+      }
+      assert.deepEqual(await sink.readCheckpoint('center'),before);
+      receipt('station-destination-outage',{sourceReads:0,checkpointPreserved:true});
       for(const station of stations)for(let i=0;i<3;i++)await sink.run(station,p=>adapter.read(station,p));
       assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.dashboard_inspection WHERE source_id=$1',[sourceId]),9);
       const webDb=new pg.Client({host:destination.host,port:destination.port,database:destination.database,user:'synthetic_web',password:webPassword,ssl:false});
@@ -589,6 +699,7 @@ async function verifyRecurringRuntime({admin,db,dir,sourceEndpoint,destination,s
     return;
   }
   const launchWorker=()=>launch(children,'factory-sync-worker.js',['--recurring-fixture',configPath],env);
+  const start=Date.now();
   const disabled=launch(children,'factory-sync-worker.js',[],env);
   assert.equal((await once(disabled.proc,'exit'))[0],0);
   assert.match(disabled.log.stdout,/FACTORY_SYNC_DISABLED/);
@@ -621,8 +732,12 @@ async function verifyRecurringRuntime({admin,db,dir,sourceEndpoint,destination,s
     const spacings=lines.slice(1).map((line,i)=>line.startMs-lines[i].startMs);
     assert.ok(spacings.every(ms=>ms>=15000));
     assert.equal(readFileSync(auditPath,'utf8'),JSON.stringify(auditHeader)+'\n');
+    for(const station of stations)assert.equal(await scalar(db,`SELECT count(*)::int FROM factory_v2.${station}_inspection
+      WHERE source_id=$1`,[sourceId]),3);
+    assert.equal(await scalar(db,"SELECT count(*)::int FROM factory_v2.sync_run WHERE source_id=$1 AND status='running'",[sourceId]),0);
     receipt('recurring-worker-executable',{stations:3,forms:6,visible:9,ng:3,readOnlySnapshots:6,workerRestart:true,duplicateRefused:true,
-      watermark:'NONE',auditCharges:0,rounds:lines.length,minimumSpacingMs:Math.min(...spacings),awaitingEvidence:true});
+      watermark:'NONE',auditCharges:0,rounds:lines.length,observationMs:Date.now()-start,
+      minimumSpacingMs:Math.min(...spacings),maximumSpacingMs:Math.max(...spacings),awaitingEvidence:true});
     web=launch(children,'server.js',['--built-web','--factory-fixture-source-id='+sourceId],env);
     await waitFor(async()=>web.proc.exitCode!==null||await fetch(origin+'/health/live',{signal:AbortSignal.timeout(700)}).then(r=>r.ok).catch(()=>false));
     assert.equal(web.proc.exitCode,null,web.log.stderr);
@@ -657,7 +772,7 @@ export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir
     const passwordHash=await bcrypt.hash(loginPassword,4);
     await q(db,"INSERT INTO users(username,password_hash,role,display_name) VALUES('00001',$1,'admin','Synthetic QA')",[passwordHash]);
     if(recurringRuntimeOnly)await q(db,"INSERT INTO users(username,password_hash,role,display_name) VALUES('00002',$1,'viewer','Synthetic viewer QA')",[passwordHash]);
-    const sourceId=await scalar(db,"INSERT INTO factory_v2.source_system(source_key,source_kind,source_timezone,evidence_ref) VALUES('integrated-fixture','synthetic','Asia/Bangkok','Sec312 fixture') RETURNING source_id");
+    const sourceId=await scalar(db,"INSERT INTO factory_v2.source_system(source_key,source_kind,source_timezone,evidence_ref) VALUES($1,'synthetic','Asia/Bangkok','Sec312 fixture') RETURNING source_id",[stationFixtureKey]);
     const groups=stations.map(makeStation);
     const mapping={schemaVersion:1,version:'synthetic-map-v1',canonicalPoints:[],forms:[]};
     const coverage={version:'synthetic-coverage-v1',forms:[]};
@@ -682,6 +797,9 @@ export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir
     }
     const boundedPage=await verifyFactoryAuditReadiness(sourceEndpoint,dir,selection);
     if(auditBudgetOnly)return;
+    const servingManifest=await installFixtureStationServing(db,stationFixtureKey,mapping);
+    await assert.rejects(pool.query('DELETE FROM factory_v2.center_inspection'),{code:'42501'});
+    await assert.rejects(pool.query('ALTER TABLE factory_v2.center_inspection ADD COLUMN forbidden text'),{code:'42501'});
     await withTransaction(db,()=>provisionReleases(db,sourceId,selection,'synthetic fixture review'));
     const pinned=await pool.connect();
     try{await assertEndpoint(pinned,destination);}finally{pinned.release();}
@@ -702,11 +820,15 @@ export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir
     await assert.rejects(run('center',{beforeCommit:()=>{throw Error('injected-before-commit');}}),/injected-before-commit/);
     assert.equal(await progress(db,sourceId,'center'),null);
     assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.raw_observation'),0);
+    assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.center_inspection'),0);
     await assert.rejects(run('center',{afterCommit:()=>{throw Error('injected-lost-ack');}}),/injected-lost-ack/);
     assert.equal((await progress(db,sourceId,'center')).historical.afterReportId,originals.center*100);
     assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.raw_observation'),1);
     assert.ok(await scalar(db,'SELECT count(*)::int FROM factory_v2.normalized_point'));
     assert.equal(await scalar(db,'SELECT outcome FROM factory_v2.dashboard_inspection'),1);
+    assert.deepEqual(await q(db,'SELECT report_revision, schema_version, c5_x_actual, c5_x_std, c5_x_min, c5_x_max, c1_choice FROM factory_v2.center_inspection'),[
+      {report_revision:1,schema_version:'fixture-v1',c5_x_actual:'10',c5_x_std:'10',c5_x_min:'9',c5_x_max:'11',c1_choice:1},
+    ]);
     assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.processing_result WHERE mapping_sha256 IS NOT NULL AND coverage_scope_id IS NOT NULL'),1);
     receipt('1-integration',{rollback:true,lostAck:true,raw:1,normalized:registry.center.points.length,outcome:'OK'});
 
@@ -723,6 +845,19 @@ export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir
     assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.dashboard_inspection'),9);
     assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.dashboard_inspection WHERE outcome=0'),3);
     assert.equal(await scalar(db,"SELECT count(*)::int FROM factory_v2.sync_checkpoint WHERE watermark_status='NONE'"),3);
+    for(const station of stations)assert.equal(await scalar(db,`SELECT count(*)::int FROM factory_v2.${station}_inspection`),3);
+    const next=globalThis.structuredClone(servingManifest);
+    next.stations.center.schemaVersion='fixture-v2';
+    const added=globalThis.structuredClone(next.stations.center.points.find(point=>point.id==='c5_x'));
+    next.stations.center.points.push({...added,id:'fixture_added_point'});
+    const upgrade=planStationEvolution(servingManifest,next,'center');
+    await withTransaction(db,()=>db.query(upgrade.body));
+    await assert.rejects(withTransaction(db,()=>db.query(upgrade.body)),/WEBSITE_MIGRATION_STATION_RELEASE_CHANGED/);
+    await q(db,"UPDATE factory_v2.document_lineage SET head_processing_id=head_processing_id WHERE source_id=$1 AND station='center'",[sourceId]);
+    assert.deepEqual(await q(db,`SELECT schema_version, count(*)::int AS rows, count(fixture_added_point_actual)::int AS values
+      FROM factory_v2.center_inspection GROUP BY schema_version`),[{schema_version:'fixture-v2',rows:3,values:0}]);
+    assert.equal(await scalar(db,"SELECT schema_version FROM factory_v2.station_schema_release WHERE station='arm'"),'fixture-v1');
+    receipt('station-additive-change',{centerOnly:true,stalePlanRejected:true,historicalMissingNull:true});
     receipt('2-backfill',{stations:3,forms:6,visible:9,ng:3,resumed:true,watermark:'NONE'});
 
     const center=groups[0], boom=groups[2];
@@ -737,18 +872,29 @@ export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir
     assert.ok((await progress(db,sourceId,'center')).afterEvent>seq);
     assert.equal(await scalar(db,'SELECT outcome FROM factory_v2.dashboard_inspection WHERE original_id=$1',[base]),0);
     assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.raw_observation WHERE report_id=$1',[base+3]),1);
+    assert.deepEqual(await q(db,'SELECT report_revision,outcome FROM factory_v2.center_inspection WHERE original_id=$1',[base]),
+      [{report_revision:2,outcome:0}]);
     await withTransaction(source,async()=>{
       await q(source,'UPDATE rep_top SET edit_refer_status=3 WHERE rep_top_id=$1',[base+3]);
       await event(source,'center','report',originals.center+5000,base+3,base);
     });
     await run('center');
     assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.dashboard_inspection WHERE original_id=$1',[base]),0);
+    assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.center_inspection WHERE original_id=$1',[base]),0);
     await withTransaction(source,async()=>{
       await q(source,'UPDATE rep_top SET edit_refer_status=4 WHERE rep_top_id=$1',[base+3]);
       await event(source,'center','report',originals.center+5000,base+3,base);
     });
     await run('center');
     assert.equal(await scalar(db,'SELECT outcome FROM factory_v2.dashboard_inspection WHERE original_id=$1',[base]),0);
+    const changedValue=center.points.find(point=>point.point==='c5_x').actual.clusterId;
+    await withTransaction(source,async()=>{
+      await q(source,"UPDATE rep_cluster SET input_value='10.5' WHERE rep_sheet_id=$1 AND cluster_id=$2",[base+3,changedValue]);
+      await event(source,'center','report',originals.center+5000,base+3,base);
+    });
+    await run('center');
+    assert.deepEqual(await q(db,'SELECT report_revision,c5_x_actual FROM factory_v2.center_inspection WHERE original_id=$1',[base]),
+      [{report_revision:2,c5_x_actual:'10.5'}]);
     const deleted=originals.arm*100+1;
     await withTransaction(source,async()=>{
       await q(source,'DELETE FROM rep_top WHERE rep_top_id=$1',[deleted]);
@@ -756,7 +902,8 @@ export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir
     });
     await run('arm');
     assert.equal(await scalar(db,'SELECT state FROM factory_v2.document_lineage WHERE original_id=$1',[deleted]),'hard_deleted');
-    assert.equal(await scalar(db,"SELECT count(*)::int FROM factory_v2.reconciliation_event WHERE status='VERIFIED'"),3);
+    assert.equal(await scalar(db,"SELECT count(*)::int FROM factory_v2.reconciliation_event WHERE status='VERIFIED'"),4);
+    assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.arm_inspection WHERE original_id=$1',[deleted]),0);
     const skipped=originals.arm*100+5;
     await withTransaction(source,async()=>{
       await addReport(source,groups[1],{formId:originals.arm,id:skipped});
@@ -787,6 +934,10 @@ export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir
     assert.ok(proposal.changes.some(change=>change.kinds.includes('added')));
     assert.ok(proposal.changes.some(change=>change.kinds.includes('removed')));
     assert.ok(proposal.changes.some(change=>change.kinds.includes('type-changed')&&change.kinds.includes('semantic-changed')));
+    assert.equal(await scalar(db,`SELECT count(*)::int FROM factory_v2.definition_proposal
+      WHERE proposal->>'classification'='station-schema-review' AND proposal->>'observedFormId'=$1`,[String(changedForm)]),1);
+    assert.deepEqual(await q(db,'SELECT outcome,point_values FROM factory_v2.boom_inspection WHERE original_id=$1',[changedReport]),
+      [{outcome:null,point_values:{}}]);
     receipt('5-form-detection',{revision:true,typeChange:true,semanticChange:true,quarantine:true,mappingActivated:false});
 
     await verifyProcesses({admin,db,source,sourceId,dir,mapping,coverage,sourceEndpoint,destination,

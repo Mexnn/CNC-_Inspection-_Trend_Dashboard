@@ -1,5 +1,5 @@
 import { choiceValueSql, type ChoiceStorage } from './choice.js';
-import { registry, type Point, type Section } from './point-registry.js';
+import { registry, stationPoint, type Point, type Section } from './point-registry.js';
 import type { ReadDatabase } from './contracts.js';
 
 export type LiveDefectPoint = { point_id: string; label: string };
@@ -36,17 +36,18 @@ const defect = (point: Point, storage?: ChoiceStorage) => point.kind === 'choice
  * Live view: 30 most recent vehicles per Section across all models.
  * Rank the latest per (Model, Serial), then classify the evidence in that row.
  */
-export function liveSql(section: Section, storage?: ChoiceStorage, authoritativeOutcome=false): string {
+export function liveSql(section: Section, storage?: ChoiceStorage, authoritativeOutcome=false,stationColumns=false): string {
   const mapping = registry[section];
+  const points=stationColumns?mapping.points.map(stationPoint):mapping.points;
   const columns = [...new Set([
     'rep_top_id', 'sys_regist_time', ...(storage==='versioned-boom-mirror'?['source_mapping']:[]), ...(authoritativeOutcome?['v2_outcome']:[]),
-    ...mapping.points.flatMap(p => p.kind === 'choice' ? [p.actual] : [p.actual,p.std,p.min,p.max]),
+    ...points.flatMap(p => p.kind === 'choice' ? [p.actual] : [p.actual,p.std,p.min,p.max]),
   ])].map(quote).join(',');
-  const ngFlags = mapping.points.map(p =>
+  const ngFlags = points.map(p =>
     `CASE WHEN ${defect(p, storage)} THEN ${literal(p.point_id)}::text ELSE NULL END`).join(',');
-  const invalidFlags = mapping.points.flatMap(p => p.kind === 'choice' ? [] :
+  const invalidFlags = points.flatMap(p => p.kind === 'choice' ? [] :
     [`(${quote(p.min)} IS NULL OR ${quote(p.max)} IS NULL OR NULLIF(BTRIM(${quote(p.std)}),'') IS NULL OR ${nonFinite(p.min)} OR ${nonFinite(p.max)} OR ${quote(p.min)} > ${quote(p.max)})`]).join(' OR ') || 'false';
-  const invalidMeasurements = mapping.points.map(p => p.kind === 'choice' ? '(' + choiceValueSql(p,storage) + ') IS NULL' : '(' + quote(p.actual) + ' IS NULL OR ' + nonFinite(p.actual) + ')').join(' OR ') || 'false';
+  const invalidMeasurements = points.map(p => p.kind === 'choice' ? '(' + choiceValueSql(p,storage) + ') IS NULL' : '(' + quote(p.actual) + ' IS NULL OR ' + nonFinite(p.actual) + ')').join(' OR ') || 'false';
   // PROPOSED: rank only identity keys, then fetch measurement payload for 30 rows.
   if (section === 'arm') {
     const keys = `BTRIM(${quote(mapping.model)}),BTRIM(${quote(mapping.serial)})`;
@@ -110,7 +111,7 @@ export function createLiveRepository(db: ReadDatabase) {
   const pending: Partial<Record<Section, Promise<LiveSnapshot>>> = {};
   async function build(section: Section): Promise<LiveSnapshot> {
       const mapping = registry[section];
-      const sql=liveSql(section,db.choiceStorage,db.authoritativeOutcome);
+      const sql=liveSql(section,db.choiceStorage,db.authoritativeOutcome,db.stationColumns);
       const rows = await (db.queryLive ? db.queryLive<LiveRow>(sql, []) : db.query<LiveRow>(sql, []));
       const labels = new Map(mapping.points.map(p => [p.point_id, p.label]));
       const counts = new Map<string, number>();
