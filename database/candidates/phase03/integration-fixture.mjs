@@ -3,7 +3,7 @@ import { fork } from 'node:child_process';
 /* global AbortSignal, document, fetch, innerWidth */
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -15,12 +15,16 @@ import pg from 'pg';
 import { originals } from '../../../apps/backend/src/modules/factory/contracts.ts';
 import { createDefinitionObservation } from '../../../apps/backend/src/modules/factory/mapping-definition.ts';
 import { createMappingRegistry } from '../../../apps/backend/src/modules/factory/mapping-registry.ts';
-import { createIntegration } from '../../../apps/backend/src/modules/factory/integration.ts';
+import { createIntegration, initialProgress } from '../../../apps/backend/src/modules/factory/integration.ts';
+import { createBoundedFactorySource, runFactoryAudit } from '../../../apps/backend/src/modules/factory/factory-audit.ts';
+import { auditJournalIdentity, createEnrolledAuditBudget } from '../../../apps/backend/src/modules/factory/audit-budget.ts';
+import { createFactoryReader, factoryAuditPinDigest, readApprovalDigest } from '../../../apps/backend/src/modules/factory/reader.ts';
 import { assertEndpoint, createSyntheticSource } from '../../../apps/backend/src/modules/factory/synthetic-source.ts';
 import { createPostgresIntegration, provisionReleases } from '../../../apps/backend/src/modules/factory/postgres-integration.ts';
 import { createSyncRuntime } from '../../../apps/backend/src/modules/factory/sync-runtime.ts';
 import { stations } from '../../../apps/backend/src/modules/factory/offline-sync.ts';
 import { registry } from '../../../apps/backend/src/modules/dashboard/point-registry.ts';
+import { createFactoryDashboardCandidate, createSyntheticDashboardSource } from '../../../apps/backend/src/modules/dashboard/factory-v2-source.ts';
 
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const sourceSchema=`
@@ -107,6 +111,73 @@ async function withTransaction(client,work){
   await client.query('BEGIN');
   try{await work();await client.query('COMMIT');}
   catch(error){await client.query('ROLLBACK');throw error;}
+}
+
+async function verifyFactoryAuditReadiness(endpoint,dir,selection){
+  const pin={...endpoint,superuser:false};
+  const now=Date.now();
+  const approval={reference:'isolated-readiness',fromMs:now-100,untilMs:now+60_000,
+    statements:25,rows:1000,totalStatements:75,totalRows:3000,rounds:3,cost:100_000,estimatedRows:100_000,
+    originals:[893],operations:['forms','source-indexes','reports','lineage','definition-sheets','definition-fields','report-sheets','cells']};
+  const journal=join(dir,'factory-audit-budget.ndjson');
+  const header={version:2,budgetId:'7a778489-f9a3-41b8-8221-9cb4372f4b05',
+    ceilings:{rounds:3,totalStatements:75,totalRows:3000}};
+  writeFileSync(journal,JSON.stringify(header)+'\n',{flag:'wx'});
+  const enrollment={...header,journalPath:realpathSync.native(journal),journalIdentity:auditJournalIdentity(journal),
+    grants:[{pin:factoryAuditPinDigest(pin),approval:readApprovalDigest(approval)}]};
+  const config=()=>({FACTORY_DB_HOST:endpoint.host,FACTORY_DB_PORT:String(endpoint.port),FACTORY_DB_NAME:endpoint.database,
+    FACTORY_DB_USER:endpoint.user,FACTORY_DB_PASSWORD:endpoint.password,FACTORY_SYNC_ENABLED:'false',FACTORY_SYNC_INTERVAL_MS:'15000'});
+  const reader=()=>createFactoryReader(pin,{config,auditBudget:createEnrolledAuditBudget(enrollment)});
+  const forms=await runFactoryAudit(reader(),approval,{station:'center',target:'forms',after:0});
+  assert.equal(forms.data.forms.length,2);
+  assert.ok(forms.data.forms.every(form=>!form.hasProjection));
+  const indexes=await runFactoryAudit(reader(),approval,{station:'center',target:'indexes',after:0});
+  assert.ok(indexes.data.items.some(row=>row.relation==='rep_top'&&row.valid));
+  const backfill=createIntegration(createBoundedFactorySource(reader(),approval),selection);
+  const page=await backfill.read('center',initialProgress);
+  assert.equal(page.documents[0].result.outcome,1);
+  assert.equal(page.lane,'historical');
+  assert.equal(page.source.kind,'pinned-read-only');
+  await assert.rejects(runFactoryAudit(reader(),approval,{station:'center',target:'forms',after:0}),/DURABLE_AUDIT_BUDGET_REFUSED/);
+  receipt('factory-audit-readiness',{productionTransportOnFixture:true,forms:2,roundsCharged:3,budgetSurvivedReaderRestart:true});
+  return page;
+}
+
+async function verifyCertifiedWriterCandidate(db,pool,page,selection){
+  const evidence={kind:'verified-export',source:'a'.repeat(64),snapshot:'isolated-certified-export-fixture'};
+  const sourceId=await scalar(db,"INSERT INTO factory_v2.source_system (source_key,source_kind,evidence_ref) VALUES($1,'factory','isolated contract fixture only') RETURNING source_id",[evidence.source]);
+  for(const station of stations){
+    await q(db,'INSERT INTO factory_v2.source_station VALUES($1,$2)',[sourceId,station]);
+    await q(db,'INSERT INTO factory_v2.sync_checkpoint(source_id,station) VALUES($1,$2)',[sourceId,station]);
+  }
+  await withTransaction(db,()=>provisionReleases(db,sourceId,selection,'isolated contract fixture only'));
+  const approval={scope:'factory-certified-export-backfill',reference:'isolated certified export test only',
+    untilMs:Date.now()+60000,sourceDigest:evidence.source,snapshotKey:evidence.snapshot,exportSha256:'b'.repeat(64),stations:['center']};
+  const sink=createPostgresIntegration(pool,{sourceId,kind:'factory',approval,selection});
+  await assert.rejects(sink.run('arm',async()=>page),/SYNC_FACTORY_EXPORT_APPROVAL_REQUIRED/);
+  await assert.rejects(sink.run('center',async()=>page),/SYNC_FACTORY_EXPORT_EVIDENCE_MISMATCH/);
+  const observed=o=>({...o,definition:{...o.definition,source:evidence}});
+  const exported={...page,source:evidence,observations:page.observations.map(observed),
+    documents:page.documents.map(document=>({...document,lineage:{...document.lineage,source:evidence},
+      observation:observed(document.observation),result:{...document.result,raw:{...document.result.raw,source:evidence}}}))};
+  await sink.run('center',async()=>exported);
+  assert.equal(await scalar(db,'SELECT kind FROM factory_v2.source_snapshot WHERE source_id=$1',[sourceId]),'verified-export');
+  assert.equal(await scalar(db,'SELECT snapshot_sha256 FROM factory_v2.source_snapshot WHERE source_id=$1',[sourceId]),approval.exportSha256);
+  assert.equal(await scalar(db,"SELECT outcome FROM factory_v2.dashboard_inspection WHERE source_id=$1 AND station='center'",[sourceId]),1);
+  const readDb={query:(text,args)=>q(pool,text,args)};
+  const release={scope:'factory-dashboard-cutover',sourceId,reference:'isolated inspection test',stations:['center']};
+  assert.throws(()=>createFactoryDashboardCandidate(readDb,{...release,stations:['arm']}),/SYNC_DASHBOARD_RELEASE_REQUIRED/);
+  const dashboard=createFactoryDashboardCandidate(readDb,release);
+  const health=await dashboard.status();
+  assert.equal(health.source,'factory');
+  assert.equal(health.health.stations[0].connection,'unknown');
+  assert.equal(health.stations.center.displayed,1);
+  assert.deepEqual(await dashboard.reader(readDb,'center').query('SELECT rep_top_id::text FROM public.report_1562',[]),
+    [{rep_top_id:String(page.documents[0].result.winner.id)}]);
+  await assert.rejects(dashboard.reader(readDb,'arm').query('SELECT rep_top_id FROM public.report_1597',[]),/SYNC_DASHBOARD_SCOPE/);
+  await assert.rejects(createSyntheticDashboardSource(readDb,sourceId).status(),/SYNC_HEALTH_SCOPE/);
+  receipt('certified-export-contract-candidate',{isolatedOnly:true,durableBatch:true,liveAuditEvidenceRejected:true,
+    sourceKindIsolation:true,stationOrder:true,exportIsNotLiveConnectivity:true});
 }
 
 function launch(children,entry,args,env){
@@ -367,7 +438,7 @@ async function verifyProcesses({admin,db,source,sourceId,dir,mapping,coverage,so
   }
 }
 
-export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir}){
+export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir,auditBudgetOnly=false}){
   const db=new pg.Client({...admin,database});
   const source=new pg.Client({...admin,database:sourceDatabase});
   const sourceEndpoint={host:'127.0.0.1',port:admin.port,database:sourceDatabase,user:'synthetic_read',password:password(),marker:'isolated-source:'+nonce};
@@ -408,6 +479,8 @@ export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir
       await q(db,'INSERT INTO factory_v2.sync_checkpoint(source_id,station) VALUES($1,$2)',[sourceId,station]);
     }
     const selection={registry:createMappingRegistry([mapping],[coverage]),mappingVersion:mapping.version,coverageVersion:coverage.version};
+    const boundedPage=await verifyFactoryAuditReadiness(sourceEndpoint,dir,selection);
+    if(auditBudgetOnly)return;
     await withTransaction(db,()=>provisionReleases(db,sourceId,selection,'synthetic fixture review'));
     const pinned=await pool.connect();
     try{await assertEndpoint(pinned,destination);}finally{pinned.release();}
@@ -517,6 +590,7 @@ export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir
 
     await verifyProcesses({admin,db,source,sourceId,dir,mapping,coverage,sourceEndpoint,destination,
       webPassword,loginPassword,children,groups,sink,adapter});
+    await verifyCertifiedWriterCandidate(db,pool,boundedPage,selection);
   }finally{
     for(const proc of children)if(proc.exitCode===null&&proc.signalCode===null)proc.kill();
     await Promise.allSettled([db.end(),source.end(),pool.end()]);

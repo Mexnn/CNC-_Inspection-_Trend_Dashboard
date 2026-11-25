@@ -7,8 +7,9 @@ import {
   type RawCell, type ReportSheet, type ReportVersion, type SourceEvidence,
 } from './contracts.js';
 import { identitySql, projectionSql, sql, type ReadOperation } from './queries.js';
+import type { AuditBudget } from './audit-budget.js';
 
-type FactoryPin = { host:string; port:number; database:string; user:string; superuser:boolean };
+export type FactoryPin = { host:string; port:number; database:string; user:string; superuser:boolean };
 export type ReadApproval = {
   reference:string; fromMs:number; untilMs:number;
   statements:number; rows:number; totalStatements:number; totalRows:number; rounds:number;
@@ -21,12 +22,13 @@ export interface FactoryTransport {
   query<T>(statement:string, binds?:readonly unknown[]):Promise<T[]>;
   end():Promise<void>;
 }
-type FactoryDependencies = { config?:typeof loadCentralEnv; connect?:(options:ClientConfig)=>FactoryTransport };
+type FactoryDependencies = { config?:typeof loadCentralEnv; connect?:(options:ClientConfig)=>FactoryTransport; auditBudget?:AuditBudget };
 type Identity = FactoryPin & { login:string; tls:boolean|null; read_only:string; token:string };
 type Usage = { statements:number; rows:number };
 type Receipt = Usage & { approvalReference:string; cumulative:Usage & { rounds:number }; rolledBack:true };
 type ProjectionRow = { id:number; payload:Record<string,unknown>|null };
 type ProjectionColumn = { id:number; name:string; type:string };
+type SourceIndex = { id:number; relation:string; index:string; valid:boolean; definition:string };
 type Keyed = { id:number; oversize?:boolean };
 const maxId=2_147_483_647;
 const integer=(n:number,min:number,max:number)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
@@ -92,7 +94,12 @@ export interface FactoryReadSession {
   cells(sheetId:number,after?:number,size?:number):Promise<Page<RawCell>>;
   projectionSchema(formId:number,after?:number,size?:number):Promise<Page<ProjectionColumn>>;
   projectionRow(formId:number,reportId:number,columns:readonly string[]):Promise<ProjectionRow|null>;
+  sourceIndexes?(station:Section,after?:number,size?:number):Promise<Page<SourceIndex>>;
 }
+
+export const factoryPinDigest=(pin:FactoryPin)=>createHash('sha256').update(JSON.stringify([pin.host,pin.port,pin.database,pin.user])).digest('hex');
+export const factoryAuditPinDigest=(pin:FactoryPin)=>createHash('sha256').update(JSON.stringify([factoryPinDigest(pin),pin.superuser])).digest('hex');
+export const readApprovalDigest=(approval:ReadApproval)=>createHash('sha256').update(JSON.stringify(approval)).digest('hex');
 
 /** A trusted audit caller supplies an independently approved pin and DBA approval. No startup or scheduler entry point. */
 export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) {
@@ -107,6 +114,7 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
       const approval=structuredClone(input);
       const start=Date.now();
       validateApproval(approval,start);
+      if(!deps.connect&&!deps.auditBudget)fail('DURABLE_AUDIT_BUDGET_REQUIRED');
       let env:ReturnType<typeof loadCentralEnv>;
       try {
         env=configuration();
@@ -120,10 +128,11 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
         env.FACTORY_DB_NAME!==expected.database||env.FACTORY_DB_USER!==expected.user||
         !env.FACTORY_DB_PASSWORD||env.FACTORY_SYNC_ENABLED!=='false'||env.FACTORY_SYNC_INTERVAL_MS!=='15000')
         fail('PIN_OR_CONFIG');
-      const pinKey=createHash('sha256').update(JSON.stringify([expected.host,expected.port,expected.database,expected.user])).digest('hex');
+      const pinKey=factoryPinDigest(expected);
       const leaseKey=pinKey+'|'+approval.reference;
       const serialized=JSON.stringify(approval);
-      const lease=leases.get(leaseKey)??{serialized,statements:0,rows:0,rounds:0};
+      const emptyLease={serialized,statements:0,rows:0,rounds:0};
+      const lease=deps.auditBudget?emptyLease:leases.get(leaseKey)??emptyLease;
       if(lease.serialized!==serialized)fail('APPROVAL_CHANGED');
       if(lease.rounds>=approval.rounds || lease.statements>=approval.totalStatements || lease.rows>=approval.totalRows)
         fail('CUMULATIVE_BUDGET');
@@ -194,11 +203,19 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
         return operation;
       };
 
+      let reservation:ReturnType<AuditBudget['reserve']>|undefined;
+      try{
+        const {statements,rows,totalStatements,totalRows,rounds}=approval;
+        reservation=deps.auditBudget?.reserve(factoryAuditPinDigest(expected),readApprovalDigest(approval),
+          {statements,rows,totalStatements,totalRows,rounds});
+      }
+      catch{fail('DURABLE_AUDIT_BUDGET_REFUSED');}
       busy=true;
       if(!deps.connect)liveBusy=true;
       lease.rounds++;
-      leases.set(leaseKey,lease);
+      if(!deps.auditBudget)leases.set(leaseKey,lease);
       try{
+        checkTime();
         client=connect({
           host:expected.host,port:expected.port,database:expected.database,user:expected.user,
           password:env.FACTORY_DB_PASSWORD,ssl:false,connectionTimeoutMillis:3000,query_timeout:2400,
@@ -249,6 +266,11 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
               const result=await page<Form>('forms',origin,after,size,form=>form.id>0&&formOriginal(form)===origin);
               for(const form of result.items)forms.set(form.id,{...form});
               return result;
+            },
+            sourceIndexes(station,after=0,size=25){
+              const origin=originals[station];
+              if(!approval.originals.includes(origin))rejectScope('FORM_SCOPE');
+              return page<SourceIndex>('source-indexes',origin,after,size,row=>row.id>0);
             },
             async definitionSheets(formId,after=0,size=100){
               requireForm(formId);
@@ -310,7 +332,7 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
         await Promise.race([rollback(),expiration]);
         begun=false;
         return {data,receipt:{...usage,approvalReference:approval.reference,
-          cumulative:{rounds:lease.rounds,statements:lease.statements,rows:lease.rows},rolledBack:true}};
+          cumulative:reservation?.cumulative??{rounds:lease.rounds,statements:lease.statements,rows:lease.rows},rolledBack:true}};
       }catch(error){
         if(begun&&!closed){
           if(inQuery)await pending?.catch(()=>{});
@@ -320,7 +342,7 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
       }finally{
         closed=true;
         if(timer)clearTimeout(timer);
-        try{await closeClient();}catch{fail('CLOSE');}
+        try{await closeClient();reservation?.release();}catch{fail('CLOSE');}
         finally{
           busy=false;
           if(!deps.connect)liveBusy=false;

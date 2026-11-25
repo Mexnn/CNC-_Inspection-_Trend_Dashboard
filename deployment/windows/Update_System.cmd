@@ -1,3 +1,3 @@
 @echo off
-pwsh.exe -NoProfile -File "%~dp0service-manager.ps1" -Action Update %*
+call "%~dp0service-dispatch.cmd" -Action Update %*
 exit /b %errorlevel%

@@ -5,6 +5,9 @@ param(
   [string]$AuthorizationFile
 )
 $ErrorActionPreference = 'Stop'
+if ($PSVersionTable.PSVersion.Major -lt 7 -or $PSVersionTable.PSEdition -ne 'Core') {
+  throw 'SERVICE_POWERSHELL_7_REQUIRED'
+}
 $serviceIds = @('IReporterWeb','IReporterFactorySync')
 
 if ($Action -eq 'Check' -and -not $Apply) {
@@ -150,6 +153,14 @@ try {
     IReporterFactorySync = (New-Manifest 'IReporterFactorySync' $syncEntry '--service')
   }
   if ($Action -eq 'Install') {
+    if ($existing.IReporterWeb -and $existing.IReporterFactorySync) {
+      foreach ($id in $serviceIds) {
+        $actual = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $serviceDir ($id+'.xml'))))
+        if ($actual -cne [Convert]::ToBase64String($manifests[$id])) {throw 'SERVICE_INSTALL_REQUIRES_UPDATE'}
+      }
+      [pscustomobject]@{status='AlreadyInstalled';changed=$false}
+      return
+    }
     foreach ($id in $serviceIds) {
       if ($existing[$id] -or (Test-Path -LiteralPath (Join-Path $serviceDir ($id+'.xml')))) {throw 'SERVICE_INSTALL_COLLISION'}
     }

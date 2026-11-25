@@ -268,13 +268,29 @@ async function deleteHead(b:Batch,change:Extract<Change,{kind:'hard-delete'}>) {
   await publish(b,change.originalId,head.generation,head.head_raw_id,null,'hard_deleted',proof);
 }
 
-export function createPostgresIntegration(pool:Pool,options:{sourceId:string;kind:'synthetic';selection:Selection;leaseSeconds?:number}) {
-  const {sourceId,selection}=options;
+type FactoryExportApproval = Readonly<{
+  scope:'factory-certified-export-backfill'; reference:string; untilMs:number;
+  sourceDigest:string; snapshotKey:string; exportSha256:string; stations:readonly Section[];
+}>;
+type IntegrationOptions={sourceId:string;selection:Selection;leaseSeconds?:number} & (
+  {kind:'synthetic'} | {kind:'factory';approval:FactoryExportApproval}
+);
+export function createPostgresIntegration(pool:Pool,options:IntegrationOptions) {
+  const {sourceId,selection,kind}=options;
+  const factory=options.kind==='factory'?structuredClone(options.approval):null;
+  function authorizeStation(station:Section){
+    if(factory&&(factory.scope!=='factory-certified-export-backfill'||!factory.reference.trim()||
+      !Number.isSafeInteger(factory.untilMs)||Date.now()>=factory.untilMs||!factory.snapshotKey.trim()||
+      !/^[a-f0-9]{64}$/.test(factory.sourceDigest)||!/^[a-f0-9]{64}$/.test(factory.exportSha256)||
+      !factory.stations.includes(station)))throw Error('SYNC_FACTORY_EXPORT_APPROVAL_REQUIRED');
+  }
   async function readCheckpoint(station:Section) {
+    authorizeStation(station);
     return one<{checkpoint_revision:string;runtime_progress:Progress|null;retry_count:number;last_attempt:Date|null}>(pool,`
       SELECT c.checkpoint_revision,c.runtime_progress,c.retry_count,c.last_attempt FROM factory_v2.sync_checkpoint c
-      JOIN factory_v2.source_system s ON s.source_id=c.source_id WHERE c.source_id=$1 AND c.station=$2 AND s.source_kind=$3`,
-      [sourceId,station,options.kind]);
+      JOIN factory_v2.source_system s ON s.source_id=c.source_id WHERE c.source_id=$1 AND c.station=$2 AND s.source_kind=$3
+        AND ($4::text IS NULL OR s.source_key=$4)`,
+      [sourceId,station,kind,factory?.sourceDigest??null]);
   }
   async function run(station:Section,read:(progress:Progress)=>Promise<IntegrationPage>,hooks?:{
     beforeCommit?:()=>void|Promise<void>;afterCommit?:()=>void|Promise<void>;
@@ -282,6 +298,7 @@ export function createPostgresIntegration(pool:Pool,options:{sourceId:string;kin
     const checkpoint=await readCheckpoint(station);
     const progress=checkpoint.runtime_progress??initialProgress;
     const lane=progress.historical?.complete?'incremental':'historical';
+    if(factory&&lane!=='historical')throw Error('SYNC_FACTORY_INCREMENTAL_EVIDENCE_REQUIRED');
     const run=randomUUID();
     const {fence}=await one<{fence:string}>(pool,'SELECT factory_v2.claim_sync($1,$2,$3,$4,$5) fence',
       [sourceId,station,run,lane,options.leaseSeconds??60]);
@@ -291,10 +308,23 @@ export function createPostgresIntegration(pool:Pool,options:{sourceId:string;kin
       const page=await read(progress);
       sourceRead=true;
       if(page.lane!==lane)throw Error('SYNC_BATCH_LANE');
+      authorizeStation(station);
+      if(factory){
+        const pinned=(evidence:IntegrationPage['source'])=>evidence.kind==='verified-export'&&
+          evidence.source===factory.sourceDigest&&evidence.snapshot===factory.snapshotKey;
+        if(!pinned(page.source)||page.change!==null||page.observations.some(o=>!pinned(o.definition.source)||
+          o.definition.scope.station!==station)||page.documents.some(d=>d.lineage.station!==station||
+          !pinned(d.lineage.source)||(d.result.raw!==null&&!pinned(d.result.raw.source))))
+          throw Error('SYNC_FACTORY_EXPORT_EVIDENCE_MISMATCH');
+      }
       client=await pool.connect();
       await client.query('BEGIN');
-      const snapshot=await id(client,`INSERT INTO factory_v2.source_snapshot(source_id,snapshot_key,captured_at,kind,evidence_ref)
-        VALUES($1,$2,clock_timestamp(),'synthetic',$3) RETURNING snapshot_id id`,[sourceId,page.source.snapshot,page.source.source]);
+      // Each batch has a unique observation key. The certified archive SHA ties
+      // all pages to one immutable historical source.
+      const snapshotKey=factory?`verified:${factory.exportSha256}:${station}:${checkpoint.checkpoint_revision}`:page.source.snapshot;
+      const snapshot=await id(client,`INSERT INTO factory_v2.source_snapshot(source_id,snapshot_key,captured_at,kind,evidence_ref,snapshot_sha256)
+        VALUES($1,$2,clock_timestamp(),$3,$4,$5) RETURNING snapshot_id id`,[sourceId,snapshotKey,
+          factory?'verified-export':'synthetic',factory?.reference??page.source.source,factory?.exportSha256??null]);
       const deleteChange=page.change?.kind==='hard-delete'?page.change:null;
       const superseded=page.change?.kind==='superseded'?page.change:null;
       const expected=page.documents.length+(deleteChange||superseded?1:0);
@@ -313,9 +343,10 @@ export function createPostgresIntegration(pool:Pool,options:{sourceId:string;kin
       }
       if(deleteChange)await deleteHead(context,deleteChange);
       if(superseded)await quarantine(context,null,'source-event-superseded',superseded,superseded.sequence);
-      const cursor=lane==='historical'?{...page.next.historical,version:1,snapshotKey:page.source.snapshot}:null;
+      const cursor=lane==='historical'?{...page.next.historical,version:1,snapshotKey}:null;
       await client.query('SELECT factory_v2.finish_batch($1,$2,$3,$4,NULL,NULL,$5)',[batch,run,fence,cursor,page.next]);
       await hooks?.beforeCommit?.();
+      authorizeStation(station);
       await client.query('COMMIT');
       committed=true;
       await hooks?.afterCommit?.();

@@ -10,6 +10,15 @@ export const identitySql = `SELECT host(inet_server_addr()) AS host, inet_server
   WHERE r.rolname=current_user`;
 
 export const sql = {
+  'source-indexes': `WITH scoped AS (SELECT (row_number() OVER (ORDER BY c.relname, idx.relname))::int AS id,
+      c.relname AS relation, idx.relname AS index, i.indisvalid AS valid,
+      pg_catalog.pg_get_indexdef(i.indexrelid) AS definition
+    FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indrelid
+    JOIN pg_catalog.pg_class idx ON idx.oid=i.indexrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relname IN ('def_top','def_sheet','def_cluster','rep_top','rep_sheet','rep_cluster')
+    AND $1::int IN (893,1394,1389))
+    SELECT * FROM scoped WHERE id>$2::int ORDER BY id LIMIT $3::int`,
   forms: `SELECT /* forms */ def_top_id AS id, def_top_org AS original, rev_no AS revision,
    def_top_name AS name, public_status::text AS publication, deleted::text,
    sys_regist_time::text AS "registeredAt", sys_update_time::text AS "updatedAt",

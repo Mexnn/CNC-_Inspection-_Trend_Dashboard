@@ -27,3 +27,9 @@ Uninstall requires the common authorization and wrapper fields. It removes manag
 - The scripts resolve files relative to their release or from reviewed absolute paths. For relocation, supply the new immutable release path and re-enroll private state and target identity for the destination host.
 
 Isolated process lifecycle and authorization refusal are exercised without SCM registration. Actual wrapper/version interoperability, service-account ACLs, host startup, restart and rollback require the approved host and wrapper. [WinSW XML reference](https://github.com/winsw/winsw/blob/v3/docs/xml-config-file.md)
+
+## Current-host preflight
+
+Run `host-readiness.ps1` in PowerShell 7 for OS, Node, services, ports and resources. Supply `-Wrapper` and `-ExpectedWrapperSha256` once the WinSW binary is reviewed. The command reads its version and SHA without launching it. Supply approved absolute private paths with `-PrivateFiles` to check inheritance and broad access. Confirm the service account can read the release and private runtime state before registration.
+
+The CMD entry points resolve an operator-supplied `CNC_POWERSHELL7_EXE`, the standard PowerShell 7 installation, then the process PATH. Use the full reviewed `pwsh.exe` path in a local command session when PowerShell is available only in the Codex host PATH. The commands return exit code 2 if they cannot find PowerShell 7. [WinSW v3 command reference](https://github.com/winsw/winsw/blob/v3/docs/cli-commands.md)

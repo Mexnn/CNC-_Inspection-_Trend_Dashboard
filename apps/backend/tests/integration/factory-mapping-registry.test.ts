@@ -166,13 +166,14 @@ test('change proposals require reviewed correspondence and never activate a rele
   const moved={...first,clusterId:40,type:'InputNumeric',address:'D10'};
   const next=f.observe([moved,...f.fields.slice(2),{...first,clusterId:41}]);
   const options=[{before:first,after:moved,evidence:'reviewed cross-revision worksheet link',
-    beforeMeaning:{label:'old label',unit:'mm',semanticId:'old point'},
-    afterMeaning:{label:'new label',unit:'cm',semanticId:'different point'}}];
+    beforeMeaning:{label:'old label',unit:'mm',semanticId:'old point',specificationDigest:'a'.repeat(64),choiceOptions:[{code:'1',label:'OK'}]},
+    afterMeaning:{label:'new label',unit:'cm',semanticId:'different point',specificationDigest:'b'.repeat(64),choiceOptions:[{code:'1',label:'NG'}]}}];
   const unmatched=proposeDefinitionChange(old,next);
   assert.ok(unmatched.changes.some(change=>change.kinds.includes('removed')));
   const proposal=proposeDefinitionChange(old,next,options);
   assert.equal(proposal.status,'PROPOSED');
-  assert.ok(proposal.changes.some(change=>['renamed','type-changed','unit-changed','semantic-changed','moved']
+  assert.ok(proposal.changes.some(change=>['renamed','type-changed','unit-changed','semantic-changed','moved',
+    'specification-changed','choice-options-changed']
     .every(kind=>change.kinds.includes(kind as typeof change.kinds[number]))));
   assert.ok(proposal.changes.some(change=>change.kinds.includes('added')));
   assert.ok(proposal.changes.some(change=>change.kinds.includes('removed')));

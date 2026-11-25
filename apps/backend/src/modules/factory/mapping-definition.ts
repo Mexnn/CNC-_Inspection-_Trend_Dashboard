@@ -74,17 +74,24 @@ export function observationMatches(observation:DefinitionObservation,scope:FormS
     observation.source.source===source.source&&observation.source.snapshot===source.snapshot&&observation.source.kind===source.kind;
 }
 
-type Meaning = Readonly<{label:string|null;unit:string|null;semanticId:string|null}>;
+type Meaning = Readonly<{
+  label:string|null;unit:string|null;semanticId:string|null;
+  specificationDigest?:string;
+  choiceOptions?:readonly {code:string;label:string}[];
+}>;
 export type ReviewedCorrespondence = Readonly<{
   before:CellRef; after:CellRef; evidence:string;
   beforeMeaning?:Meaning; afterMeaning?:Meaning;
 }>;
-type ChangeKind = 'added'|'removed'|'renamed'|'moved'|'type-changed'|'unit-changed'|'semantic-changed'|'opaque-definition-change';
+type ChangeKind = 'added'|'removed'|'renamed'|'moved'|'type-changed'|'unit-changed'|'semantic-changed'|
+  'specification-changed'|'choice-options-changed'|'opaque-definition-change';
 export type DefinitionChange = Readonly<{
   kinds:readonly ChangeKind[]; before:CellRef|null; after:CellRef|null; evidence:string|null;
 }>;
 
 const differs = (a:string|null|undefined,b:string|null|undefined) => a!=null&&b!=null&&a!==b;
+const optionSignature=(options:Meaning['choiceOptions'])=>options===undefined?undefined:
+  JSON.stringify(options.map(({code,label})=>[code,label]).sort(([a],[b])=>a<b?-1:a>b?1:0));
 
 /** Reports structural differences. Only reviewed correspondence can assert semantic continuity or change. */
 export function proposeDefinitionChange(previous:Pick<DefinitionObservation,'scope'|'fields'|'fingerprints'>|null,next:DefinitionObservation,
@@ -104,6 +111,9 @@ export function proposeDefinitionChange(previous:Pick<DefinitionObservation,'sco
     if(differs(review?.beforeMeaning?.label,review?.afterMeaning?.label))kinds.push('renamed');
     if(differs(review?.beforeMeaning?.unit,review?.afterMeaning?.unit))kinds.push('unit-changed');
     if(differs(review?.beforeMeaning?.semanticId,review?.afterMeaning?.semanticId))kinds.push('semantic-changed');
+    if(differs(review?.beforeMeaning?.specificationDigest,review?.afterMeaning?.specificationDigest))kinds.push('specification-changed');
+    if(differs(optionSignature(review?.beforeMeaning?.choiceOptions),optionSignature(review?.afterMeaning?.choiceOptions)))
+      kinds.push('choice-options-changed');
     if(kinds.length)changes.push({kinds,before,after,evidence:review?.evidence??null});
     older.delete(fieldKey(before));
     newer.delete(fieldKey(after));

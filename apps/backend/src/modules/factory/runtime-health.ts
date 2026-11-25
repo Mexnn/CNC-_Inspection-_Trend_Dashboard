@@ -10,18 +10,20 @@ type HealthRow = {
   runtime_progress:Progress|null; quarantine:number; proposals:number; visible:number; covered:number;
 };
 
-export async function readSyntheticHealth(db:ReadDatabase,sourceId:string,now=Date.now()){
+export async function readFactoryRuntimeHealth<T extends 'synthetic'|'factory'>(db:ReadDatabase,sourceId:string,source:T,now=Date.now()){
   const rows=await db.query<HealthRow>(
-    "SELECT * FROM factory_v2.runtime_health WHERE source_id=$1::bigint AND source_kind='synthetic' ORDER BY station",[sourceId]);
+    'SELECT * FROM factory_v2.runtime_health WHERE source_id=$1::bigint AND source_kind=$2 ORDER BY station',[sourceId,source]);
   if(rows.length!==3)throw Error('SYNC_HEALTH_SCOPE');
   return {
-    source:'synthetic' as const,
+    source,
+    intervalMs:SYNC_INTERVAL_MS,
     stations:rows.map(row=>{
       const lastAttempt=row.last_attempt?.getTime()??null;
       const lastSuccess=row.last_success?.getTime()??null;
       const leaseValid=(row.lease_until?.getTime()??0)>now;
       const worker=row.worker_present?(row.active_run&&leaseValid?'processing':'ready'):'offline';
-      const connection=row.error_class==='unavailable'?'unavailable':lastSuccess===null?'unknown':
+      const exportOnly=source==='factory'&&!row.worker_present;
+      const connection=exportOnly?'unknown':row.error_class==='unavailable'?'unavailable':lastSuccess===null?'unknown':
         now-lastSuccess>2*SYNC_INTERVAL_MS?'stale':'reachable';
       const nextAttempt=lastAttempt!==null&&row.worker_present&&(!row.active_run||!leaseValid)
         ? new Date(Math.max(now,lastAttempt+retryDelay(row.retry_count))).toISOString():null;
@@ -34,3 +36,6 @@ export async function readSyntheticHealth(db:ReadDatabase,sourceId:string,now=Da
     }),
   };
 }
+
+export const readSyntheticHealth=(db:ReadDatabase,sourceId:string,now=Date.now())=>
+  readFactoryRuntimeHealth(db,sourceId,'synthetic',now);
