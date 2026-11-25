@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { Buffer } from 'node:buffer';
+import { isAbsolute } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 import pg from 'pg';
+import { readRuntimeEnv } from '../../config/central-config.mjs';
 import { loadCentralEnv } from '../../apps/backend/dist/config/load-env.js';
 import {
   assertRuntimeDatabaseIdentity, runtimeDatabaseIdentitySQL, validateConfig,
@@ -14,6 +16,18 @@ try{
   const env=loadCentralEnv();
   const config=validateConfig(env);
   const health=new URL(process.argv[2]);
+  const workerPath=process.argv[3];
+  if(!workerPath||!isAbsolute(workerPath))throw Error('SERVICE_SYNC_CONFIG_REQUIRED');
+  const worker=readRuntimeEnv(workerPath,{});
+  const webTarget=new URL(config.databaseUrl);
+  const workerTarget=new URL(worker.DATABASE_URL);
+  if(Object.keys(env).some(key=>key.startsWith('FACTORY_DB_')&&env[key])||
+    worker.FACTORY_SYNC_ENABLED!=='false'||worker.FACTORY_SYNC_INTERVAL_MS!=='15000'||
+    worker.JWT_ACCESS_SECRET||worker.CSRF_SIGNING_SECRET||worker.SHARED_LOGIN_PASSWORD_FILE||workerTarget.password||
+    workerTarget.hostname!==webTarget.hostname||(workerTarget.port||'5432')!==(webTarget.port||'5432')||
+    decodeURIComponent(workerTarget.pathname)!==decodeURIComponent(webTarget.pathname)||
+    decodeURIComponent(workerTarget.username)!==decodeURIComponent(webTarget.username))
+    throw Error('SERVICE_CREDENTIAL_SEPARATION');
   const password=readFileSync(config.passwordFile,'utf8');
   if(health.port!==String(config.port)||env.FACTORY_SYNC_ENABLED!=='false'||env.FACTORY_SYNC_INTERVAL_MS!=='15000'||
     !config.expectedDatabaseOwner||!config.expectedDatabaseMarker||!password||Buffer.byteLength(password)>72)

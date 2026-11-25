@@ -9,6 +9,8 @@ if ($PSVersionTable.PSVersion.Major -lt 7 -or $PSVersionTable.PSEdition -ne 'Cor
   throw 'SERVICE_POWERSHELL_7_REQUIRED'
 }
 $serviceIds = @('IReporterWeb','IReporterFactorySync')
+$syncId = 'IReporterFactorySync'
+$syncAccount = "NT SERVICE\$syncId"
 
 if ($Action -eq 'Check' -and -not $Apply) {
   foreach ($id in $serviceIds) {
@@ -67,7 +69,7 @@ function Publish-Manifest([string]$Id,[byte[]]$Content) {
   if ([IO.File]::Exists($path)) {[IO.File]::Replace($temporary,$path,$null)}
   else {[IO.File]::Move($temporary,$path)}
 }
-function New-Manifest([string]$Id,[string]$Entry,[string]$Arguments) {
+function New-Manifest([string]$Id,[string]$Entry,[string]$Arguments,[string]$EnvironmentFile,[string]$LogDirectory) {
   $escape = {param($value) [Security.SecurityElement]::Escape($value)}
   $definition = @"
 <service>
@@ -76,7 +78,7 @@ function New-Manifest([string]$Id,[string]$Entry,[string]$Arguments) {
   <executable>$(& $escape $node)</executable>
   <arguments>$(& $escape ('"'+ $Entry + '" ' + $Arguments))</arguments>
   <workingdirectory>$(& $escape $release)</workingdirectory>
-  <env name="CNC_ENV_FILE" value="$(& $escape $envFile)" />
+  <env name="CNC_ENV_FILE" value="$(& $escape $EnvironmentFile)" />
   <startmode>Automatic</startmode>
   <delayedAutoStart>true</delayedAutoStart>
   <onfailure action="restart" delay="15 sec" />
@@ -85,7 +87,7 @@ function New-Manifest([string]$Id,[string]$Entry,[string]$Arguments) {
   <depend>$(& $escape $approval.postgresService)</depend>
   <autoRefresh>false</autoRefresh>
   <serviceaccount><username>NT AUTHORITY\LocalService</username></serviceaccount>
-  <logpath>$(& $escape $serviceDir)</logpath>
+  <logpath>$(& $escape $LogDirectory)</logpath>
   <log mode="roll" />
 </service>
 "@
@@ -103,6 +105,8 @@ function Test-WebReady {
   throw 'SERVICE_WEB_READINESS_FAILED'
 }
 function Start-ManagedServices {
+  $sync = Get-InstallState $syncId
+  if ($sync.StartName -ine $syncAccount) {throw 'SERVICE_SYNC_IDENTITY_MISMATCH'}
   if (Get-NetTCPConnection -LocalPort $healthUrl.Port -State Listen -ErrorAction SilentlyContinue) {
     throw 'SERVICE_WEB_PORT_IN_USE'
   }
@@ -133,6 +137,10 @@ try {
   $release = Get-ReviewedPath $approval.releaseDirectory 'Directory'
   $node = Get-ReviewedPath $approval.nodeExecutable 'File'
   $envFile = Get-ReviewedPath $approval.envFile 'File'
+  $syncEnvFile = Get-ReviewedPath $approval.syncEnvFile 'File'
+  if ($envFile -ieq $syncEnvFile) {throw 'SERVICE_ENV_FILES_MUST_DIFFER'}
+  $webLogs = Get-ReviewedPath (Join-Path $serviceDir 'logs-web') 'Directory'
+  $syncLogs = Get-ReviewedPath (Join-Path $serviceDir 'logs-sync') 'Directory'
   $healthUrl = [Uri]$approval.healthUrl
   if (-not $healthUrl.IsAbsoluteUri -or $healthUrl.Host -ne '127.0.0.1' -or
       $healthUrl.Scheme -ne 'http' -or $healthUrl.PathAndQuery -ne '/health/live' -or
@@ -145,12 +153,15 @@ try {
   $priorEnv = $env:CNC_ENV_FILE
   try {
     $env:CNC_ENV_FILE = $envFile
-    & $node (Join-Path $release 'deployment/windows/service-readiness.mjs') $healthUrl.AbsoluteUri
+    & $node (Join-Path $release 'deployment/windows/service-readiness.mjs') $healthUrl.AbsoluteUri $syncEnvFile
     if ($LASTEXITCODE -ne 0) {throw 'SERVICE_DEPENDENCY_READINESS_FAILED'}
   } finally {$env:CNC_ENV_FILE = $priorEnv}
   $manifests = @{
-    IReporterWeb = (New-Manifest 'IReporterWeb' $webEntry '--built-web')
-    IReporterFactorySync = (New-Manifest 'IReporterFactorySync' $syncEntry '--service')
+    IReporterWeb = (New-Manifest 'IReporterWeb' $webEntry '--built-web' $envFile $webLogs)
+    IReporterFactorySync = (New-Manifest $syncId $syncEntry '--service' $syncEnvFile $syncLogs)
+  }
+  if ($existing[$syncId] -and $existing[$syncId].StartName -ine $syncAccount) {
+    throw 'SERVICE_ACCOUNT_CHANGE_REQUIRES_REINSTALL'
   }
   if ($Action -eq 'Install') {
     if ($existing.IReporterWeb -and $existing.IReporterFactorySync) {
@@ -172,6 +183,12 @@ try {
         $rendered.Add($id)
         Invoke-ServiceHost $id 'install'
         $installed.Add($id)
+        if ($id -eq $syncId) {
+          # WinSW registers under LocalService. Bind the passwordless virtual
+          # account in SCM before the wrapper is allowed to start.
+          & (Join-Path $env:SystemRoot 'System32/sc.exe') config $syncId 'obj=' $syncAccount
+          if ($LASTEXITCODE -ne 0) {throw 'SERVICE_SYNC_IDENTITY_CONFIGURATION_FAILED'}
+        }
       }
       Start-ManagedServices
     } catch {

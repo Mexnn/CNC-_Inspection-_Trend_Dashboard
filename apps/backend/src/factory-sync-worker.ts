@@ -19,10 +19,16 @@ process.once('SIGINT',()=>stop.abort());
 if(process.send)process.on('message',message=>{if(message==='shutdown')stop.abort();});
 
 async function main() {
-  const [mode,configPath]=process.argv.slice(2);
+  const [mode,configPath,fixtureAction,...extra]=process.argv.slice(2);
   if(mode==='--recurring-fixture'){
-    if(!configPath)throw Error('SYNC_FIXTURE_CONFIGURATION');
-    await runHistoricalWorker(stop.signal,JSON.parse(readFileSync(configPath,'utf8')));
+    if(!configPath||extra.length||(fixtureAction!==undefined&&fixtureAction!=='--backfill'))
+      throw Error('SYNC_FIXTURE_CONFIGURATION');
+    await runHistoricalWorker(stop.signal,JSON.parse(readFileSync(configPath,'utf8')),fixtureAction==='--backfill'?'backfill':'service');
+    return;
+  }
+  if(mode==='--backfill'){
+    if(configPath!==undefined)throw Error('SYNC_BACKFILL_MACHINE_ENROLLMENT_REQUIRED');
+    await runHistoricalWorker(stop.signal,undefined,'backfill');
     return;
   }
   if(mode!=='--synthetic'){

@@ -24,7 +24,7 @@ export interface FactoryTransport {
   end():Promise<void>;
 }
 type RecurringDependencies = { policy:RecurringPolicy; policySha256:string; sourcePinSha256:string;
-  admit:(plan:RecurringRoundPlan)=>{release:()=>void}; expectedSourceMarker?:string; };
+  admit:(plan:RecurringRoundPlan)=>{release:()=>void}; expectedSourceMarker?:string; historicalBackfill?:boolean; };
 type FactoryDependencies = { config?:typeof loadCentralEnv; connect?:(options:ClientConfig)=>FactoryTransport; auditBudget?:AuditBudget;
   recurring?:RecurringDependencies };
 type Identity = FactoryPin & { login:string; tls:boolean|null; read_only:string; token:string; marker?:string|null };
@@ -132,9 +132,10 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
              decodeURIComponent(website.pathname.slice(1))===expected.database)fail('WEBSITE_TARGET');
         }
       }catch(error){throw safeError(error,'CONFIGURATION');}
+      const syncEnabled=recurring&&!deps.recurring?.historicalBackfill?'true':'false';
       if(env.FACTORY_DB_HOST!==expected.host||Number(env.FACTORY_DB_PORT)!==expected.port||
         env.FACTORY_DB_NAME!==expected.database||env.FACTORY_DB_USER!==expected.user||
-        !env.FACTORY_DB_PASSWORD||env.FACTORY_SYNC_ENABLED!==(recurring?'true':'false')||env.FACTORY_SYNC_INTERVAL_MS!=='15000')
+        !env.FACTORY_DB_PASSWORD||env.FACTORY_SYNC_ENABLED!==syncEnabled||env.FACTORY_SYNC_INTERVAL_MS!=='15000')
         fail('PIN_OR_CONFIG');
       const pinKey=factoryPinDigest(expected);
       const leaseKey=pinKey+'|'+approval.reference;

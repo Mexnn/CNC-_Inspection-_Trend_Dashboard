@@ -2,7 +2,7 @@
 
 `Check_System.cmd` reads the two Windows service states. `service-plan.ps1` prints the build and runtime plan. `Install_System.cmd`, `Update_System.cmd` and `Uninstall_Services.cmd` require an elevated operator, `-Apply`, and a separately approved `-AuthorizationFile`. Use PowerShell 7.
 
-The installer targets the WinSW v3 XML contract and requires a reviewed local wrapper binary. It verifies the wrapper SHA-256 and refuses collisions with unrelated services. Prepare a restricted service directory and grant the approved LocalService account read access to the immutable release and private runtime state, and write access only to runtime storage and log directories. The release contains Node build output, its dependencies and the deployment scripts. Keep credentials out of the manifests and arguments.
+The installer targets the WinSW v3 XML contract and requires a reviewed local wrapper binary. It verifies the wrapper SHA-256 and refuses collisions with unrelated services. Prepare a restricted service directory and distinct private configuration for the Web and Sync identities. The release contains Node build output, its dependencies and the deployment scripts. Keep credentials out of the manifests and arguments.
 
 ## Authorization file
 
@@ -13,7 +13,7 @@ Provide the reviewed values for the exact host and operation. Store the file wit
 | `scope` | `Sec310-reviewed-service-application` |
 | `machine`, `action`, `reference`, `expiresAt` | Host name, exact operation, approval reference and ISO 8601 expiry |
 | `wrapper`, `wrapperSha256`, `serviceDirectory` | Absolute wrapper path, reviewed SHA-256 and existing approved configuration/log directory |
-| `releaseDirectory`, `nodeExecutable`, `envFile` | Absolute paths for the immutable release, approved Node executable and enrolled private website configuration |
+| `releaseDirectory`, `nodeExecutable`, `envFile`, `syncEnvFile` | Absolute paths for the immutable release, approved Node executable, private Web configuration and separate private Sync configuration |
 | `postgresService`, `healthUrl` | Existing PostgreSQL service name and loopback Web URL ending in `/health/live` |
 
 Uninstall requires the common authorization and wrapper fields. It removes managed registrations and generated service XML after the service stops. Database, private state and logs are retained.
@@ -22,7 +22,7 @@ Uninstall requires the common authorization and wrapper fields. It removes manag
 
 - `IReporterWeb` starts the built React site and API on one origin. It validates the pinned Website database identity before listening. Its current managed User Import Worker remains distinct.
 - `IReporterFactorySync` is an independent process. The approved real configuration keeps `FACTORY_SYNC_ENABLED=false` and `FACTORY_SYNC_INTERVAL_MS=15000`. The process waits in disabled mode without opening a source connection. A separate synthetic-only entry mode uses disposable PostgreSQL instances for runtime QA.
-- Both manifests use delayed automatic startup, an existing PostgreSQL dependency, automatic restart on failure, and a 45-second graceful stop timeout. The installer preflights the built site and checks PostgreSQL in a READ ONLY transaction. It checks the Web listen port and polls loopback readiness before starting the Sync service.
+- Both manifests use delayed automatic startup, an existing PostgreSQL dependency, automatic restart on failure, and a 45-second graceful stop timeout. The installer preflights the built site and checks PostgreSQL in a READ ONLY transaction. It checks the Web listen port and polls loopback readiness before starting the Sync service. The Sync registration uses the virtual account `NT SERVICE\IReporterFactorySync`, assigned through SCM before startup. Web and its managed User Import Worker use LocalService.
 - Stage an update in a separate release directory. Update stops the old processes, switches both manifests and starts the new release. On failure it restores the old manifests and their prior running/stopped states. Retain the prior release through review. A changed PostgreSQL service dependency requires a separately reviewed reinstall.
 - The scripts resolve files relative to their release or from reviewed absolute paths. For relocation, supply the new immutable release path and re-enroll private state and target identity for the destination host.
 
@@ -44,7 +44,7 @@ The current executable real-mode candidate scans historical Forms in CENTER → 
 
 ### PowerShell 7 / WinSW
 
-If the host shell does not find PowerShell 7, use the exact administrator-reviewed existing absolute executable path (do not change machine PATH). In a CMD session: `set "CNC_POWERSHELL7_EXE=<reviewed absolute path to pwsh.exe>"`, then run `Check_System.cmd`. The placeholder must be replaced by an actual reviewed path. If it is not installed, the administrator must arrange approved installation; the installer does not download or elevate automatically. From that reviewed PowerShell, run `host-readiness.ps1 -Wrapper <reviewed WinSW path> -ExpectedWrapperSha256 <reviewed SHA256> -PrivateFiles <approved private paths>`. Verify the exact account and ACLs separately; the existing LocalService manifests share an OS identity, so the approved least-privilege design must review separation of writer secret access before real activation. Do not treat the current account choice as a completed credential-isolation proof. PostgreSQL, ports, Web readiness and rollback remain existing checks. Actual SCM install/update/boot/recovery still require reviewed host authorization and WinSW interoperability. No Docker changes.
+If the host shell does not find PowerShell 7, set `CNC_POWERSHELL7_EXE` to the administrator-reviewed absolute `pwsh.exe` path for the operator session and run `Check_System.cmd`. From that PowerShell, run `host-readiness.ps1 -Wrapper <reviewed WinSW path> -ExpectedWrapperSha256 <reviewed SHA256> -PrivateFiles <approved private paths>`. The administrator verifies WinSW interoperability, exact SCM identity, ACLs, boot, restart and rollback under the reviewed host authorization.
 
 
 ## Sec321 completion corrections
@@ -62,4 +62,10 @@ $env:CNC_POWERSHELL7_EXE = $reviewedPwshPath
 & $env:CNC_POWERSHELL7_EXE -NoProfile -File .\deployment\windows\host-readiness.ps1 -Wrapper $reviewedWinSW -ExpectedWrapperSha256 $reviewedWinSWSha -PrivateFiles $approvedPrivatePaths
 & .\deployment\windows\Install_System.cmd -Apply -AuthorizationFile $reviewedInstallAuthorization
 ```
-Only execute the final command when the existing Sec310 host/application approval and administrator prerequisites have actually passed. Use the corresponding reviewed authorization for Update_System.cmd or Uninstall_Services.cmd; do not reuse an authorization for another operation. Current LocalService manifests require reviewed isolation of Web and Worker secret access before activation; no change of SCM or accounts is performed by this correction. No Docker work.
+Only execute the final command after the existing Sec310 host/application approval and administrator prerequisites pass. Use the corresponding reviewed authorization for Update_System.cmd and Uninstall_Services.cmd.
+
+## Sec322 credential separation
+
+Provision `logs-web` and `logs-sync` in the approved service directory. Give each identity write access to its own log and runtime locations. Keep the manifests and immutable release administrator-controlled. The Web configuration retains its enrolled Website and authentication settings. Keep Factory credentials in the Sync configuration. Its `DATABASE_URL` carries only the matching Website endpoint, database and login for identity checks, with an empty password. The Writer credential stays in the existing Registry64-enrolled private file for the Sync identity. Preflight requires `false/15000` in both configurations and rejects shared credentials. Before activation, verify that the installed Web identity cannot read the Sync configuration or Writer secret. An existing shared-account Sync service requires an approved reinstall to change its SCM identity. [Windows virtual service accounts](https://learn.microsoft.com/windows/security/identity-protection/access-control/service-accounts) · [SCM account configuration](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-changeserviceconfigw)
+
+For an approved pre-activation historical backfill, use the protected Sync configuration and existing `RecurringRuntime` enrollment with the compiled `factory-sync-worker.js --backfill` entry. This invocation requires `false/15000` and no caller-supplied enrollment path. It reuses source admission, the station order and the Writer fence, then exits at the historical scan boundary. Verify completeness and reconcile the observed snapshot separately before advancing to service installation or activation.

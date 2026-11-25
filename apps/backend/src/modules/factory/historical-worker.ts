@@ -50,13 +50,15 @@ async function assertDestination(client:PoolClient,pin:Endpoint){
  * existing loopback/marker gate and never load production credentials. */
 export async function runHistoricalWorker(signal:AbortSignal,fixture?:{
   enrollment:unknown; source:FixtureEndpoint;destination:FixtureEndpoint;
-}){
+}, mode:'service'|'backfill'='service'){
+  const oneShot=mode==='backfill';
+  const syncEnabled=oneShot?'false':'true';
   const env:Record<string,string|undefined>=fixture?{
-    FACTORY_SYNC_ENABLED:'true',FACTORY_SYNC_INTERVAL_MS:'15000',
+    FACTORY_SYNC_ENABLED:syncEnabled,FACTORY_SYNC_INTERVAL_MS:'15000',
     FACTORY_DB_HOST:fixture.source.host,FACTORY_DB_PORT:String(fixture.source.port),
     FACTORY_DB_NAME:fixture.source.database,FACTORY_DB_USER:fixture.source.user,FACTORY_DB_PASSWORD:fixture.source.password,
-  }:loadCentralEnv(true);
-  if(env.FACTORY_SYNC_ENABLED!=='true'||env.FACTORY_SYNC_INTERVAL_MS!=='15000'||signal.aborted)
+  }:loadCentralEnv(!oneShot);
+  if(env.FACTORY_SYNC_ENABLED!==syncEnabled||env.FACTORY_SYNC_INTERVAL_MS!=='15000'||signal.aborted)
     throw Error('LIVE_SYNC_NOT_APPROVED');
   if(fixture){validateEndpoint(fixture.source,'source');validateEndpoint(fixture.destination,'destination');}
   const e=enrollment.parse(fixture?.enrollment??readMachineRecurringEnrollment());
@@ -101,7 +103,7 @@ export async function runHistoricalWorker(signal:AbortSignal,fixture?:{
   const admit=createRecurringAdmission({auditJournalPath:e.audit.journalPath,auditJournalIdentity:e.audit.journalIdentity,
     journalPath:r.journalPath,journalIdentity:r.journalIdentity,sourcePinSha256:pin});
   const reader=createFactoryReader(r.source,{config:()=>env,recurring:{policy:p,policySha256:r.policySha256,
-    sourcePinSha256:pin,admit,expectedSourceMarker:fixture?.source.marker}});
+    sourcePinSha256:pin,admit,expectedSourceMarker:fixture?.source.marker,historicalBackfill:oneShot}});
   const pool=new Pool({host:dest.host,port:dest.port,database:dest.database,user:dest.user,password,
     ssl:dest.tls?{rejectUnauthorized:true}:false,max:3,connectionTimeoutMillis:2500,statement_timeout:5000,
     query_timeout:6000,application_name:fixture?'ireporter_recurring_fixture':'ireporter_historical_worker'});
@@ -128,8 +130,17 @@ export async function runHistoricalWorker(signal:AbortSignal,fixture?:{
         nextSourceStartMs:()=>admit.nextStartMs(p.minimumRoundSpacingMs),
         onError:code=>process.stdout.write('HISTORICAL_WORKER_RETRY '+code+'\n')});
       process.stdout.write('HISTORICAL_WORKER_READY\n');
-      await runSyncRuntime(runtime,stop.signal,(result,started)=>
-        process.stdout.write('HISTORICAL_WORKER_TICK '+result+' '+Math.round(started)+'\n'),p.minimumRoundSpacingMs);
+      const controller=oneShot?{tick:async (signal?:AbortSignal)=>{
+        if(Date.now()>=p.reviewByMs)throw Error('SYNC_BACKFILL_WINDOW_EXPIRED');
+        return runtime.tick(signal);
+      }}:runtime;
+      await runSyncRuntime(controller,stop.signal,(result,started)=>{
+        process.stdout.write('HISTORICAL_WORKER_TICK '+result+' '+Math.round(started)+'\n');
+        if(oneShot&&result==='awaiting-evidence'){
+          process.stdout.write('HISTORICAL_BACKFILL_SCAN_COMPLETE '+p.stations.join(',')+'\n');
+          stop.abort();
+        }
+      },p.minimumRoundSpacingMs);
       if(stop.signal.reason instanceof Error&&stop.signal.reason.name!=='AbortError')throw stop.signal.reason;
     }finally{leader.release(true);}
   }finally{signal.removeEventListener('abort',abort);await pool.end();}
