@@ -12,8 +12,9 @@ import { createUserStore } from './modules/users/store.js';
 import { usersRouter } from './modules/users/router.js';
 import { dashboardRouter } from './modules/dashboard/router.js';
 import { createImportedFactorySource, isDevelopmentFactoryWebsite } from './modules/dashboard/factory-imported-source.js';
-import { createSyntheticDashboardSource } from './modules/dashboard/factory-v2-source.js';
-import { readSyntheticHealth } from './modules/factory/runtime-health.js';
+import { createFactoryDashboardCandidate, createSyntheticDashboardSource, openReleasedFactoryDashboard } from './modules/dashboard/factory-v2-source.js';
+import { readMachineDashboardRelease } from './modules/factory/audit-enrollment.js';
+import { readFactoryRuntimeHealth, readSyntheticHealth } from './modules/factory/runtime-health.js';
 import type { ReadDatabase } from './modules/dashboard/contracts.js';
 import { userImportTemplateRouter } from './modules/user-import/template.js';
 import { systemErrorsRouter } from './modules/system-errors/router.js';
@@ -31,7 +32,7 @@ import { runtimeFingerprint } from '../../../config/central-config.mjs';
 
 let startupStep = 'configuration';
 async function main() {
-  const env = loadCentralEnv();
+  const env = loadCentralEnv(true);
   const incidentSpool = createIncidentSpool(env.CNC_ERROR_SPOOL_DIRECTORY);
   process.once('uncaughtExceptionMonitor', () => {
     incidentSpool.enqueueFatalSync({source:'backend',severity:'critical',errorCode:'BACKEND_UNCAUGHT_EXCEPTION'});
@@ -46,12 +47,16 @@ async function main() {
   const identity = await db.$queryRawUnsafe<DatabaseIdentity[]>(runtimeDatabaseIdentitySQL);
   const syntheticOption=process.argv.find(arg=>arg.startsWith('--synthetic-source-id='));
   const syntheticId=syntheticOption?.slice('--synthetic-source-id='.length);
+  const factoryFixtureOption=process.argv.find(arg=>arg.startsWith('--factory-fixture-source-id='));
+  const factoryFixtureId=factoryFixtureOption?.slice('--factory-fixture-source-id='.length);
+  const fixtureId=syntheticId??factoryFixtureId;
   try {
     assertRuntimeDatabaseIdentity(identity[0], config);
-    if(syntheticOption){
+    if(syntheticOption||factoryFixtureOption){
+      if(syntheticOption&&factoryFixtureOption)throw Error('SYNTHETIC_WEBSITE_IDENTITY_REQUIRED');
       const url=new URL(config.databaseUrl);
       const token=/^phase03_fixture_([a-f0-9]{16})$/.exec(identity[0]?.db??'')?.[1];
-      if(!syntheticId||!/^[1-9][0-9]{0,8}$/.test(syntheticId)||!token||url.hostname!=='127.0.0.1'||
+      if(!fixtureId||!/^[1-9][0-9]{0,8}$/.test(fixtureId)||!token||url.hostname!=='127.0.0.1'||
         !url.port||url.port==='55438'||config.apiBindHost!=='127.0.0.1'||env.NODE_ENV!=='test'||
         identity[0]?.marker!=='isolated-phase03:'+token||identity[0]?.username!=='synthetic_web')
         throw Error('SYNTHETIC_WEBSITE_IDENTITY_REQUIRED');
@@ -81,12 +86,20 @@ async function main() {
       return tx.$queryRawUnsafe<T[]>(sql, ...values);
     }, {maxWait:1_000, timeout:7_500}),
   };
-  const factoryImport = syntheticId ? createSyntheticDashboardSource(dashboardDb,syntheticId)
+  // Normal built-Web startup consumes the existing machine-protected station release;
+  // no Factory connection and no fixture flag are needed in the released route.
+  const releaseValue=process.argv.includes('--built-web')&&!fixtureId?readMachineDashboardRelease():null;
+  const released=releaseValue===null?undefined:await openReleasedFactoryDashboard(dashboardDb,releaseValue);
+  const fixtureFactory= factoryFixtureId ? createFactoryDashboardCandidate(dashboardDb,{
+    scope:'factory-dashboard-cutover',sourceId:factoryFixtureId,reference:'isolated-runtime-fixture-only',stations:['center','arm','boom']}) : undefined;
+  const factoryImport = fixtureFactory ? {...fixtureFactory,status:async()=>({...await fixtureFactory.status(),fixture:true as const})}
+    : released ?? (syntheticId ? createSyntheticDashboardSource(dashboardDb,syntheticId)
     : isDevelopmentFactoryWebsite(env.NODE_ENV, config.databaseUrl, config.expectedDatabaseMarker)
-    ? createImportedFactorySource(dashboardDb) : undefined;
+    ? createImportedFactorySource(dashboardDb) : undefined);
   const errors=createSystemErrorRepository(db);
   const systemHealth={...errors,overview:async()=>({...await errors.overview!(),
-    factorySync:syntheticId?await readSyntheticHealth(dashboardDb,syntheticId):{source:'disabled' as const,stations:[]}})};
+    factorySync:factoryFixtureId?{...await readFactoryRuntimeHealth(dashboardDb,factoryFixtureId,'factory'),fixture:true as const}:
+      released?(await released.status()).health:syntheticId?await readSyntheticHealth(dashboardDb,syntheticId):{source:'disabled' as const,stations:[]}})};
   const app = createApp([userImportRouter(config, auth.lookup, imports), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, dashboardDb, undefined, undefined, undefined, factoryImport), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, systemHealth), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, trustedProxyIps: config.trustedProxyIps, builtWebRoot: process.argv.includes('--built-web') ? fileURLToPath(new URL('../../frontend/dist/', import.meta.url)) : undefined });
   app.locals.systemIncidentWriter = incidentWriter;
   startupStep = 'http-listener';

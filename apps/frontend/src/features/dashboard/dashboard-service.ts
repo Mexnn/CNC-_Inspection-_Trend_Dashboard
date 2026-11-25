@@ -47,7 +47,7 @@ export function createDashboardService(fetcher:typeof fetch=fetch) {
   return envelope.data;
  }
  return {
-  previewStatus:(signal:AbortSignal)=>get<{available:boolean;primary?:boolean;source?:'synthetic';stations:Record<SectionId,{captured_at:string|null;displayed:number;retrieved?:number;quarantined:number;engineering_approved?:false}>|null}>('preview-status',{},signal),
+  previewStatus:(signal:AbortSignal)=>get<{available:boolean;primary?:boolean;source?:'synthetic'|'factory';fixture?:boolean;stations:Record<SectionId,{captured_at:string|null;displayed:number;retrieved?:number;quarantined:number;engineering_approved?:false}>|null}>('preview-status',{},signal),
   sections:async(signal:AbortSignal)=>(await get<{sections:Section[]}>('sections',{scope:'core'},signal)).sections,
   boomAvailability:async(signal:AbortSignal)=>(await get<{available:boolean}>('boom-availability',{},signal)).available===true,
   live:(section:SectionId,signal:AbortSignal)=>get<LiveSnapshot>('live',{section},signal),

@@ -55,7 +55,7 @@ export function App({ service = accountService }: { service?: AccountService }) 
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [dashboardOpen, setDashboardOpen] = useState(true);
-  const [previewStatus,setPreviewStatus]=useState<{available:boolean;synthetic:boolean;capturedAt:string|null;counts:string|null}|false|null>(null);
+  const [previewStatus,setPreviewStatus]=useState<{available:boolean;synthetic:boolean;runtime:boolean;fixture:boolean;capturedAt:string|null;counts:string|null}|false|null>(null);
   const [page, setPage] = useState<'live' | 'dashboard' | 'distribution' | 'users' | 'import-history' | 'import-detail' | 'system-errors'>('live');
   const [importOpen, setImportOpen] = useState(false);
   const [resumeBatch, setResumeBatch] = useState<Batch | undefined>();
@@ -63,17 +63,21 @@ export function App({ service = accountService }: { service?: AccountService }) 
   useEffect(()=>{if(!session){setPreviewStatus(null);return;}
     const controller=new AbortController();
     let timer:ReturnType<typeof setTimeout>|undefined;
-    let synthetic=false;
+    let synthetic=false,runtime=false,fixture=false,retry=false;
     const refresh=()=>void dashboardService.previewStatus(controller.signal).then(result=>{
       if(controller.signal.aborted)return;
       const groups=result.stations;
+      retry=false;
       if(!result.primary){setPreviewStatus(false);return;}
       synthetic=result.source==='synthetic';
-      setPreviewStatus({available:result.available,synthetic,capturedAt:groups?.center?.captured_at??null,
+      runtime=result.source==='factory';
+      fixture=result.fixture===true;
+      setPreviewStatus({available:result.available,synthetic,runtime,fixture,capturedAt:groups?.center?.captured_at??null,
         counts:groups?(['center','arm','boom'] as const).map(s=>s.toUpperCase()+' '+(groups[s]?.displayed??0)).join(' · '):null});
     }).catch(()=>{
-      if(!controller.signal.aborted)setPreviewStatus(synthetic?{available:false,synthetic,capturedAt:null,counts:null}:null);
-    }).finally(()=>{if(synthetic&&!controller.signal.aborted)timer=setTimeout(refresh,15000);});
+      retry=true;
+      if(!controller.signal.aborted)setPreviewStatus((synthetic||runtime)?{available:false,synthetic,runtime,fixture,capturedAt:null,counts:null}:null);
+    }).finally(()=>{if((synthetic||runtime||retry)&&!controller.signal.aborted)timer=setTimeout(refresh,15000);});
     refresh();
     return()=>{controller.abort();clearTimeout(timer);};
   },[session?.user_id]);
@@ -180,6 +184,7 @@ export function App({ service = accountService }: { service?: AccountService }) 
         <span role="status" style={{fontSize:'12px'}}>
           {previewStatus.synthetic
            ? 'ข้อมูลสังเคราะห์ · '+(previewStatus.available?(previewStatus.counts??''):'ยังไม่มีผลซิงก์ล่าสุด')
+           : previewStatus.runtime ? 'Factory Runtime · '+(previewStatus.fixture?'ข้อมูลทดสอบแยก (ไม่ใช่ Live) · ':'')+(previewStatus.available?(previewStatus.counts??''):'ยังไม่มีผลซิงก์ล่าสุด')+' · ตรวจสอบสถานะใน System Health'
            : previewStatus.available
            ? 'One-time Factory Import · '+(previewStatus.capturedAt?new Date(previewStatus.capturedAt).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'}):'')
               +' · '+(previewStatus.counts??'')+' · Technical Preview'

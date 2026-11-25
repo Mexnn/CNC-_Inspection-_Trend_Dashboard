@@ -111,11 +111,15 @@ export function isManagedConfiguration(filename) {
   return existsSync(filename) && websiteKeys.some((key) => Object.hasOwn(readSettings(filename), key));
 }
 
-function factorySettings(env) {
+function factorySettings(env, allowFactorySync = false) {
   if (factoryKeys.some((key) => env[key])) databaseSettings(env, 'FACTORY_DB_');
   const SYNC_ENABLED = env.FACTORY_SYNC_ENABLED ?? 'false';
   const SYNC_INTERVAL = env.FACTORY_SYNC_INTERVAL_MS ?? '15000';
-  if (SYNC_ENABLED !== 'false') throw new Error('FACTORY_SYNC_ENABLED must be false in Phase 00');
+  if (SYNC_ENABLED !== 'false' && !(allowFactorySync && SYNC_ENABLED === 'true')) throw new Error('FACTORY_SYNC_ENABLED must be false in Phase 00');
+  if (SYNC_ENABLED === 'true') {
+    databaseSettings(env, 'FACTORY_DB_');
+    if (SYNC_INTERVAL !== '15000') throw new Error('Factory runtime requires the reviewed 15000ms interval');
+  }
   if (!/^\d+$/.test(SYNC_INTERVAL) || !Number.isSafeInteger(Number(SYNC_INTERVAL)) || Number(SYNC_INTERVAL) < 1) {
     throw new Error('Invalid FACTORY_SYNC_INTERVAL_MS; expected a positive integer');
   }
@@ -169,7 +173,7 @@ function readState(filename) {
   }
 }
 
-export function readRuntimeEnv(filename = process.env.CNC_ENV_FILE ?? defaultEnvFile, overrides = process.env) {
+export function readRuntimeEnv(filename = process.env.CNC_ENV_FILE ?? defaultEnvFile, overrides = process.env, { allowFactorySync = false } = {}) {
   const file = readSettings(filename);
   const hasWebsiteFields = websiteKeys.some((key) => Object.hasOwn(file, key));
   if (!hasWebsiteFields) {
@@ -179,11 +183,11 @@ export function readRuntimeEnv(filename = process.env.CNC_ENV_FILE ?? defaultEnv
     for (const key of ['DATABASE_URL', ...primaryKeys, ...authKeys]) {
       if (overrides[key] !== undefined && overrides[key] !== file[key]) throw new Error('Conflicting configuration override: ' + key);
     }
-    return { ...env, ...factorySettings(env) };
+    return { ...env, ...factorySettings(env, allowFactorySync) };
   }
 
   const db = databaseSettings(file, 'WEBSITE_DB_');
-  const sync = factorySettings(file);
+  const sync = factorySettings(file, allowFactorySync);
   const state = readState(filename);
   if (targetKey(db) !== state.target) throw new Error('Website target differs from its approved enrollment');
   const url = composeUrl(db, state.query);

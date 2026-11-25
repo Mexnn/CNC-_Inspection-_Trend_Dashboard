@@ -6,10 +6,11 @@ type SyncStationHealth={
  station:'center'|'arm'|'boom'; worker:'processing'|'ready'|'offline'; connection:'unavailable'|'unknown'|'stale'|'reachable';
  lastAttempt:string|null; lastSuccess:string|null; nextAttempt:string|null; caughtUp:boolean|null;
  freshness:'disabled'|'unknown'|'error'|'stale'|'catching-up'|'fresh'; retryCount:number; quarantine:number;
+ phase?:'historical'|'awaiting-evidence'|'incremental'|'caught-up'|'unknown';
  mappingProposals:number; coverage:{verified:number;total:number};
 };
 export type SystemHealthOverview={total:number;attention:number;routine_auth:number;critical:number;checked_at:string;services:{backend:'responding'|'unknown';database:'responding'|'unknown';worker:'ready'|'not_ready'|'unknown'};sample_size:number;patterns:{error_code:string;source:string;path:string|null;count:number;category:string;priority:'context'|'review'|'urgent'}[];
- factorySync?:{source:'synthetic'|'disabled';stations:SyncStationHealth[]}};
+ factorySync?:{source:'synthetic'|'factory'|'disabled';fixture?:boolean;stations:SyncStationHealth[]}};
 export class ReportError extends Error {constructor(public readonly status:number,public readonly code:string){super('ไม่สามารถโหลดรายงาน System Errors ได้ กรุณาลองอีกครั้ง');}}
 async function get<T>(path:string,params?:Record<string,string>,signal?:AbortSignal):Promise<T>{
  const query=new URLSearchParams(params),url=path+(query.size?'?'+query:'');

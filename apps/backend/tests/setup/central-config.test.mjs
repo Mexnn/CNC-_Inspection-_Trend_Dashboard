@@ -94,3 +94,15 @@ test('migration preserves passwords, security settings and all 12 keys', () => {
   assert.equal(repinned.DB_EXPECTED_MARKER, 'independently-approved-new-marker');
   assert.equal(repinned.JWT_ACCESS_SECRET, existing.JWT_ACCESS_SECRET);
 });
+
+test('enabled Factory config is parsed only by an explicit runtime caller, not audit/setup',()=>{
+  const {filename}=fixture();
+  const settings={DATABASE_URL:composeWebsiteUrl(website),FACTORY_DB_HOST:'factory.test',FACTORY_DB_PORT:'5432',
+    FACTORY_DB_NAME:'factory',FACTORY_DB_USER:'fixture',FACTORY_DB_PASSWORD:'fixture-password',
+    FACTORY_SYNC_ENABLED:'true',FACTORY_SYNC_INTERVAL_MS:'15000'};
+  writePrivateFile(filename,Object.entries(settings).map(([k,v])=>k+'='+v).join('\n'));
+  assert.throws(()=>readRuntimeEnv(filename,{}),/must be false/);
+  assert.equal(readRuntimeEnv(filename,{}, {allowFactorySync:true}).FACTORY_SYNC_ENABLED,'true');
+  writeFileSync(filename,Object.entries({...settings,FACTORY_SYNC_INTERVAL_MS:'1'}).map(([k,v])=>k+'='+v).join('\n'));
+  assert.throws(()=>readRuntimeEnv(filename,{}, {allowFactorySync:true}),/15000/);
+});

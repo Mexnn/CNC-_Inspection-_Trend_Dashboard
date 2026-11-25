@@ -33,7 +33,9 @@ export function requireSession(config: AccessConfig, lookup: SessionLookup) {
       response.locals.user = user;
       response.locals.sessionId = claims.sessionId;
       next();
-    } catch {
+    } catch (error) {
+      const code=error&&typeof error==='object'&&'code' in error&&typeof error.code==='string'&&/^[A-Z0-9_]{1,32}$/.test(error.code)?error.code:'UNKNOWN';
+      process.stderr.write(JSON.stringify({event:'SESSION_LOOKUP_FAILED',request_id:response.locals.requestId,code})+'\n');
       response.status(503).json({ error: { code: 'SERVICE_UNAVAILABLE', message: 'Service unavailable' } });
     }
   });

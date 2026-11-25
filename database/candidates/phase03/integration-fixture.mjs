@@ -1,3 +1,4 @@
+import console from 'node:console';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 /* global AbortSignal, document, fetch, innerWidth */
@@ -14,17 +15,18 @@ import bcrypt from 'bcrypt';
 import pg from 'pg';
 import { originals } from '../../../apps/backend/src/modules/factory/contracts.ts';
 import { createDefinitionObservation } from '../../../apps/backend/src/modules/factory/mapping-definition.ts';
-import { createMappingRegistry } from '../../../apps/backend/src/modules/factory/mapping-registry.ts';
+import { recurringPolicyDigest } from '../../../apps/backend/src/modules/factory/recurring-policy.ts';
+import { createMappingRegistry, releaseDigest } from '../../../apps/backend/src/modules/factory/mapping-registry.ts';
 import { createIntegration, initialProgress } from '../../../apps/backend/src/modules/factory/integration.ts';
 import { createBoundedFactorySource, runFactoryAudit } from '../../../apps/backend/src/modules/factory/factory-audit.ts';
 import { auditJournalIdentity, createEnrolledAuditBudget } from '../../../apps/backend/src/modules/factory/audit-budget.ts';
-import { createFactoryReader, factoryAuditPinDigest, readApprovalDigest } from '../../../apps/backend/src/modules/factory/reader.ts';
+import { createFactoryReader, factoryAuditPinDigest, factoryPinDigest, readApprovalDigest } from '../../../apps/backend/src/modules/factory/reader.ts';
 import { assertEndpoint, createSyntheticSource } from '../../../apps/backend/src/modules/factory/synthetic-source.ts';
 import { createPostgresIntegration, provisionReleases } from '../../../apps/backend/src/modules/factory/postgres-integration.ts';
 import { createSyncRuntime } from '../../../apps/backend/src/modules/factory/sync-runtime.ts';
 import { stations } from '../../../apps/backend/src/modules/factory/offline-sync.ts';
 import { registry } from '../../../apps/backend/src/modules/dashboard/point-registry.ts';
-import { createFactoryDashboardCandidate, createSyntheticDashboardSource } from '../../../apps/backend/src/modules/dashboard/factory-v2-source.ts';
+import { createFactoryDashboardCandidate, createSyntheticDashboardSource, openReleasedFactoryDashboard } from '../../../apps/backend/src/modules/dashboard/factory-v2-source.ts';
 
 const root=fileURLToPath(new URL('../../../',import.meta.url));
 const sourceSchema=`
@@ -217,7 +219,13 @@ async function browserEvidence(origin,loginPassword,groups,updates,apply){
       page.setDefaultTimeout(12000);
       const errors=[];
       page.on('pageerror',error=>errors.push(error.message));
-      page.on('response',response=>{if(response.status()>=400&&response.url().includes('/api/v1/dashboard/'))errors.push('Dashboard '+response.status());});
+      page.on('response',response=>{
+        if(response.status()>=400&&response.url().includes('/api/v1/dashboard/'))errors.push('Dashboard '+response.status());
+        if(response.url().endsWith('/api/v1/dashboard/preview-status')){
+          void response.json().then(body=>console.log(JSON.stringify({task:'browser-preview-network',width,status:response.status(),
+            source:body.data?.source,primary:body.data?.primary,requestId:body.meta?.request_id??body.request_id,error:body.error?.code}))).catch(()=>{});
+        }
+      });
       const anonymous=await context.request.get(origin+'/api/v1/dashboard/preview-status');
       assert.equal(anonymous.status(),401);
       await page.goto(origin);
@@ -226,8 +234,33 @@ async function browserEvidence(origin,loginPassword,groups,updates,apply){
       const login=page.waitForResponse(response=>response.url().endsWith('/api/v1/auth/login'));
       await page.locator('button[type=submit]').click();
       assert.equal((await login).status(),200);
-      await page.getByRole('region',{name:'แหล่งข้อมูล Dashboard'}).getByText(/ข้อมูลสังเคราะห์/).waitFor();
+      const preview=await context.request.get(origin+'/api/v1/dashboard/preview-status');
+      const envelope=await preview.json().catch(()=>({}));
+      console.log(JSON.stringify({task:'authenticated-preview',width,status:preview.status(),requestId:envelope.meta?.request_id??envelope.request_id,source:envelope.data?.source,primary:envelope.data?.primary,counts:Object.fromEntries(Object.entries(envelope.data?.stations??{}).map(([s,v])=>[s,v.displayed])),error:envelope.error?.code}));
+      assert.equal(preview.status(),200);assert.equal(envelope.data.primary,true);assert.equal(envelope.data.source,updates?'synthetic':'factory');
+      if(!updates)assert.equal(envelope.data.fixture,true);
+      const banner=page.getByRole('region',{name:'แหล่งข้อมูล Dashboard'});
+      try{await banner.getByText(updates?/ข้อมูลสังเคราะห์/:/Factory Runtime.*ข้อมูลทดสอบแยก/).waitFor();}
+      catch(error){
+        console.log(JSON.stringify({task:'browser-banner-diagnostic',width,
+          bannerCount:await banner.count(),bannerTexts:await banner.allTextContents(),
+          browserErrors:errors.map(e=>e.slice(0,250)),
+          dom:await page.evaluate(()=>({title:document.title,login:!!document.querySelector('#employee-id'),
+            app:!!document.querySelector('.app-shell'),hidden:document.querySelector('.app-shell')?.parentElement?.hidden,
+            regions:[...document.querySelectorAll('section[aria-label]')].map(e=>e.getAttribute('aria-label')),
+            status:[...document.querySelectorAll('[role=status]')].map(e=>e.textContent?.slice(0,120)),
+            scripts:[...document.querySelectorAll('script[src]')].map(e=>e.getAttribute('src'))}))}));
+        throw error;
+      }
       assert.match(await page.title(),/Dashboard/i);
+      if(!updates){
+        const blocked=await context.request.post(origin+'/api/v1/auth/logout',{headers:{origin}});
+        assert.equal(blocked.status(),403);assert.equal((await blocked.json()).error.code,'CSRF_REJECTED');
+        await page.reload();
+        await page.getByRole('region',{name:'แหล่งข้อมูล Dashboard'}).getByText(/Factory Runtime.*ข้อมูลทดสอบแยก/).waitFor();
+        assert.equal((await context.request.get(origin+'/api/v1/auth/me')).status(),200);
+        receipt('browser-session-security',{width,csrfRejected:true,sessionPersistence:true});
+      }
       for(const group of groups)
         await page.getByRole('region',{name:'ไลน์ '+group.station.toUpperCase()}).locator('.live-trend-point').first().waitFor();
       screens.push({width,page,context,errors});
@@ -235,6 +268,15 @@ async function browserEvidence(origin,loginPassword,groups,updates,apply){
     await apply();
     for(const {width,page,context,errors} of screens){
       for(const [index,group] of groups.entries()){
+        if(!updates){
+          const response=await context.request.get(origin+'/api/v1/dashboard/live?section='+group.station);
+          assert.equal(response.status(),200);
+          const data=(await response.json()).data;
+          assert.ok(data.vehicles.some(row=>row.serial.startsWith(group.serialPrefix)&&row.status==='ng'));
+          assert.ok(data.vehicles.some(row=>row.serial.startsWith(group.serialPrefix)&&row.status==='ok'));
+          receipt('recurring-browser-live',{width,station:group.station,okNg:true});
+          continue;
+        }
         const serial=expected(group,index);
         const line=page.getByRole('region',{name:'ไลน์ '+group.station.toUpperCase()});
         await line.getByRole('button',{name:new RegExp(serial+'.*1 พบ Defect')}).waitFor({timeout:35000});
@@ -282,12 +324,30 @@ async function browserEvidence(origin,loginPassword,groups,updates,apply){
       }
       await clickMenu('บันทึกข้อผิดพลาดระบบ');
       const health=page.getByRole('region',{name:'สถานะการซิงก์'});
-      await health.getByText('การซิงก์ข้อมูลสังเคราะห์').waitFor();
+      await health.getByText(updates?'การซิงก์ข้อมูลสังเคราะห์':/สถานะการซิงก์ Factory.*ข้อมูลทดสอบแยก/).waitFor();
       for(const group of groups)await health.getByText(group.station.toUpperCase(),{exact:true}).waitFor();
       assert.ok((await health.getByText(/Mapping coverage/).count())===3);
       assert.deepEqual(errors,[]);
       if(output)await page.screenshot({path:join(output,'synthetic-health-'+width+'.png')});
       receipt('6-browser-health',{width,stations:3,consoleErrors:0});
+      if(!updates){
+        await page.getByRole('button',{name:'ออกจากระบบ'}).click();
+        await page.locator('#employee-id').waitFor();
+        assert.equal((await context.request.get(origin+'/api/v1/auth/me')).status(),401);
+        assert.equal((await context.request.get(origin+'/api/v1/dashboard/preview-status')).status(),401);
+        receipt('browser-logout',{width,revoked:true});
+      }
+    }
+    if(!updates){
+      const context=await browser.newContext({viewport:{width:1440,height:1000}});contexts.push(context);
+      const page=await context.newPage();await page.goto(origin);
+      await page.locator('#employee-id').fill('00002');await page.locator('#password').fill(loginPassword);
+      const login=page.waitForResponse(response=>response.url().endsWith('/api/v1/auth/login'));
+      await page.locator('button[type=submit]').click();assert.equal((await login).status(),200);
+      assert.equal((await context.request.get(origin+'/api/v1/admin/system-errors/overview')).status(),403);
+      assert.equal((await context.request.get(origin+'/api/v1/dashboard/preview-status')).status(),200);
+      await page.getByRole('button',{name:'ออกจากระบบ'}).click();await page.locator('#employee-id').waitFor();
+      receipt('browser-rbac',{viewerDashboard:true,adminDenied:true,logout:true});
     }
   }finally{
     await Promise.allSettled(contexts.map(context=>context.close()));
@@ -438,7 +498,143 @@ async function verifyProcesses({admin,db,source,sourceId,dir,mapping,coverage,so
   }
 }
 
-export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir,auditBudgetOnly=false}){
+async function verifyRecurringRuntime({admin,db,dir,sourceEndpoint,destination,selection,mapping,coverage,groups,webPassword,loginPassword,children,browserOnly=false}){
+  const pin={host:sourceEndpoint.host,port:sourceEndpoint.port,database:sourceEndpoint.database,user:sourceEndpoint.user,superuser:false};
+  const sourcePinSha256=factoryAuditPinDigest(pin),sourceKey=factoryPinDigest(pin);
+  const sourceId=await scalar(db,"INSERT INTO factory_v2.source_system(source_key,source_kind,evidence_ref) VALUES($1,'factory','isolated production-shaped contract only') RETURNING source_id",[sourceKey]);
+  for(const station of stations){
+    await q(db,'INSERT INTO factory_v2.source_station VALUES($1,$2)',[sourceId,station]);
+    await q(db,'INSERT INTO factory_v2.sync_checkpoint(source_id,station) VALUES($1,$2)',[sourceId,station]);
+  }
+  await withTransaction(db,()=>provisionReleases(db,sourceId,selection,'isolated contract only'));
+  const auditHeader={version:2,budgetId:'7a778489-f9a3-41b8-8221-9cb4372f4b05',ceilings:{rounds:1,totalStatements:25,totalRows:1000}};
+  const auditPath=join(dir,'recurring-audit-anchor.ndjson'),journalPath=join(dir,'recurring-runtime.ndjson');
+  writeFileSync(auditPath,JSON.stringify(auditHeader)+'\n',{flag:'wx'});
+  writeFileSync(journalPath,JSON.stringify({version:1,sourcePinSha256})+'\n',{flag:'wx'});
+  const now=Date.now();
+  const policy={scope:'factory-recurring-read-only-v1',reference:'isolated fixture only',dbaReference:'isolated fixture only',
+    sourcePinSha256,authorizationSha256:'a'.repeat(64),transportEvidenceSha256:'b'.repeat(64),transport:'approved-non-tls',
+    fromMs:now-1000,reviewByMs:now+600000,stations,operations:['forms','definition-sheets','definition-fields','reports','lineage','report-sheets','cells'],
+    concurrency:1,intervalMs:15000,minimumRoundSpacingMs:15000,perRound:{statements:100,rows:20000,maxDocuments:2,maxPages:50,
+      maxCost:100000,maxEstimatedRows:100000,connectTimeoutMs:3000,statementTimeoutMs:2000,lockTimeoutMs:250,idleTimeoutMs:5000,roundDeadlineMs:30000},
+    rolling:{kind:'not-required',evidenceSha256:'c'.repeat(64)},watermarkEvidenceSha256:null};
+  const audit={...auditHeader,journalPath:realpathSync.native(auditPath),journalIdentity:auditJournalIdentity(auditPath),
+    grants:[{pin:sourcePinSha256,approval:'d'.repeat(64)}]};
+  const destPin={host:destination.host,port:destination.port,database:destination.database,user:destination.user,
+    owner:admin.user,marker:destination.marker,tls:false,
+    oid:await scalar(db,'SELECT oid::text FROM pg_database WHERE datname=current_database()')};
+  const runtime={scope:'factory-historical-runtime',source:pin,destination:destPin,sourceId:String(sourceId),policy,
+    policySha256:recurringPolicyDigest(policy),journalPath:realpathSync.native(journalPath),journalIdentity:auditJournalIdentity(journalPath),
+    historicalEvidenceSha256:'e'.repeat(64),migrationEvidenceSha256:'f'.repeat(64),activationReference:'isolated-only',
+    mapping,coverage,mappingSha256:releaseDigest(mapping),coverageSha256:releaseDigest(coverage)};
+  const configPath=join(dir,'recurring-worker.json');
+  writeFileSync(configPath,JSON.stringify({enrollment:{audit,runtime},source:sourceEndpoint,destination}));
+  const probe=createServer().listen(0,'127.0.0.1');await once(probe,'listening');
+  const port=probe.address().port;await new Promise(resolve=>probe.close(resolve));
+  const origin='http://127.0.0.1:'+port,envFile=join(dir,'recurring-web.env'),loginFile=join(dir,'recurring-login.txt');
+  writeFileSync(loginFile,loginPassword);
+  writeFileSync(envFile,Object.entries({
+    DATABASE_URL:`postgresql://synthetic_web:${webPassword}@127.0.0.1:${admin.port}/${destination.database}?sslmode=disable`,
+    DB_EXPECTED_OWNER:admin.user,DB_EXPECTED_MARKER:destination.marker,JWT_ACCESS_SECRET:password()+password(),
+    CSRF_SIGNING_SECRET:password()+password(),JWT_ISSUER:'recurring-qa',JWT_AUDIENCE:'recurring-qa',
+    SHARED_LOGIN_PASSWORD_FILE:loginFile,NODE_ENV:'test',PUBLIC_APP_ORIGIN:origin,COOKIE_SECURE:'false',
+    API_BIND_HOST:'127.0.0.1',PORT:port,CNC_IMPORT_DIRECTORY:join(dir,'import'),CNC_ERROR_SPOOL_DIRECTORY:join(dir,'spool'),
+    FACTORY_SYNC_ENABLED:'false',FACTORY_SYNC_INTERVAL_MS:15000,
+  }).map(([key,value])=>key+'='+JSON.stringify(String(value).replaceAll('\\','/'))).join('\n'));
+  const env={...Object.fromEntries(Object.entries(process.env).filter(([key])=>
+    /^(systemroot|systemdrive|path|pathext|temp|tmp|userprofile|windir|appdata|localappdata)$/i.test(key))),CNC_ENV_FILE:envFile};
+  if(browserOnly){
+    // Seed through the accepted bounded reader and atomic writer, not fabricated rows.
+    const approval={reference:'isolated browser seed',fromMs:Date.now()-100,untilMs:Date.now()+120000,
+      statements:25,rows:1000,totalStatements:225,totalRows:9000,rounds:9,cost:100000,estimatedRows:100000,
+      originals:stations.map(station=>originals[station]),operations:policy.operations};
+    const seedPath=join(dir,'browser-seed-audit.ndjson');
+    const seedHeader={version:2,budgetId:'7a778489-f9a3-41b8-8221-9cb4372f4b05',ceilings:{rounds:9,totalStatements:225,totalRows:9000}};
+    writeFileSync(seedPath,JSON.stringify(seedHeader)+'\n',{flag:'wx'});
+    const seedBudget=createEnrolledAuditBudget({...seedHeader,journalPath:realpathSync.native(seedPath),
+      journalIdentity:auditJournalIdentity(seedPath),grants:[{pin:sourcePinSha256,approval:readApprovalDigest(approval)}]});
+    const reader=createFactoryReader(pin,{auditBudget:seedBudget,config:()=>({
+      FACTORY_DB_HOST:pin.host,FACTORY_DB_PORT:String(pin.port),FACTORY_DB_NAME:pin.database,FACTORY_DB_USER:pin.user,
+      FACTORY_DB_PASSWORD:sourceEndpoint.password,FACTORY_SYNC_ENABLED:'false',FACTORY_SYNC_INTERVAL_MS:'15000'})});
+    const adapter=createIntegration(createBoundedFactorySource(reader,approval),selection,undefined,1);
+    const pool=new pg.Pool({...destination,ssl:false,statement_timeout:5000,connectionTimeoutMillis:2500});
+    try{
+      const sink=createPostgresIntegration(pool,{sourceId,kind:'factory',selection,
+        verifyDestination:client=>assertEndpoint(client,destination),approval:{scope:'factory-pinned-read-only-backfill',
+          reference:'isolated browser seed',untilMs:approval.untilMs,sourceDigest:sourceKey,
+          historicalEvidenceSha256:'e'.repeat(64),stations}});
+      for(const station of stations)for(let i=0;i<3;i++)await sink.run(station,p=>adapter.read(station,p));
+      assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.dashboard_inspection WHERE source_id=$1',[sourceId]),9);
+      const webDb=new pg.Client({host:destination.host,port:destination.port,database:destination.database,user:'synthetic_web',password:webPassword,ssl:false});
+      await webDb.connect();
+      try{
+        const readDb={query:(sql,values)=>q(webDb,sql,values)};
+        const released={scope:'factory-dashboard-cutover',sourceId:String(sourceId),sourceDigest:sourceKey,reference:'isolated reviewed route fixture',stations,
+          destination:{db:destination.database,username:'synthetic_web',owner:admin.user,marker:destination.marker,host:destination.host,port:destination.port,oid:destPin.oid}};
+        const candidate=await openReleasedFactoryDashboard(readDb,released);
+        assert.equal((await candidate.status()).stations.center.displayed,3);
+        await assert.rejects(openReleasedFactoryDashboard(readDb,{...released,sourceDigest:'0'.repeat(64)}),/SYNC_HEALTH_SCOPE/);
+        await assert.rejects(openReleasedFactoryDashboard(readDb,{...released,destination:{...released.destination,oid:'1'}}),/SYNC_DASHBOARD_DESTINATION_PIN/);
+        receipt('released-route-contract',{sourcePin:true,destinationPin:true,isolated:true});
+      }finally{await webDb.end();}
+      receipt('browser-seed',{visible:9,isolated:true,workerCadenceNotTested:true});
+    }finally{await pool.end();}
+    const web=launch(children,'server.js',['--built-web','--factory-fixture-source-id='+sourceId],env);
+    try{
+      await waitFor(async()=>web.proc.exitCode!==null||await fetch(origin+'/health/live',{signal:AbortSignal.timeout(700)}).then(r=>r.ok).catch(()=>false));
+      assert.equal(web.proc.exitCode,null);
+      await browserEvidence(origin,loginPassword,groups,null,async()=>{});
+      receipt('recurring-browser',{factoryShapedFixture:true,menus:18,health:2});
+    }finally{process.stdout.write(web.log.stderr);await stop(web);}
+    return;
+  }
+  const launchWorker=()=>launch(children,'factory-sync-worker.js',['--recurring-fixture',configPath],env);
+  const disabled=launch(children,'factory-sync-worker.js',[],env);
+  assert.equal((await once(disabled.proc,'exit'))[0],0);
+  assert.match(disabled.log.stdout,/FACTORY_SYNC_DISABLED/);
+  let worker=launchWorker(),web;
+  try{
+    await waitFor(()=>worker.log.stdout.includes('HISTORICAL_WORKER_TICK')||worker.proc.exitCode!==null,20000);
+    assert.match(worker.log.stdout,/HISTORICAL_WORKER_TICK catching-up/,worker.log.stderr);
+    const first=await progress(db,sourceId,'center');
+    assert.ok(first?.historical&&!first.historical.complete);
+    assert.equal(await progress(db,sourceId,'arm'),null);
+    const duplicate=launchWorker();
+    assert.equal((await once(duplicate.proc,'exit'))[0],1);
+    await stop(worker);
+    worker=launchWorker();
+    await waitFor(()=>worker.log.stdout.includes('HISTORICAL_WORKER_READY')||worker.proc.exitCode!==null);
+    assert.match(worker.log.stdout,/HISTORICAL_WORKER_READY/,worker.log.stderr);
+    await waitFor(async()=>worker.proc.exitCode!==null||await scalar(db,
+      "SELECT count(*)::int FROM factory_v2.sync_checkpoint WHERE source_id=$1 AND runtime_progress->'historical'->>'complete'='true'",[sourceId])===3,160000)
+      .catch(error=>{process.stdout.write(worker.log.stdout);throw error;});
+    assert.equal(worker.proc.exitCode,null,worker.log.stderr);
+    assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.dashboard_inspection WHERE source_id=$1',[sourceId]),9);
+    assert.equal(await scalar(db,'SELECT count(*)::int FROM factory_v2.dashboard_inspection WHERE source_id=$1 AND outcome=0',[sourceId]),3);
+    assert.equal(await scalar(db,"SELECT count(*)::int FROM factory_v2.source_snapshot WHERE source_id=$1 AND kind='read-only'",[sourceId]),6);
+    const order=await q(db,"SELECT station FROM factory_v2.sync_batch WHERE source_id=$1 ORDER BY batch_id",[sourceId]);
+    assert.deepEqual(order.map(x=>x.station),['center','center','arm','arm','boom','boom']);
+    assert.equal(await scalar(db,"SELECT count(*)::int FROM factory_v2.sync_checkpoint WHERE source_id=$1 AND watermark_status='NONE' AND runtime_progress->>'caughtUp'='false'",[sourceId]),3);
+    await waitFor(()=>worker.log.stdout.includes('HISTORICAL_WORKER_TICK awaiting-evidence'),25000);
+    const lines=readFileSync(journalPath,'utf8').trimEnd().split('\n').slice(1).map(JSON.parse);
+    assert.equal(lines.length,6);
+    const spacings=lines.slice(1).map((line,i)=>line.startMs-lines[i].startMs);
+    assert.ok(spacings.every(ms=>ms>=15000));
+    assert.equal(readFileSync(auditPath,'utf8'),JSON.stringify(auditHeader)+'\n');
+    receipt('recurring-worker-executable',{stations:3,forms:6,visible:9,ng:3,readOnlySnapshots:6,workerRestart:true,duplicateRefused:true,
+      watermark:'NONE',auditCharges:0,rounds:lines.length,minimumSpacingMs:Math.min(...spacings),awaitingEvidence:true});
+    web=launch(children,'server.js',['--built-web','--factory-fixture-source-id='+sourceId],env);
+    await waitFor(async()=>web.proc.exitCode!==null||await fetch(origin+'/health/live',{signal:AbortSignal.timeout(700)}).then(r=>r.ok).catch(()=>false));
+    assert.equal(web.proc.exitCode,null,web.log.stderr);
+    await browserEvidence(origin,loginPassword,groups,null,async()=>{});
+    receipt('recurring-browser',{factoryShapedFixture:true,menus:18,health:2});
+  }finally{
+    if(web)await stop(web);
+    await stop(worker);
+  }
+}
+
+export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir,auditBudgetOnly=false,recurringRuntimeOnly=false,browserOnly=false}){
   const db=new pg.Client({...admin,database});
   const source=new pg.Client({...admin,database:sourceDatabase});
   const sourceEndpoint={host:'127.0.0.1',port:admin.port,database:sourceDatabase,user:'synthetic_read',password:password(),marker:'isolated-source:'+nonce};
@@ -460,6 +656,7 @@ export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir
     await db.query('GRANT SELECT,INSERT,UPDATE,DELETE ON users,user_sessions,user_import_batches,user_import_errors,activity_logs,system_error_logs TO synthetic_web; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO synthetic_web');
     const passwordHash=await bcrypt.hash(loginPassword,4);
     await q(db,"INSERT INTO users(username,password_hash,role,display_name) VALUES('00001',$1,'admin','Synthetic QA')",[passwordHash]);
+    if(recurringRuntimeOnly)await q(db,"INSERT INTO users(username,password_hash,role,display_name) VALUES('00002',$1,'viewer','Synthetic viewer QA')",[passwordHash]);
     const sourceId=await scalar(db,"INSERT INTO factory_v2.source_system(source_key,source_kind,source_timezone,evidence_ref) VALUES('integrated-fixture','synthetic','Asia/Bangkok','Sec312 fixture') RETURNING source_id");
     const groups=stations.map(makeStation);
     const mapping={schemaVersion:1,version:'synthetic-map-v1',canonicalPoints:[],forms:[]};
@@ -479,6 +676,10 @@ export async function verifyIntegration({admin,database,sourceDatabase,nonce,dir
       await q(db,'INSERT INTO factory_v2.sync_checkpoint(source_id,station) VALUES($1,$2)',[sourceId,station]);
     }
     const selection={registry:createMappingRegistry([mapping],[coverage]),mappingVersion:mapping.version,coverageVersion:coverage.version};
+    if(recurringRuntimeOnly){
+      await verifyRecurringRuntime({admin,db,dir,sourceEndpoint,destination,selection,mapping,coverage,groups,webPassword,loginPassword,children,browserOnly});
+      return;
+    }
     const boundedPage=await verifyFactoryAuditReadiness(sourceEndpoint,dir,selection);
     if(auditBudgetOnly)return;
     await withTransaction(db,()=>provisionReleases(db,sourceId,selection,'synthetic fixture review'));

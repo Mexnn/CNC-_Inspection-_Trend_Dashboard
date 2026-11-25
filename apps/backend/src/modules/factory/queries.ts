@@ -5,7 +5,8 @@ const reportColumns = `rep_top_id AS id, rep_top_org AS original, rev_no AS revi
 export const identitySql = `SELECT host(inet_server_addr()) AS host, inet_server_port() AS port,
   current_database() AS database, current_user AS "user", session_user AS login,
   current_setting('transaction_read_only') AS read_only, r.rolsuper AS superuser,
-  s.ssl AS tls, transaction_timestamp()::text AS token
+  s.ssl AS tls, transaction_timestamp()::text AS token,
+  (SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname=current_database()) AS marker
   FROM pg_catalog.pg_roles r LEFT JOIN pg_catalog.pg_stat_ssl s ON s.pid=pg_backend_pid()
   WHERE r.rolname=current_user`;
 

@@ -1,13 +1,14 @@
+import {z} from 'zod';
 import type { ReadDatabase } from './contracts.js';
 import { schema } from './factory-observed-preview.js';
 import { registry, type Section } from './point-registry.js';
 import { readFactoryRuntimeHealth } from '../factory/runtime-health.js';
 
 const literal=(value:string)=>"'"+value.replaceAll("'","''")+"'";
-function createV2DashboardSource<T extends 'factory'|'synthetic'>(db:ReadDatabase,sourceId:string,kind:T,enabled:(station:Section)=>boolean){
+function createV2DashboardSource<T extends 'factory'|'synthetic'>(db:ReadDatabase,sourceId:string,kind:T,enabled:(station:Section)=>boolean,sourceDigest?:string){
   return {
     async status(){
-      const health=await readFactoryRuntimeHealth(db,sourceId,kind);
+      const health=await readFactoryRuntimeHealth(db,sourceId,kind,Date.now(),sourceDigest);
       const stations=Object.fromEntries(health.stations.map(row=>[row.station,{
         displayed:enabled(row.station)?row.coverage.total:0,captured_at:enabled(row.station)?row.lastSuccess:null,
         quarantined:enabled(row.station)?row.quarantine:0,mode:kind+'-runtime',
@@ -43,9 +44,10 @@ function createV2DashboardSource<T extends 'factory'|'synthetic'>(db:ReadDatabas
           CROSS JOIN LATERAL jsonb_to_record(${objects.join(' || ')}) AS mapped(${schema(section)})
           WHERE inspection.station=$${args.length+1} AND inspection.source_id=$${args.length+2}::bigint
           AND EXISTS(SELECT 1 FROM factory_v2.runtime_health health WHERE health.source_id=inspection.source_id
-            AND health.station=inspection.station AND health.source_kind=$${args.length+3}))`;
+            AND health.station=inspection.station AND health.source_kind=$${args.length+3}
+            AND ($${args.length+4}::text IS NULL OR health.source_key=$${args.length+4})))`;
         const scoped=/^\s*WITH\s/i.test(source)?source.replace(/^\s*WITH\s/i,'WITH '+extract+', '):'WITH '+extract+' '+source;
-        const bound=[...args,section,sourceId,kind];
+        const bound=[...args,section,sourceId,kind,sourceDigest??null];
         return live&&database.queryLive?database.queryLive<T>(scoped,bound):database.query<T>(scoped,bound);
       };
       return {choiceStorage:'canonical-one-ok',authoritativeOutcome:true,
@@ -58,12 +60,32 @@ export const createSyntheticDashboardSource=(db:ReadDatabase,sourceId:string)=>c
 
 /** A future trusted deployment caller must provide the reviewed station release. */
 export function createFactoryDashboardCandidate(db:ReadDatabase,release:{
-  scope:'factory-dashboard-cutover'; sourceId:string; reference:string; stations:readonly Section[];
+  scope:'factory-dashboard-cutover'; sourceId:string; reference:string; stations:readonly Section[]; sourceDigest?:string;
 }){
   const order=['center','arm','boom'];
   if(release.scope!=='factory-dashboard-cutover'||!/^[1-9][0-9]{0,8}$/.test(release.sourceId)||!release.reference.trim()||
-    release.stations.length===0||release.stations.some((station,index)=>station!==order[index]))
+    (release.sourceDigest!==undefined&&!/^[a-f0-9]{64}$/.test(release.sourceDigest))||release.stations.length===0||release.stations.some((station,index)=>station!==order[index]))
     throw Error('SYNC_DASHBOARD_RELEASE_REQUIRED');
   const stations=new Set(release.stations);
-  return createV2DashboardSource(db,release.sourceId,'factory',station=>stations.has(station));
+  return createV2DashboardSource(db,release.sourceId,'factory',station=>stations.has(station),release.sourceDigest);
+}
+
+/** Consume the reviewed station release from protected machine enrollment.
+ * The caller supplies the actual pinned Website identity from its connection. */
+export async function openReleasedFactoryDashboard(db:ReadDatabase,value:unknown){
+  const pin=z.strictObject({db:z.string().min(1),username:z.string().min(1),owner:z.string().min(1),
+    marker:z.string().min(1),host:z.string().min(1),port:z.int().min(1).max(65535),oid:z.string().regex(/^[1-9][0-9]*$/)});
+  const release=z.strictObject({scope:z.literal('factory-dashboard-cutover'),sourceId:z.string().regex(/^[1-9][0-9]{0,8}$/),
+    sourceDigest:z.string().regex(/^[a-f0-9]{64}$/),reference:z.string().min(1),
+    stations:z.array(z.enum(['center','arm','boom'])).min(1).max(3),destination:pin}).parse(value);
+  const [actual]=await db.query<z.infer<typeof pin>>(`SELECT current_database() AS db,current_user AS username,
+    pg_get_userbyid(datdba) AS owner,shobj_description(oid,'pg_database') AS marker,
+    host(inet_server_addr()) AS host,inet_server_port() AS port,oid::text AS oid
+    FROM pg_database WHERE datname=current_database()`,[]);
+  if(!actual||Object.entries(release.destination).some(([k,v])=>actual[k as keyof typeof actual]!==v))
+    throw Error('SYNC_DASHBOARD_DESTINATION_PIN');
+  const candidate=createFactoryDashboardCandidate(db,release);
+  // Verify exact source key and station inventory before serving any new cohort.
+  await candidate.status();
+  return candidate;
 }

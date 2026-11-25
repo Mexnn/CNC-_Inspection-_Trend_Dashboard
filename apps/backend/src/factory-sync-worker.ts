@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Pool } from 'pg';
 import { loadCentralEnv } from './config/load-env.js';
+import { runHistoricalWorker } from './modules/factory/historical-worker.js';
 import { createIntegration } from './modules/factory/integration.js';
 import { createMappingRegistry, type CoverageRelease, type MappingRelease } from './modules/factory/mapping-registry.js';
 import { createPostgresIntegration } from './modules/factory/postgres-integration.js';
@@ -19,9 +20,21 @@ if(process.send)process.on('message',message=>{if(message==='shutdown')stop.abor
 
 async function main() {
   const [mode,configPath]=process.argv.slice(2);
+  if(mode==='--recurring-fixture'){
+    if(!configPath)throw Error('SYNC_FIXTURE_CONFIGURATION');
+    await runHistoricalWorker(stop.signal,JSON.parse(readFileSync(configPath,'utf8')));
+    return;
+  }
   if(mode!=='--synthetic'){
-    const env=loadCentralEnv();
-    if(env.FACTORY_SYNC_ENABLED!=='false'||env.FACTORY_SYNC_INTERVAL_MS!=='15000')throw Error('LIVE_SYNC_NOT_APPROVED');
+    const env=loadCentralEnv(mode==='--service'&&!configPath);
+    if(env.FACTORY_SYNC_INTERVAL_MS!=='15000')throw Error('LIVE_SYNC_NOT_APPROVED');
+    if(env.FACTORY_SYNC_ENABLED==='true'){
+      // Protected machine enrollment is the only real-mode configuration source.
+      if(mode!=='--service'||configPath)throw Error('LIVE_SYNC_NOT_APPROVED');
+      await runHistoricalWorker(stop.signal);
+      return;
+    }
+    if(env.FACTORY_SYNC_ENABLED!=='false')throw Error('LIVE_SYNC_NOT_APPROVED');
     process.stdout.write('FACTORY_SYNC_DISABLED\n');
     if(process.argv.includes('--service'))await new Promise<void>(resolve=>{
       const parked=setInterval(()=>{},60_000);

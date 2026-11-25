@@ -13,7 +13,7 @@ import pg from 'pg';
 
 const folder=dirname(fileURLToPath(import.meta.url));
 const mode=process.argv[2];
-assert.ok(mode===undefined||mode==='--red'||mode==='--recovery'||mode==='--recovery-only'||mode==='--integrated'||mode==='--restore'||mode==='--audit-budget');
+assert.ok(mode===undefined||mode==='--red'||mode==='--recovery'||mode==='--recovery-only'||mode==='--integrated'||mode==='--restore'||mode==='--audit-budget'||mode==='--recurring-runtime'||mode==='--recurring-browser');
 const nonce=randomBytes(8).toString('hex');
 const password=randomBytes(32).toString('hex');
 const user='phase03_fixture_admin';
@@ -137,14 +137,14 @@ try {
     const {verifyRestore}=await import('./restore-qa.mjs');
     await verifyRestore({admin:{host:'127.0.0.1',port,user,password,ssl:false,connectionTimeoutMillis:2500,
       statement_timeout:15000},database,nonce,dir,cluster,command,sql});
-  }else if(mode==='--integrated'||mode==='--audit-budget'){
+  }else if(mode==='--integrated'||mode==='--audit-budget'||mode==='--recurring-runtime'||mode==='--recurring-browser'){
     await inFixture('up.sql');
     const sourceDatabase='synthetic_source_'+nonce;
     await sql('postgres',['-c','CREATE DATABASE '+sourceDatabase]);
     const {verifyIntegration}=await import('./integration-fixture.mjs');
     await verifyIntegration({
       admin:{host:'127.0.0.1',port,user,password,ssl:false,connectionTimeoutMillis:2500,statement_timeout:8000},
-      database,sourceDatabase,nonce,dir,auditBudgetOnly:mode==='--audit-budget',
+      database,sourceDatabase,nonce,dir,auditBudgetOnly:mode==='--audit-budget',recurringRuntimeOnly:mode==='--recurring-runtime'||mode==='--recurring-browser',browserOnly:mode==='--recurring-browser',
     });
   }else{
     await assert.rejects(sql(database,['-v','fixture_nonce=incorrect','-f',join(folder,'up.sql')]),/PHASE03_FIXTURE_IDENTITY_REQUIRED/);

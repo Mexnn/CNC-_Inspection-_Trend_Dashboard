@@ -46,14 +46,15 @@ export function createSyncRuntime(options:{
   return {tick};
 }
 
-export async function runSyncRuntime(runtime:ReturnType<typeof createSyncRuntime>,signal:AbortSignal,
-  report?:(result:Awaited<ReturnType<typeof runtime.tick>>,started:number)=>void) {
+export async function runSyncRuntime<T extends string>(runtime:{tick:(signal?:AbortSignal)=>Promise<T>},signal:AbortSignal,
+  report?:(result:T,started:number)=>void,minimumDelayAfterTickMs=0) {
+  if(!Number.isSafeInteger(minimumDelayAfterTickMs)||minimumDelayAfterTickMs<0)throw Error('SYNC_SCHEDULER_SPACING');
   while(!signal.aborted){
     const started=performance.now();
     const result=await runtime.tick(signal);
     report?.(result,started);
     if(result==='disabled'||signal.aborted)return;
-    await sleep(Math.max(0,SYNC_INTERVAL_MS-(performance.now()-started)),undefined,{signal})
+    await sleep(Math.max(minimumDelayAfterTickMs,SYNC_INTERVAL_MS-(performance.now()-started)),undefined,{signal})
       .catch(error=>{if(!signal.aborted)throw error;});
   }
 }

@@ -8,6 +8,7 @@ import {
 } from './contracts.js';
 import { identitySql, projectionSql, sql, type ReadOperation } from './queries.js';
 import type { AuditBudget } from './audit-budget.js';
+import { createRecurringRoundMeter, planRecurringRound, type RecurringRoundPlan, type RecurringPolicy } from './recurring-policy.js';
 
 export type FactoryPin = { host:string; port:number; database:string; user:string; superuser:boolean };
 export type ReadApproval = {
@@ -22,8 +23,11 @@ export interface FactoryTransport {
   query<T>(statement:string, binds?:readonly unknown[]):Promise<T[]>;
   end():Promise<void>;
 }
-type FactoryDependencies = { config?:typeof loadCentralEnv; connect?:(options:ClientConfig)=>FactoryTransport; auditBudget?:AuditBudget };
-type Identity = FactoryPin & { login:string; tls:boolean|null; read_only:string; token:string };
+type RecurringDependencies = { policy:RecurringPolicy; policySha256:string; sourcePinSha256:string;
+  admit:(plan:RecurringRoundPlan)=>{release:()=>void}; expectedSourceMarker?:string; };
+type FactoryDependencies = { config?:typeof loadCentralEnv; connect?:(options:ClientConfig)=>FactoryTransport; auditBudget?:AuditBudget;
+  recurring?:RecurringDependencies };
+type Identity = FactoryPin & { login:string; tls:boolean|null; read_only:string; token:string; marker?:string|null };
 type Usage = { statements:number; rows:number };
 type Receipt = Usage & { approvalReference:string; cumulative:Usage & { rounds:number }; rolledBack:true };
 type ProjectionRow = { id:number; payload:Record<string,unknown>|null };
@@ -108,13 +112,17 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
   const configuration=deps.config??loadCentralEnv;
   const connect=deps.connect??openClient;
   let busy=false;
-  return {
-    async run<T>(input:ReadApproval, work:(session:FactoryReadSession)=>Promise<T>):Promise<{ data:T; receipt:Receipt }> {
+  async function execute<T>(input:ReadApproval, work:(session:FactoryReadSession)=>Promise<T>,
+    recurring?:RecurringRoundPlan, signal?:AbortSignal):Promise<{ data:T; receipt:Receipt }> {
       if(busy||(!deps.connect&&liveBusy))fail('ROUND_OVERLAP');
       const approval=structuredClone(input);
       const start=Date.now();
-      validateApproval(approval,start);
-      if(!deps.connect&&!deps.auditBudget)fail('DURABLE_AUDIT_BUDGET_REQUIRED');
+      if(!recurring)validateApproval(approval,start);
+      if(signal?.aborted)fail('CANCELLED');
+      if(!recurring&&!deps.connect&&!deps.auditBudget)fail('DURABLE_AUDIT_BUDGET_REQUIRED');
+      const meter=recurring?createRecurringRoundMeter(recurring):undefined;
+      const limits=recurring?.limits;
+      const tls=recurring&&deps.recurring?.policy.transport==='verified-tls';
       let env:ReturnType<typeof loadCentralEnv>;
       try {
         env=configuration();
@@ -126,18 +134,18 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
       }catch(error){throw safeError(error,'CONFIGURATION');}
       if(env.FACTORY_DB_HOST!==expected.host||Number(env.FACTORY_DB_PORT)!==expected.port||
         env.FACTORY_DB_NAME!==expected.database||env.FACTORY_DB_USER!==expected.user||
-        !env.FACTORY_DB_PASSWORD||env.FACTORY_SYNC_ENABLED!=='false'||env.FACTORY_SYNC_INTERVAL_MS!=='15000')
+        !env.FACTORY_DB_PASSWORD||env.FACTORY_SYNC_ENABLED!==(recurring?'true':'false')||env.FACTORY_SYNC_INTERVAL_MS!=='15000')
         fail('PIN_OR_CONFIG');
       const pinKey=factoryPinDigest(expected);
       const leaseKey=pinKey+'|'+approval.reference;
       const serialized=JSON.stringify(approval);
       const emptyLease={serialized,statements:0,rows:0,rounds:0};
-      const lease=deps.auditBudget?emptyLease:leases.get(leaseKey)??emptyLease;
+      const lease=recurring||deps.auditBudget?emptyLease:leases.get(leaseKey)??emptyLease;
       if(lease.serialized!==serialized)fail('APPROVAL_CHANGED');
       if(lease.rounds>=approval.rounds || lease.statements>=approval.totalStatements || lease.rows>=approval.totalRows)
         fail('CUMULATIVE_BUDGET');
-      const deadline=Math.min(start+30_000,approval.untilMs);
-      if(deadline-start<3_000)fail('APPROVAL_WINDOW');
+      const deadline=recurring?.deadlineMs??Math.min(start+30_000,approval.untilMs);
+      if(deadline-start<(limits?.connectTimeoutMs??3_000))fail('APPROVAL_WINDOW');
       const usage:Usage={statements:0,rows:0};
       let client:FactoryTransport|undefined;
       let begun=false, closed=false, inQuery=false;
@@ -147,14 +155,16 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
       let timer:ReturnType<typeof setTimeout>|undefined;
       let closePromise:Promise<void>|undefined;
       let rollbackPromise:Promise<unknown>|undefined;
+      let cancel:(()=>void)|undefined;
       const rollback=()=>rollbackPromise??=client!.query('ROLLBACK');
       const closeClient=()=>closePromise??=(client?.end()??Promise.resolve());
-      const quota=()=>Math.min(approval.rows-usage.rows,approval.totalRows-lease.rows);
-      const checkTime=()=>{if(closed||Date.now()>=deadline)fail('ROUND_DEADLINE');};
-      async function counted<T>(statement:string,binds:readonly unknown[],maxRows:number):Promise<T[]>{
+      const quota=()=>meter?approval.rows-meter.usage().rows:Math.min(approval.rows-usage.rows,approval.totalRows-lease.rows);
+      const checkTime=()=>{if(signal?.aborted)fail('CANCELLED');if(closed||Date.now()>=deadline)fail('ROUND_DEADLINE');};
+      async function counted<T>(statement:string,binds:readonly unknown[],maxRows:number,op:ReadOperation|'identity'):Promise<T[]>{
         checkTime();
         if(usage.statements>=approval.statements||lease.statements>=approval.totalStatements||quota()<maxRows)
           fail('BUDGET');
+        meter?.reserve(op,maxRows);
         usage.statements++;lease.statements++;
         const rows=await client!.query<T>(statement,binds);
         usage.rows+=rows.length;lease.rows+=rows.length;
@@ -163,6 +173,7 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
         return rows;
       }
 
+      let pages=0;
       const read = <R extends Keyed>(op:ReadOperation, statement:string, after:number, size:number,
          binds:(lookahead:number)=>readonly unknown[], verify:(row:R)=>boolean):Promise<Page<R>> => {
         if(inQuery){
@@ -175,6 +186,7 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
             checkTime();
             if(failure)throw failure;
             if(!approval.operations.includes(op))fail('OPERATION_SCOPE');
+            if(limits&&++pages>limits.maxPages)fail('PAGE_LIMIT');
             if(!integer(after,-1,maxId)||!integer(size,1,100))fail('CURSOR');
             const max= Math.min(size,op==='forms'?32:op==='reports'||op==='lineage'?50:100);
             // Reserve one result row for EXPLAIN and one for keyset lookahead.
@@ -183,10 +195,10 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
               fail('BUDGET');
             const args=binds(take+1);
             stage='PLAN';
-            validatePlan(await counted('EXPLAIN (FORMAT JSON) '+statement,args,1),approval);
+            validatePlan(await counted('EXPLAIN (FORMAT JSON) '+statement,args,1,op),approval);
             if(failure)throw failure;
             stage='QUERY';
-            const rows=await counted<R>(statement,args,take+1);
+            const rows=await counted<R>(statement,args,take+1,op);
             let previous=after;
             for(const row of rows){
               if(!integer(row.id,0,maxId)||row.id<=previous||row.oversize||!verify(row))fail('RESULT_INTEGRITY');
@@ -204,31 +216,38 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
       };
 
       let reservation:ReturnType<AuditBudget['reserve']>|undefined;
+      let recurringReservation:{release:()=>void}|undefined;
       try{
         const {statements,rows,totalStatements,totalRows,rounds}=approval;
-        reservation=deps.auditBudget?.reserve(factoryAuditPinDigest(expected),readApprovalDigest(approval),
+        if(recurring)recurringReservation=deps.recurring!.admit(recurring);
+        else reservation=deps.auditBudget?.reserve(factoryAuditPinDigest(expected),readApprovalDigest(approval),
           {statements,rows,totalStatements,totalRows,rounds});
       }
-      catch{fail('DURABLE_AUDIT_BUDGET_REFUSED');}
+      catch{fail(recurring?'RECURRING_ADMISSION_REFUSED':'DURABLE_AUDIT_BUDGET_REFUSED');}
       busy=true;
       if(!deps.connect)liveBusy=true;
       lease.rounds++;
-      if(!deps.auditBudget)leases.set(leaseKey,lease);
+      if(!recurring&&!deps.auditBudget)leases.set(leaseKey,lease);
       try{
         checkTime();
         client=connect({
           host:expected.host,port:expected.port,database:expected.database,user:expected.user,
-          password:env.FACTORY_DB_PASSWORD,ssl:false,connectionTimeoutMillis:3000,query_timeout:2400,
-          application_name:'dashboard_factory_phase01_read',
-          options:'-c default_transaction_read_only=on -c statement_timeout=2000 -c lock_timeout=250 -c idle_in_transaction_session_timeout=5000',
+          password:env.FACTORY_DB_PASSWORD,ssl:tls?{rejectUnauthorized:true}:false,connectionTimeoutMillis:limits?.connectTimeoutMs??3000,
+          query_timeout:limits?.roundDeadlineMs??2400,
+          application_name:recurring?'dashboard_factory_recurring_read':'dashboard_factory_phase01_read',
+          options:`-c default_transaction_read_only=on -c statement_timeout=${limits?.statementTimeoutMs??2000} -c lock_timeout=${limits?.lockTimeoutMs??250} -c idle_in_transaction_session_timeout=${limits?.idleTimeoutMs??5000}`,
         });
         const expiration=new Promise<never>((_,reject)=>{
-          timer=setTimeout(()=>{
+          const expire=(code:string)=>{
             closed=true;
             if(begun)void rollback().catch(()=>{});
             void closeClient().catch(()=>{});
-            reject(new ReaderError('FACTORY_ROUND_DEADLINE'));
-          }, Math.max(1,deadline-Date.now()));
+            reject(new ReaderError(code));
+          };
+          cancel=()=>expire('FACTORY_CANCELLED');
+          signal?.addEventListener('abort',cancel,{once:true});
+          if(signal?.aborted)cancel();
+          timer=setTimeout(()=>expire('FACTORY_ROUND_DEADLINE'), Math.max(1,deadline-Date.now()));
         });
         const run = async()=>{
           await client!.connect();
@@ -237,11 +256,12 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
           await client!.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
           begun=true;
           stage='IDENTITY';
-          const identityRows=await counted<Identity>(identitySql,[],1);
+          const identityRows=await counted<Identity>(identitySql,[],1,'identity');
           const identity=identityRows[0];
           if(!identity||identity.host!==expected.host||identity.port!==expected.port||identity.database!==expected.database||
               identity.user!==expected.user||identity.login!==expected.user||identity.superuser!==expected.superuser||
-              identity.tls!==false||identity.read_only!=='on'||!identity.token)fail('IDENTITY');
+              identity.tls!==Boolean(tls)||identity.read_only!=='on'||!identity.token||
+              (recurring&&deps.recurring?.expectedSourceMarker!==undefined&&identity.marker!==deps.recurring.expectedSourceMarker))fail('IDENTITY');
           const source:SourceEvidence=Object.freeze({source:pinKey,snapshot:identity!.token,kind:'pinned-read-only'});
           const forms=new Map<number,Form>();
           const definitionSheets=new Set<number>();
@@ -342,12 +362,27 @@ export function createFactoryReader(pin:FactoryPin,deps:FactoryDependencies={}) 
       }finally{
         closed=true;
         if(timer)clearTimeout(timer);
-        try{await closeClient();reservation?.release();}catch{fail('CLOSE');}
+        if(cancel)signal?.removeEventListener('abort',cancel);
+        try{await closeClient();reservation?.release();recurringReservation?.release();}catch{fail('CLOSE');}
         finally{
           busy=false;
           if(!deps.connect)liveBusy=false;
         }
       }
+    }
+  return {
+    run: <T>(approval:ReadApproval,work:(session:FactoryReadSession)=>Promise<T>)=>execute(approval,work),
+    runRecurring<T>(station:Section,lane:'historical'|'incremental',work:(session:FactoryReadSession)=>Promise<T>,signal?:AbortSignal){
+      const trusted=deps.recurring;
+      if(!trusted||trusted.sourcePinSha256!==factoryAuditPinDigest(expected))return fail('RECURRING_ENROLLMENT_REQUIRED');
+      const plan=planRecurringRound(trusted.policy,{independentlyEnrolledPolicySha256:trusted.policySha256,
+        independentlyPinnedSourceSha256:trusted.sourcePinSha256,station,lane,nowMs:Date.now()});
+      // No Factory event/watermark SQL is certified yet. Refuse before admission or transport.
+      if(lane==='incremental')return fail('INCREMENTAL_EVIDENCE_REQUIRED');
+      const {statements,rows,maxCost, maxEstimatedRows}=plan.limits;
+      return execute({reference:trusted.policy.reference,fromMs:plan.startMs,untilMs:plan.deadlineMs,
+        statements,rows,totalStatements:statements,totalRows:rows,rounds:1,cost:maxCost,estimatedRows:maxEstimatedRows,
+        originals:[plan.original as Original],operations:plan.operations},work,plan,signal);
     },
   };
 }

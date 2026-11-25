@@ -17,7 +17,7 @@ import { createCenterDashboardReader, type CenterDashboardCandidate } from './ce
 import type { CenterStdInterpretation } from './center-factory.js';
 import type { createFactoryObservedPreview } from './factory-observed-preview.js';
 import type { createImportedFactorySource } from './factory-imported-source.js';
-import type { createSyntheticDashboardSource } from './factory-v2-source.js';
+import type { createFactoryDashboardCandidate, createSyntheticDashboardSource } from './factory-v2-source.js';
 const section=z.enum(['center','arm','boom']);
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(s=>{const d=new Date(`${s}T00:00:00Z`);return !s.startsWith('0000')&&Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;});
 const month=z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).refine(s=>Number(s.slice(0,4))>=2000);
@@ -25,7 +25,7 @@ const schemas={'available-dates':z.strictObject({section}), 'available-months':z
 const rangeBase=z.strictObject({section,from:date,to:date});
 const rangeQuery=rangeBase.extend({model:z.string().trim().min(1).max(300),choice_encoding:z.literal('one-ok-v2').optional(),point_id:z.string().min(1).max(80)});
 const rangeValid=(from:string,to:string)=>{const days=(Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000;return days>=0&&days<366;};
-export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:ReadDatabase,boomMirror?:BoomDashboardCandidate,centerFactory?:CenterDashboardCandidate,factoryPreview?:ReturnType<typeof createFactoryObservedPreview>,factoryImport?:ReturnType<typeof createImportedFactorySource>|ReturnType<typeof createSyntheticDashboardSource>){
+export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:ReadDatabase,boomMirror?:BoomDashboardCandidate,centerFactory?:CenterDashboardCandidate,factoryPreview?:ReturnType<typeof createFactoryObservedPreview>,factoryImport?:ReturnType<typeof createImportedFactorySource>|ReturnType<typeof createSyntheticDashboardSource>|ReturnType<typeof createFactoryDashboardCandidate>){
  const router=Router();
  const bind=(database:ReadDatabase)=>({
   service:createDashboardService(database),

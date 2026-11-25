@@ -729,7 +729,7 @@ SELECT r.source_id,r.station,r.run_id,r.fence,r.lane,r.status,r.retry_number,r.e
 FROM sync_run r LEFT JOIN sync_batch b ON b.run_id=r.run_id;
 
 CREATE VIEW runtime_health AS
-SELECT c.source_id,s.source_kind,c.station,c.last_attempt,c.last_success,c.lease_until,c.retry_count,
+SELECT c.source_id,s.source_kind,s.source_key,c.station,c.last_attempt,c.last_success,c.lease_until,c.retry_count,
   c.active_run IS NOT NULL AS active_run,c.runtime_progress,c.watermark_status,
   EXISTS(SELECT 1 FROM pg_locks l WHERE l.locktype='advisory' AND l.granted AND l.classid=312
     AND l.objid=c.source_id AND l.objsubid=2 AND l.database=(SELECT oid FROM pg_database WHERE datname=current_database())) AS worker_present,
