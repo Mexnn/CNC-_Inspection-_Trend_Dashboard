@@ -1,0 +1,63 @@
+@property --scrollbar-opacity {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+:where(html, .sidebar, .admin-select-menu, .measurement-canvas, .chart-table-wrap,
+  .table-wrap, .sync-table, .user-dialog, .live-drawer-body, .system-error-detail,
+  .system-error-debug-content, .system-errors-table-wrap, .user-admin-table-wrap,
+  .import-detail-issues-table, .session-expired-dialog, .calendar-popover) {
+  --scrollbar-opacity: 0;
+  --scrollbar-thumb: rgb(73 107 139 / var(--scrollbar-opacity));
+  scrollbar-gutter: stable;
+  transition: --scrollbar-opacity 220ms ease;
+}
+
+:where(.sidebar) {
+  --scrollbar-thumb: rgb(179 208 233 / var(--scrollbar-opacity));
+}
+
+[data-scrolling] {
+  --scrollbar-opacity: .75;
+  transition-duration: 0ms;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  :where(html, .sidebar, .admin-select-menu, .measurement-canvas, .chart-table-wrap,
+    .table-wrap, .sync-table, .user-dialog, .live-drawer-body, .system-error-detail,
+    .system-error-debug-content, .system-errors-table-wrap, .user-admin-table-wrap,
+    .import-detail-issues-table, .session-expired-dialog, .calendar-popover) {
+    &::-webkit-scrollbar { width: 9px; height: 9px; }
+    &::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+      border-radius: 999px;
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    &::-webkit-scrollbar-thumb:hover, &::-webkit-scrollbar-thumb:active {
+      --scrollbar-opacity: 1;
+    }
+    &::-webkit-scrollbar-track:hover { background: #7196b024; border-radius: 999px; }
+  }
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  :where(html, .sidebar, .admin-select-menu, .measurement-canvas, .chart-table-wrap,
+    .table-wrap, .sync-table, .user-dialog, .live-drawer-body, .system-error-detail,
+    .system-error-debug-content, .system-errors-table-wrap, .user-admin-table-wrap,
+    .import-detail-issues-table, .session-expired-dialog, .calendar-popover) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  :where(html, .sidebar, .admin-select-menu, .measurement-canvas, .chart-table-wrap,
+    .table-wrap, .sync-table, .user-dialog, .live-drawer-body):hover {
+    --scrollbar-opacity: .75;
+  }
+}
+
+@media (forced-colors: active) {
+  * { scrollbar-color: auto; }
+  ::-webkit-scrollbar-thumb { background: ButtonText; }
+}
