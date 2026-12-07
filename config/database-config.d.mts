@@ -1,0 +1,11 @@
+export const databaseTargets: readonly ['factory','central','website'];
+export type DatabaseTarget=typeof databaseTargets[number];
+export type DatabaseConfig=Readonly<{target:DatabaseTarget;host:string;port:number;database:string;login:string;password:string}>;
+export const databaseFields:readonly string[];
+export const databaseKeys:Readonly<Record<DatabaseTarget,readonly string[]>>;
+export const defaultEnvFile:string;
+export function readCanonicalDatabaseEnv():string;
+export function parsePrefixedSettings(text:string,allowedKeys?:readonly string[]):Record<string,string>;
+export function databaseSettings(env:Record<string,string|undefined>,target:DatabaseTarget,allowEmptyPassword?:boolean):DatabaseConfig;
+export function parseDatabaseConfig(text:string,target:DatabaseTarget):DatabaseConfig;
+export function loadDatabaseConfig(target:DatabaseTarget):DatabaseConfig;
