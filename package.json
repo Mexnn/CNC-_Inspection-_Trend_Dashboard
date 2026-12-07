@@ -13,12 +13,11 @@
   ],
   "scripts": {
     "config:local": "node config/configure.mjs",
-    "dev:frontend": "npm run dev --workspace=apps/frontend",
-    "dev:backend": "npm run dev --workspace=apps/backend",
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces",
     "test": "npm run test --workspaces",
-    "build": "npm run build --workspaces"
+    "build": "npm run build --workspaces",
+    "start:website": "npm run start:website --workspace=apps/backend"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

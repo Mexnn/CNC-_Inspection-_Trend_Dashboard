@@ -42,73 +42,6 @@
 .workspace-indicator { color:#a6b7cc; letter-spacing:.12em; font-size:.6rem; font-weight:800; white-space:nowrap; }
 .dashboard .dashboard-filters { margin:0 26px 26px; padding:17px 18px 19px; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; border:1px solid #e6edf6; border-radius:12px; background:#f7f9fd; }
 .dashboard .dashboard-filters legend { display:none; }
-.dashboard .dashboard-filters label { color:#536780; font-size:.77rem; font-weight:700; }
-.dashboard .dashboard-filters .filter-step { width:22px;height:22px;border-radius:7px;display:inline-grid;place-items:center;background:#e4eefc;color:#2464a3;font-size:.68rem;font-weight:800;margin-right:8px; }
-.dashboard .dashboard-filters select { margin-top:10px;min-width:0;min-height:48px;border:1px solid #d4e0ee;border-radius:10px;background:#fff;color:#223c58;font-weight:600;font-size:.82rem;padding:9px 12px;box-shadow:0 2px 4px #264d5806; }
-.dashboard .dashboard-filters select:focus-visible { outline:3px solid #94bdf357;outline-offset:1px;border-color:#376eb1; }
-.dashboard .dashboard-filters select:disabled { background:#f1f4f8;color:#96a6ba;cursor:not-allowed; }
-.dashboard .dashboard-filters select { width:100%; max-width:100%; transition:border-color .15s ease,box-shadow .15s ease; }
-.dashboard .dashboard-filters select:hover:not(:disabled) { border-color:#a0bddb; box-shadow:0 3px 10px #244c7820; }
-
-/* Edge/Chromium customizable native picker; older browsers retain a working OS select. */
-@supports (appearance: base-select) {
-  .dashboard .dashboard-filters select,
-  .dashboard .dashboard-filters select::picker(select) { appearance:base-select; }
-  .dashboard .dashboard-filters select { display:flex; align-items:center; gap:10px; cursor:pointer; line-height:1.5; }
-  .dashboard .dashboard-filters select::picker-icon {
-    content:""; flex:none; width:8px; height:8px;
-    border-right:2px solid #55799d; border-bottom:2px solid #55799d;
-    transform:rotate(45deg) translateY(-2px); margin-left:auto;
-    transition:transform .15s ease;
-  }
-  .dashboard .dashboard-filters select:open { border-color:#487fb7; box-shadow:0 0 0 3px #3d82c125; }
-  .dashboard .dashboard-filters select:open::picker-icon { transform:rotate(225deg) translateY(-2px); }
-  .dashboard .dashboard-filters select:disabled::picker-icon { opacity:.55; }
-  .dashboard .dashboard-filters select::picker(select) {
-    /* With position-area:none, the implicit select anchor needs an explicit opt-in. */
-    position-anchor:auto;
-    position-area:none;
-    inset:auto;
-    top:anchor(bottom);
-    left:anchor(left);
-    width:anchor-size(width);
-    min-width:0;
-    max-width:calc(100vw - 24px);
-    box-sizing:border-box;
-    position-try-order:normal;
-    position-try-fallbacks:flip-block;
-    max-height:min(340px,55vh);
-    margin:6px 0 0; padding:7px;
-    border:1px solid #d3e1ef; border-radius:13px;
-    background:#fff; color:#263f59;
-    box-shadow:0 15px 38px #1c385427,0 3px 10px #1c385412;
-    overflow:auto;
-  }
-  .dashboard .dashboard-filters select option {
-    display:flex; align-items:center; justify-content:flex-start; gap:12px;
-    position:relative; text-align:left;
-    min-height:42px; padding:10px 36px 10px 12px; border-radius:9px;
-    background:#fff; color:#29445f; font:inherit; font-weight:600;
-    white-space:normal; overflow-wrap:anywhere; cursor:pointer;
-  }
-  .dashboard .dashboard-filters select option:is(:hover,:focus) {
-    background:#f0f6fd; color:#164e84;
-  }
-  .dashboard .dashboard-filters select option:checked {
-    background:#e7f1fd; color:#174c80; font-weight:800;
-  }
-  .dashboard .dashboard-filters select option::checkmark {
-    position:absolute; right:12px; margin:0; color:#2468a8; font-weight:900;
-  }
-  .dashboard .dashboard-filters select option[value=""] { color:#6c819a; }
-  .dashboard .dashboard-filters select option:disabled {
-    background:#f6f8fb; color:#94a4b8; cursor:not-allowed;
-  }
-}
-@media(prefers-reduced-motion:reduce) {
-  .dashboard .dashboard-filters select,
-  .dashboard .dashboard-filters select::picker-icon { transition:none; }
-}
 .dashboard-selected-point { margin:-14px 27px 20px; color:#536b82; font-size:.8rem; line-height:1.5; overflow-wrap:anywhere; }
 .dashboard-selected-point strong { color:#223e5c; }
 .dashboard-analysis { margin-top:18px; }
@@ -189,7 +122,6 @@
 @media(max-width:1050px) { .app-shell .sidebar { position:fixed;top:0;left:0;bottom:0;z-index:20;width:min(270px,85vw);height:100dvh;display:none; } .app-shell .sidebar.open { display:flex; } }
 @media(max-width:760px) { .dashboard { padding:20px 16px 26px; } .dashboard .workspace-intro,.dashboard .analysis-intro { padding:20px 19px 15px; } .dashboard .workspace-indicator { display:none; } .dashboard .dashboard-filters { margin:0 17px 18px; } .dashboard .dashboard-result { padding:20px 15px; } .dashboard .measurement-layout { grid-template-columns:1fr; } .dashboard .choice-layout { grid-template-columns:1fr;gap:6px;padding:20px 16px; } .dashboard .choice-ring { width:205px; } .dashboard .choice-legend { max-width:100%; } .dashboard .empty { margin:16px; } }
 @media(max-width:760px) { .dashboard-selected-point { margin:-6px 18px 16px; } .dashboard .chart-scroll-hint { display:block; } .dashboard .measurement-canvas { overflow-x:auto; overflow-y:hidden; } .dashboard .measurement-canvas-inner { min-width:640px; } .dashboard .workspace-intro,.dashboard .analysis-intro { padding-top:16px; padding-bottom:12px; } .dashboard .chart-table-heading { margin-top:20px; } }
-@media(max-width:600px) { .dashboard .dashboard-filters { grid-template-columns:1fr;padding:15px; } .dashboard .dashboard-filters select { margin-top:7px; } .dashboard .dashboard-filters label { display:block; } .dashboard .analysis-intro { align-items:flex-start;flex-wrap:wrap; } .dashboard .analysis-meta { padding-left:12px; } .dashboard .analysis-meta-label { font-size:.55rem;max-width:90px;white-space:normal;text-align:right; } .dashboard .analysis-meta strong { font-size:1.3rem; } .dashboard .workspace-intro h2 { font-size:1rem; } .dashboard .chart-heading { flex-direction:column; } .dashboard .measurement-canvas { height:260px; } .dashboard .chart-view { min-width:0; } .dashboard .chart-table-wrap { display:block; } .dashboard .chart-pagination { justify-content:center; } .dashboard .chart-pagination-summary { width:100%;text-align:center; } .dashboard .dashboard-title-row { gap:9px; } }
 @media(prefers-reduced-motion:reduce) { .app-shell .sidebar nav button,.dashboard .donut-segment { transition:none; } }
 
 /* Small spatial feedback, not continuously moving decoration or extra KPI cards. */
@@ -197,23 +129,20 @@
  from{opacity:0;transform:translateY(9px)}
  to{opacity:1;transform:translateY(0)}
 }
-.dashboard .dashboard-workspace{animation:dashboard-content-enter .38s ease-out both}
 .dashboard .dashboard-analysis{animation:dashboard-content-enter .44s ease-out .08s both}
 .dashboard .dashboard-result .chart-view{animation:dashboard-content-enter .36s ease-out both}
-.dashboard .dashboard-filters select{transition:border-color .18s ease,box-shadow .18s ease,background .18s ease}
-.dashboard .dashboard-filters select:hover:not(:disabled){border-color:#85afd7;box-shadow:0 4px 12px #214b7711}
 .dashboard .chart-pagination-controls button{transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease}
 .dashboard .chart-pagination-controls button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 4px 12px #214b7710}
 @media(prefers-reduced-motion:reduce){
- .dashboard .dashboard-workspace,.dashboard .dashboard-analysis,.dashboard .dashboard-result .chart-view{animation:none!important}
- .dashboard .dashboard-filters select,.dashboard .chart-pagination-controls button{transition:none!important}
+ .dashboard .dashboard-analysis,.dashboard .dashboard-result .chart-view{animation:none!important}
+ .dashboard .chart-pagination-controls button{transition:none!important}
 }
 
 /* Multi-period date picker: remains compact until opened. */
 .dashboard .dashboard-calendar-label {position:relative;min-width:0;color:#536780;font-size:.77rem;font-weight:700;}
 .dashboard .dashboard-calendar-label>span {display:block;}
-.dashboard .calendar-control {position:relative;margin-top:10px;}
-.dashboard .calendar-trigger {display:flex;align-items:center;gap:9px;width:100%;min-height:48px;padding:9px 12px;border:1px solid #d4e0ee;border-radius:10px;background:white;color:#223c58;font:inherit;font-size:.82rem;font-weight:600;text-align:left;cursor:pointer;}
+.dashboard .calendar-control {position:relative;}
+.dashboard .calendar-trigger { gap:9px; }
 .dashboard .calendar-trigger span {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .dashboard .calendar-trigger:disabled {color:#96a6ba;background:#f1f4f8;cursor:not-allowed;}
 .dashboard .calendar-trigger:focus-visible,.dashboard .calendar-popover button:focus-visible,.dashboard .calendar-popover input:focus-visible{outline:3px solid #94bdf357;outline-offset:2px;}
@@ -230,14 +159,21 @@
 .dashboard .calendar-actions button {min-height:36px;padding:8px 15px;}
 .dashboard .measurement-canvas {overflow-x:auto;overflow-y:hidden;}
 
-@media(max-width:700px){.dashboard .calendar-popover{left:auto;right:0}}
+@media(max-width:760px),(max-height:640px){
+ .dashboard .calendar-popover{
+  position:fixed;top:50%;left:50%;right:auto;transform:translate(-50%,-50%);
+  width:min(390px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow-y:auto;
+  box-sizing:border-box;padding:13px;
+ }
+}
 
 /* Source-backed calendar: raw-record presence is not proof of a complete inspection. */
 .dashboard .calendar-month-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0 10px;}
 .dashboard .calendar-month-toolbar strong{font-size:.88rem;color:#173956;}
 .dashboard .calendar-month-toolbar button{display:grid;place-items:center;width:35px;height:35px;border:1px solid #dce7f3;background:#fff;border-radius:9px;color:#295982;cursor:pointer;}
-.dashboard .calendar-month-jump{display:flex;align-items:center;gap:8px;margin-bottom:12px;color:#5a6f86;font-size:.72rem!important;}
-.dashboard .calendar-month-jump select{flex:1;min-width:0;max-width:200px;min-height:35px;margin:0!important;padding:5px 8px;border:1px solid #d2dfed;border-radius:8px;background:#fff;color:#29465f;font-size:.75rem;}
+.dashboard .calendar-jump-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px;}
+.dashboard .calendar-month-jump{display:grid;gap:4px;color:#5a6f86;font-size:.75rem;}
+.dashboard .calendar-month-jump select{min-width:0;min-height:40px;margin:0;}
 .dashboard .calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:7px 0;}
 .dashboard .calendar-weekday{text-align:center;color:#7d91a6;font-size:.7rem;padding:6px 0;}
 .dashboard .calendar-grid button{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px;min-height:39px;border:1px solid transparent;border-radius:8px;background:#f4f6f9;color:#7d8c9a;font:inherit;font-size:.78rem;cursor:pointer;}
@@ -261,7 +197,7 @@
 .dashboard .calendar-data-status button{margin-left:8px;border:1px solid #bfd3e9;background:#f3f8ff;border-radius:8px;padding:5px 9px;color:#195d9c;cursor:pointer;}
 .dashboard .calendar-current-month{border:1px solid #bbd2ed;background:#edf5ff;border-radius:8px;padding:8px 10px;color:#1a5793;margin-top:8px;cursor:pointer;}
 .dashboard .dashboard-date-notice{margin:-11px 27px 22px;padding:11px 14px;border:1px solid #dbe6f2;border-radius:10px;color:#385a78;background:#f5f9ff;font-size:.8rem;line-height:1.5;}
-@media(max-width:600px){.dashboard .calendar-popover{left:0;right:auto;width:100%;box-sizing:border-box;padding:13px;}.dashboard .calendar-grid button{min-height:38px;}.dashboard .dashboard-date-notice{margin:-5px 17px 17px;}}
+@media(max-width:600px){.dashboard .calendar-grid button{min-height:38px;}.dashboard .dashboard-date-notice{margin:-5px 17px 17px;}}
 
 /* Dashboard navigation: a clear parent with connected, indented pages. */
 .app-shell .sidebar nav .dashboard-nav-toggle { width:100%; background:#1b3655; color:#fff; font-weight:700; }

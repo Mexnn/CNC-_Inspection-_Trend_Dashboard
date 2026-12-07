@@ -23,9 +23,9 @@ test('a single rolling SQL cohort query feeds ALL components with identical 30 r
  assert.equal(calls.length,1);
  assert.deepEqual(calls[0].args,['20T_B165']);
  assert.doesNotMatch(calls[0].sql,/\$1::date|\$2::date/);
- assert.match(calls[0].sql,/ROW_NUMBER\(\) OVER\(PARTITION BY BTRIM/);
+ assert.match(calls[0].sql,/SELECT DISTINCT ON \(BTRIM/);
  assert.match(calls[0].sql,/ORDER BY sys_regist_time DESC,rep_top_id DESC/);
- assert.match(calls[0].sql,/WHERE rn=1 ORDER BY/);
+ assert.match(calls[0].sql,/FROM ranked ORDER BY/);
  assert.match(calls[0].sql,/LIMIT 30/);
  assert.doesNotMatch(calls[0].sql,/INSERT|UPDATE|DELETE|TRUNCATE/i);
  const sourceIds=response.vehicles.map(v=>v.reportId);
@@ -69,8 +69,8 @@ test('ARM query uses its own read-only Source table and one 30-vehicle cohort fo
  }};
  const snapshot=await createDistributionRepository(db).snapshot('arm','20T');
  assert.equal(snapshot.section,'arm');assert.equal(snapshot.count,30);assert.equal(calls.length,1);
- assert.match(calls[0].sql,/FROM public.report_1597/);
- assert.match(calls[0].sql,/ROW_NUMBER\(\) OVER\(PARTITION BY BTRIM/);
+ assert.match(calls[0].sql,/FROM public\.arm/);
+ assert.match(calls[0].sql,/SELECT DISTINCT ON \(BTRIM/);
  assert.match(calls[0].sql,/LIMIT 30/);
  assert.doesNotMatch(calls[0].sql,/INSERT|UPDATE|DELETE|TRUNCATE/i);
  assert.deepEqual(calls[0].args,['20T']);

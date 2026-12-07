@@ -31,7 +31,7 @@ it('automatically serves HTTP and HTTPS cookie policies for different factory ho
  const base='http://127.0.0.1:'+(server.address() as AddressInfo).port;
  try{
   for(const [host,protocol,secure] of [
-   ['cnc.factory.local:8081','http',false],['qc.factory.example','https',true],
+   ['10.20.30.40:5173','http',false],['qc.factory.example','https',true],
    ['cnc-alt.factory.local','http',false],
   ] as const){
    const proxy=browserHeaders(host,protocol);
@@ -39,6 +39,10 @@ it('automatically serves HTTP and HTTPS cookie policies for different factory ho
    const csrf=await fetch(base+'/api/v1/auth/csrf',{headers:proxy});
    assert.equal(csrf.status,200,JSON.stringify({host,protocol,body:await csrf.clone().json()}));
    assert.equal(csrf.headers.get('strict-transport-security'),null,'HTTP-capable deployment must not set HSTS');
+   const page=await fetch(base+'/',{headers:proxy});
+   const csp=page.headers.get('content-security-policy')??'';
+   assert.match(csp,/script-src 'self'/);
+   assert.equal(csp.includes('upgrade-insecure-requests'),secure,'HTTP LAN assets must retain the approved HTTP origin');
    const cookie=csrf.headers.getSetCookie().find(x=>x.startsWith('csrf_nonce='));
    assert.ok(cookie);assert.match(cookie,/HttpOnly/);
    assert.equal(/; Secure(?:;|$)/i.test(cookie),secure);
@@ -85,6 +89,7 @@ it('rejects missing, malformed and ambiguous proxy headers instead of trusting t
    const response=await fetch(base,{headers:safeHeaders});
    assert.equal(response.status,403,'Invalid forwarded browser context must be rejected');
    assert.equal(response.headers.get('set-cookie'),null);
+   assert.match(response.headers.get('content-security-policy')??'',/upgrade-insecure-requests/);
   }
  }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
 });

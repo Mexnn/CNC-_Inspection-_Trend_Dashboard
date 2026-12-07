@@ -13,7 +13,7 @@ let host: HTMLDivElement;
 let root: Root;
 
 function setupAvailability(available: boolean) {
-  vi.spyOn(dashboardService,'boomAvailability').mockResolvedValue(available);
+  vi.spyOn(dashboardService,'freshness').mockResolvedValue({status:'stale',version:null,last_confirmed_at:null});
   vi.spyOn(dashboardService,'sections').mockResolvedValue([
     { id:'center',label:'CENTER',available:true },
     { id:'arm',label:'ARM',available:true },
@@ -41,24 +41,24 @@ afterEach(async () => {
   sessionStorage.clear();
 });
 
-it('leaves BOOM disabled or waiting in all three menus when the server gate is closed', async () => {
-  setupAvailability(false);
+it('uses the Website BOOM station in Detailed, Live and Distribution', async () => {
+  setupAvailability(true);
   const live = vi.spyOn(dashboardService,'live').mockImplementation(async section => ({
     section,count:0,ok_count:0,ng_count:0,unknown_count:0,
     latest_registered_at_local:null,vehicles:[],top_defects:[],
   }));
   const groups = vi.spyOn(dashboardService,'distributionGroups');
   await act(async () => root.render(<DashboardPage onSessionExpired={onExpired}/>));
-  expect(host.querySelector<HTMLOptionElement>('option[value=boom]')?.disabled).toBe(true);
+  expect(host.querySelector<HTMLOptionElement>('option[value=boom]')?.disabled).toBe(false);
   await act(async () => root.render(<DistributionPage onSessionExpired={onExpired}/>));
-  expect(host.querySelector<HTMLOptionElement>('option[value=boom]')?.disabled).toBe(true);
+  expect(host.querySelector<HTMLOptionElement>('option[value=boom]')?.disabled).toBe(false);
   expect(groups).not.toHaveBeenCalled();
   await act(async () => root.render(<LiveDefectPage onSessionExpired={onExpired}/>));
-  expect(host.querySelector('.live-boom-placeholder')?.textContent).toContain('รอยืนยันแหล่งข้อมูล BOOM');
-  expect(live.mock.calls.map(([section])=>section)).toEqual(['center','arm']);
+  expect(host.querySelector('[aria-label="ไลน์ BOOM"]')).not.toBeNull();
+  expect(live.mock.calls.map(([section])=>section)).toEqual(['center','arm','boom']);
 });
 
-it('uses the BOOM Live snapshot and ranking only after availability is confirmed', async () => {
+it('shares the BOOM Live snapshot with its Ranking selection', async () => {
   setupAvailability(true);
   const live = vi.spyOn(dashboardService,'live').mockImplementation(async section => ({
     section,count:0,ok_count:0,ng_count:0,unknown_count:0,
@@ -73,9 +73,8 @@ it('uses the BOOM Live snapshot and ranking only after availability is confirmed
   expect(host.textContent).toContain('ยังไม่มีรายการตรวจครบของ BOOM');
 });
 
-it('allows the CENTER detailed path to load while BOOM discovery is unresolved',async()=>{
+it('allows the CENTER detailed path to load while BOOM is unavailable in the sections response',async()=>{
   setupAvailability(false);
-  vi.mocked(dashboardService.boomAvailability).mockImplementation(()=>new Promise(()=>{}));
   const months=vi.spyOn(dashboardService,'availableMonths').mockResolvedValue(['2026-01']);
   vi.spyOn(dashboardService,'points').mockResolvedValue([]);
   await act(async()=>root.render(<DashboardPage onSessionExpired={onExpired}/>));
@@ -95,7 +94,6 @@ it('keeps the same BOOM cohort when switching between mixed and matching axes', 
   const ids = ['1','2'];
   const api = vi.spyOn(dashboardService,'distribution').mockResolvedValue({
     section:'boom',model:'20T',count:2,
-    boom_source:{state:'stale',sourceAt:'2026-01-01T00:00:00.000Z'},
     vehicles:ids.map(reportId=>({reportId,serial:'QA-'+reportId,registeredAt:'2026-01-01T08:00:00'})),
     groups:[{...group,components:group.components.map(({id,label},axis)=>({
       id,label,samples:ids.map((reportId,index)=>({
@@ -110,7 +108,7 @@ it('keeps the same BOOM cohort when switching between mixed and matching axes', 
   await act(async () => choose('#pc-point','b1'));
   expect(host.textContent).toContain('Specification (MIN / STD / MAX)');
   expect(host.textContent).toContain('QA-1');
-  expect(host.textContent).toContain('ข้อมูลจากต้นทางยังไม่เป็นปัจจุบัน');
+  expect(host.textContent).toContain('ยังยืนยันข้อมูลรุ่นล่าสุดไม่ได้');
   const axis = [...host.querySelectorAll('button')].find(button=>button.textContent==='LH · Y')!;
   await act(async () => axis.click());
   expect(host.textContent).not.toContain('Specification (MIN / STD / MAX)');
@@ -119,7 +117,7 @@ it('keeps the same BOOM cohort when switching between mixed and matching axes', 
   expect(api).toHaveBeenCalledTimes(1);
 });
 
-it('shows a verified stale source in Detailed Analysis and hides results on a gate rejection',async()=>{
+it('shows stale freshness and reports an unavailable current filter in Detailed Analysis',async()=>{
   setupAvailability(true);
   writePreference('QA','detailed',{section:'boom',period:'day',from:'2026-01-01',to:'2026-01-01',model:'20T',point:'b7_pin'});
   vi.spyOn(dashboardService,'availableMonths').mockResolvedValue(['2026-01']);
@@ -129,34 +127,33 @@ it('shows a verified stale source in Detailed Analysis and hides results on a ga
   const result=vi.spyOn(dashboardService,'result').mockResolvedValue({section:'boom',date:'2026-01-01',model:'20T',
     point_id:'b7_pin',kind:'choice',count:0,items:[],
     summary:{ok_count:0,ng_count:0,valid_count:0,ok_percent:null,ng_percent:null},
-    boom_source:{state:'stale',sourceAt:'2026-01-01T00:00:00.000Z'},
   });
   await act(async()=>root.render(<DashboardPage userId="QA" onSessionExpired={onExpired}/>));
-  expect(host.textContent).toContain('ข้อมูลจากต้นทางยังไม่เป็นปัจจุบัน');
-  result.mockRejectedValue(new DashboardError(422,'SECTION_NOT_AVAILABLE',null,'QA gate closed'));
+  expect(host.textContent).toContain('ยังยืนยันข้อมูลรุ่นล่าสุดไม่ได้');
+  result.mockRejectedValue(new DashboardError(503,'DASHBOARD_DATA_UNAVAILABLE',null,'QA read failed'));
   await act(async()=>choose('select[aria-label="จุดตรวจ"]',''));
   await act(async()=>choose('select[aria-label="จุดตรวจ"]','b7_pin'));
-  expect(host.textContent).toContain('SECTION_NOT_AVAILABLE');
-  expect(host.textContent).not.toContain('ข้อมูลจากต้นทางยังไม่เป็นปัจจุบัน');
-  expect(host.querySelector<HTMLOptionElement>('option[value=boom]')?.disabled).toBe(true);
+  expect(host.textContent).toContain('DASHBOARD_DATA_UNAVAILABLE');
+  expect(host.querySelector('.dashboard-result')).toBeNull();
+  expect(host.querySelector<HTMLOptionElement>('option[value=boom]')?.disabled).toBe(false);
 });
 
-it('drops a previously verified BOOM Live snapshot after the mirror gate rejects it',async()=>{
+it('keeps the last BOOM Live snapshot when refreshing the same line fails',async()=>{
   setupAvailability(true);
   let reject=false;
   vi.spyOn(dashboardService,'live').mockImplementation(async section=>{
-    if(section==='boom'&&reject)throw new DashboardError(422,'SECTION_NOT_AVAILABLE',null,'QA gate closed');
+    if(section==='boom'&&reject)throw new DashboardError(503,'DASHBOARD_DATA_UNAVAILABLE',null,'QA read failed');
     return {section,count:0,ok_count:0,ng_count:0,unknown_count:0,
       latest_registered_at_local:null,vehicles:[],top_defects:[],
-      boom_source:section==='boom'?{state:'stale',sourceAt:'2026-01-01T00:00:00.000Z'}:undefined,
     };
   });
   await act(async()=>root.render(<LiveDefectPage onSessionExpired={onExpired}/>));
   const boom=host.querySelector('[aria-label="ไลน์ BOOM"]')!;
-  expect(boom.textContent).toContain('ข้อมูลจากต้นทางยังไม่เป็นปัจจุบัน');
+  expect(boom.textContent).toContain('Latest 0 / 30');
   reject=true;
   await act(async()=>host.querySelector<HTMLButtonElement>('.live-refresh-button')!.click());
-  expect(host.querySelector('[aria-label="ไลน์ BOOM"]')).toBeNull();
-  expect(host.querySelector('.live-boom-placeholder')?.textContent).toContain('SECTION_NOT_AVAILABLE');
-  expect(host.textContent).not.toContain('ข้อมูลจากต้นทางยังไม่เป็นปัจจุบัน');
+  expect(host.querySelector('[aria-label="ไลน์ BOOM"]')).not.toBeNull();
+  expect(boom.textContent).toContain('Latest 0 / 30');
+  expect(boom.textContent).toContain('DASHBOARD_DATA_UNAVAILABLE');
+  expect(boom.textContent).toContain('แสดงข้อมูลรอบก่อน');
 });

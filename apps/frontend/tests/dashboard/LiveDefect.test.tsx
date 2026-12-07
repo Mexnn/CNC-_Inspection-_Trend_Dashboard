@@ -22,8 +22,7 @@ const snapshots:Record<'center'|'arm',LiveSnapshot|null>={
 
 it('shows a neutral refresh state before the first successful fetch',()=>{
   const html=renderToStaticMarkup(<LiveDefectPage onSessionExpired={()=>{}}/>);
-  expect(html).toContain('live-status-dot is-pending');
-  expect(html).toContain('กำลังเชื่อมต่อข้อมูล');
+  expect(html).toContain('กำลังตรวจสอบเวลาอัปเดต');
 });
 
 it('uses real Serial IDs on x axis, shows only 0 and 1 y ticks and does not use numbered tiles',()=>{
@@ -361,7 +360,7 @@ it('differentiates API failure from an empty valid snapshot',()=>{
   expect(emptyHtml).not.toContain('โหลดผลตรวจของ ARM ไม่สำเร็จ');
 });
 
-it('keeps Ranking failure messages, BOOM waiting and 15-second polling separate',()=>{
+it('shows BOOM with the other stations and explains the confirmed Sync 2 refresh',()=>{
   const failed=renderToStaticMarkup(<DefectRanking snapshots={{center:null,arm:null}} section="center"
     error="เชื่อมต่อข้อมูลไม่สำเร็จ" onSection={()=>{}}/>);
   expect(failed).toContain('โหลด Ranking ของ CENTER ไม่สำเร็จ');
@@ -372,10 +371,10 @@ it('keeps Ranking failure messages, BOOM waiting and 15-second polling separate'
   expect(page).toContain('CENTER');
   expect(page).toContain('ARM');
   expect(page).toContain('BOOM');
-  expect(page).toContain('Waiting for Data');
-  expect(page).toContain('15 วินาที');
+  expect(page).not.toContain('Waiting for Data');
+  expect(page).toContain('เมื่อยืนยัน Sync 2 สำเร็จ');
   expect(page).toContain('รวมทุก Model');
-  expect(page).toContain('เลือกเอกสารล่าสุดตามคู่ Model + Serial ก่อนตรวจความครบถ้วน');
+  expect(page).toContain('แสดงสูงสุด 30 คู่ Model และ Serial ล่าสุดต่อไลน์');
   expect(page).not.toContain('เลือกผลตรวจล่าสุดต่อเบอร์รถ (Serial)');
   expect(page).not.toContain('role="dialog"');
 });

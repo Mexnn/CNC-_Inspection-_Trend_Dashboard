@@ -19,16 +19,15 @@ apps/frontend/
     styles/            globals
   tests/              app/config/dashboard/lib/user-import/users
   public/             static assets
-  vite.config.ts      Development listener and same-origin API proxy
+  vite.config.ts      Static build / isolated test tooling
 ```
 
 ## Configuration
 
-Vite reads listener/proxy settings from the central configuration and defaults to port 5173 with same-origin `/api` forwarding to the private Backend on port 3000. Set optional `WEB_PORT`, `WEB_BIND_HOST`, `API_PROXY_HOST` or `PORT` in the service environment. Vite receives only the listener/proxy settings and disables dotenv loading into the browser build. See [DEPLOYMENT.md](../../DEPLOYMENT.md).
+Vite is build/test tooling only, with dotenv loading disabled. It does not load Website configuration or proxy development requests to the real API. Run the built frontend via the approved Website launcher and canonical Code/.env. See [DEPLOYMENT.md](../../DEPLOYMENT.md).
 
 Production serves the compiled `apps/frontend/dist` via an approved internal reverse
-proxy (HTTPS preferred; factory-authorized HTTP/HTTPS auto-detection via `PUBLIC_APP_ORIGIN=auto` and trusted forwarded headers) and forwards `/api` to a privately bound Backend. Vite dev server
-is only for development/LAN demos, not Production.
+proxy (HTTPS preferred; factory-authorized HTTP/HTTPS auto-detection via `PUBLIC_APP_ORIGIN=auto` and trusted forwarded headers) and forwards `/api` to a privately bound Backend. The default Vite config rejects interactive development serving; isolated Vitest tooling has no real API proxy.
 
 ## Code ownership and QA
 

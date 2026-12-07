@@ -1,8 +1,10 @@
-import { thaiLocalTimestamp } from './DashboardFilters';
+import { thaiDate, thaiLocalTimestamp } from './DashboardFilters';
+import type { DashboardObservation } from './dashboard-types';
 
 // Axis tick labels are fixed at four decimal places; raw chart coordinates are unchanged.
 export const formatChartTick = (value: number) => formatMeasurementValue(value);
-export const chartTimestamp = (value: string) => {
+export const chartTimestamp = (value: string|null) => {
+ if(!value)return 'N/A';
  const [date, time] = value.split('T');
  return thaiLocalTimestamp(time ? `${date}T${time.slice(0, 8)}` : date);
 };
@@ -22,4 +24,16 @@ export function formatMeasurementValue(value: string | number | null): string {
  const digits=BigInt(whole)*10_000n+BigInt(fractional.slice(0,4));
  const rounded=digits+(fractional[4]>='5'?1n:0n);
  return `${sign==='-' && rounded!==0n?'-':''}${rounded/10_000n}.${String(rounded%10_000n).padStart(4,'0')}`;
+}
+
+export function inspectionLabel(item:DashboardObservation){
+ if(!item.inspection_date)return 'N/A';
+ const times=item.inspection_times?.map(value=>value?.trim()).filter(Boolean).join(' / ');
+ return thaiDate(item.inspection_date)+(times?' '+times:'');
+}
+
+export function chartNumber(value:string|null){
+ if(!value?.trim())return null;
+ const number=Number(value);
+ return Number.isFinite(number)?number:null;
 }

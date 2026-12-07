@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { dashboardService } from './dashboard-service';
 import type { CalendarDay, PeriodMode, SectionId } from './dashboard-types';
-import { validDate } from '../../lib/calendar-date';
+import { inspectionYearOffset, thaiInspectionDate as thaiDate, thaiInspectionYear, validDate } from '../../lib/calendar-date';
+import { FilterSelect } from '../../components/FilterSelect';
 
 type Props = {
  section: SectionId | ''; months: string[]; period: PeriodMode; from: string; to: string;
  onRange: (mode: PeriodMode, from: string, to: string) => void;
  onSessionExpired: () => void;
  dayOnly?: boolean;
+ generation?:number;
 };
 export const calendarLabels: Record<PeriodMode, string> = {
  day: 'รายวัน', week: 'รายสัปดาห์', month: 'รายเดือน', custom: 'กำหนดเอง',
@@ -16,21 +18,27 @@ export const calendarLabels: Record<PeriodMode, string> = {
 const monthNames = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน',
  'กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
 const asISO = (d: Date) => d.toISOString().slice(0,10);
-const thaiDate = (value: string) => {
- if (!value) return '';
- const [year,month,day] = value.split('-').map(Number);
- return `${day}/${month}/${year+543}`;
-};
+const bangkokMonth = new Intl.DateTimeFormat('sv-SE', { timeZone:'Asia/Bangkok', year:'numeric', month:'2-digit' });
 const changeMonth = (month: string, step: number) => {
  const [year,number] = month.split('-').map(Number);
  return asISO(new Date(Date.UTC(year,number-1+step,1))).slice(0,7);
 };
 export const weekRange = (day: string): [string,string] => {
- const start = new Date(day+'T00:00:00Z');
+ const year = Number(day.slice(0,4));
+ const offset = inspectionYearOffset(year);
+ const civilKey = String(year-offset).padStart(4,'0') + day.slice(4);
+ const useCivil = offset !== 0 && validDate(civilKey);
+ const start = new Date((useCivil?civilKey:day)+'T00:00:00Z');
  start.setUTCDate(start.getUTCDate() - ((start.getUTCDay()+6)%7));
- const from = asISO(start);
+ const storedKey = (date:Date, adjustment:number) => {
+  if(!useCivil)return asISO(date);
+  const key=()=>String(date.getUTCFullYear()+offset)+asISO(date).slice(4);
+  if(!validDate(key()))date.setUTCDate(date.getUTCDate()+adjustment);
+  return key();
+ };
+ const from = storedKey(new Date(start),1);
  start.setUTCDate(start.getUTCDate()+6);
- return [from,asISO(start)];
+ return [from,storedKey(start,-1)];
 };
 export function calendarRange(mode: PeriodMode, anchor: string, start: string, end: string): [string,string] {
  if (mode==='custom') return [start,end];
@@ -54,6 +62,10 @@ export function calendarAction(mode:PeriodMode,date:string,start:string,chooseEn
  return validCalendarRange(from,to)?{kind:'apply',from,to}:{kind:'blocked'};
 }
 export function CalendarPicker(p: Props) {
+ // A different station must not inherit an open dialog, draft range or pending calendar read.
+ return <StationCalendarPicker key={p.section} {...p}/>;
+}
+function StationCalendarPicker(p: Props) {
  const [open,setOpen] = useState(false);
  const [mode,setMode] = useState<PeriodMode>(p.period);
  const [anchor,setAnchor] = useState(p.from);
@@ -87,7 +99,7 @@ export function CalendarPicker(p: Props) {
   if (!openedWithSection) return;
   const controller = new AbortController();
   let active = true;
-   setLoading(true);setLoadError(false);setDays([]);setLoadedMonth('');
+   setLoading(true);setLoadError(false);
   void dashboardService.calendarMonth(p.section as SectionId,visibleMonth,controller.signal).then(data=>{
     if (active) {setDays(data);setLoadedMonth(visibleMonth);}
   }).catch((e: unknown)=>{
@@ -96,21 +108,26 @@ export function CalendarPicker(p: Props) {
    setLoadError(true);
   }).finally(()=>{if(active)setLoading(false);});
   return ()=>{active=false;controller.abort();};
- },[openedWithSection,p.section,visibleMonth,retry,p.onSessionExpired]);
+ },[openedWithSection,p.section,visibleMonth,retry,p.onSessionExpired,p.generation]);
  const openPicker = () => {
   if (open) {setOpen(false);return;}
   setMode(p.dayOnly?'day':p.period);setAnchor(p.from);setStart(p.from);setEnd(p.to);
    setChooseEnd(false);setInspected('');setEditedStart(p.period==='custom' && validDate(p.from));setEditedEnd(p.period==='custom' && validDate(p.to));setLoadedMonth('');appliedRef.current=false;
-  setVisibleMonth(p.from.slice(0,7)||p.months[0]||asISO(new Date()).slice(0,7));
+  setVisibleMonth(p.from.slice(0,7)||p.months[0]||bangkokMonth.format(new Date()));
   setOpen(true);
  };
  const [rangeFrom,rangeTo] = calendarRange(mode,anchor,start,end);
   const valid = validCalendarRange(rangeFrom,rangeTo);
   const ready = Boolean(openedWithSection && loadedMonth===visibleMonth && !loading && !loadError);
  const [year,month] = visibleMonth ? visibleMonth.split('-').map(Number) : [2000,1];
- const totalDays = new Date(Date.UTC(year,month,0)).getUTCDate();
- const leading = (new Date(Date.UTC(year,month-1,1)).getUTCDay()+6)%7;
- const daysByDate = new Map(days.map(item=>[item.date,item]));
+ const storedDays = new Date(Date.UTC(year,month,0)).getUTCDate();
+ const civilYear = year-inspectionYearOffset(year);
+ const civilDays = new Date(Date.UTC(civilYear,month,0)).getUTCDate();
+ const leading = (new Date(Date.UTC(civilYear,month-1,1)).getUTCDay()+6)%7;
+ const availableYears = [...new Set(p.months.map(value=>value.slice(0,4)))];
+ const visibleYear = visibleMonth.slice(0,4);
+ const yearMonths = p.months.filter(value=>value.startsWith(`${visibleYear}-`));
+ const daysByDate = new Map((loadedMonth===visibleMonth?days:[]).map(item=>[item.date,item]));
  const selectedDay = daysByDate.get(inspected);
   const apply = (from:string,to:string) => {
    if(!ready||appliedRef.current||!validCalendarRange(from,to))return;
@@ -125,7 +142,7 @@ export function CalendarPicker(p: Props) {
   };
  const display = p.from ? `${calendarLabels[p.period]} · ${thaiDate(p.from)}${p.from!==p.to?' – '+thaiDate(p.to):''}`:'เลือกวันที่';
  return <div className="calendar-control" ref={controlRef}>
-  <button ref={triggerRef} type="button" className="calendar-trigger" disabled={!p.section}
+  <button ref={triggerRef} type="button" className="calendar-trigger admin-select-trigger" disabled={!p.section}
    aria-label="เลือกช่วงเวลาการตรวจ" aria-haspopup="dialog" aria-expanded={open} onClick={openPicker}>
    <CalendarDays size={17} aria-hidden="true"/><span>{display}</span><ChevronDown size={16} aria-hidden="true"/>
   </button>
@@ -138,19 +155,30 @@ export function CalendarPicker(p: Props) {
    </div>}
    <div className="calendar-month-toolbar">
     <button type="button" aria-label="เดือนก่อนหน้า" onClick={()=>setVisibleMonth(changeMonth(visibleMonth,-1))}><ChevronLeft size={18}/></button>
-    <strong>{monthNames[month-1]} {year+543}</strong>
+    <strong>{monthNames[month-1]} {thaiInspectionYear(year)}</strong>
     <button type="button" aria-label="เดือนถัดไป" onClick={()=>setVisibleMonth(changeMonth(visibleMonth,1))}><ChevronRight size={18}/></button>
    </div>
-   <label className="calendar-month-jump">ไปยังเดือนที่มีข้อมูล
-    <select aria-label="ไปยังเดือนที่มีข้อมูล" value={p.months.includes(visibleMonth)?visibleMonth:''}
-     onChange={e=>{if(e.target.value)setVisibleMonth(e.target.value);}}>
-     <option value="">เลือกเดือน</option>
-     {p.months.map(value=>{
-      const [y,m]=value.split('-').map(Number);
-      return <option key={value} value={value}>{monthNames[m-1]} {y+543}</option>;
-     })}
-    </select>
-   </label>
+   <div className="calendar-jump-controls">
+    <label className="calendar-month-jump">ปีที่มีข้อมูล
+     <FilterSelect aria-label="ปีที่มีข้อมูล" value={availableYears.includes(visibleYear)?visibleYear:''} disabled={!availableYears.length}
+      onChange={event=>{
+       const nextYear=event.target.value;
+       const sameMonth=nextYear+visibleMonth.slice(4);
+       const next=p.months.includes(sameMonth)?sameMonth:p.months.find(value=>value.startsWith(`${nextYear}-`));
+       if(next)setVisibleMonth(next);
+      }}>
+      <option value="">เลือกปี</option>
+      {availableYears.map(value=><option key={value} value={value}>{thaiInspectionYear(Number(value))}{availableYears.some(other=>other!==value&&thaiInspectionYear(Number(other))===thaiInspectionYear(Number(value)))?` (${value})`:''}</option>)}
+     </FilterSelect>
+    </label>
+    <label className="calendar-month-jump">เดือนที่มีข้อมูล
+     <FilterSelect aria-label="เดือนที่มีข้อมูล" value={yearMonths.includes(visibleMonth)?visibleMonth:''} disabled={!yearMonths.length}
+      onChange={event=>{if(event.target.value)setVisibleMonth(event.target.value);}}>
+      <option value="">เลือกเดือน</option>
+      {yearMonths.map(value=><option key={value} value={value}>{monthNames[Number(value.slice(5))-1]}</option>)}
+     </FilterSelect>
+    </label>
+   </div>
    {loadError && <div className="calendar-data-status" role="alert">
      ตรวจสอบข้อมูลในฐานข้อมูลไม่ได้ วันที่ในปฏิทินจึงยังไม่สามารถระบุสถานะได้
      <button type="button" onClick={()=>setRetry(v=>v+1)}>ลองอีกครั้ง</button>
@@ -158,13 +186,17 @@ export function CalendarPicker(p: Props) {
    <div className="calendar-grid" role="group" aria-label="วันที่ที่มีและไม่มีข้อมูลในฐานข้อมูล">
     {['จ','อ','พ','พฤ','ศ','ส','อา'].map(d=><span key={d} className="calendar-weekday">{d}</span>)}
     {Array.from({length:leading},(_,i)=><span key={'offset'+i} aria-hidden="true"/>)}
-    {Array.from({length:totalDays},(_,i)=>{
+    {Array.from({length:Math.max(storedDays,civilDays)},(_,i)=>{
      const date = visibleMonth+'-'+String(i+1).padStart(2,'0');
      const day = daysByDate.get(date);
+     const outsideCivilMonth=i>=civilDays;
+     if(outsideCivilMonth&&!day)return null;
+     if(i>=storedDays)return <button type="button" key={date} data-status="empty" disabled
+      aria-label={`${i+1}/${month} ${thaiInspectionYear(year)}: ไม่มีคีย์วันที่นี้ในฐานข้อมูล`}><span>{i+1}</span><i aria-hidden="true"/></button>;
      const state = loadError?'unknown':loading?'loading':!day?'empty':day.candidate_count?'available':'incomplete';
      return <button type="button" key={date} data-calendar-date={date} data-status={state}
       aria-pressed={Boolean(valid && date>=rangeFrom && date<=rangeTo)}
-      aria-label={`${thaiDate(date)}: ${loadError?'ยังตรวจสอบข้อมูลไม่ได้':loading?'กำลังตรวจสอบ':day?`มีบันทึก ${day.report_count} รายการ${!day.candidate_count?' แต่ Model หรือ Serial ไม่พร้อม':''}`:'ไม่มีข้อมูลบันทึก'}`}
+      aria-label={`${thaiDate(date)}${outsideCivilMonth?' ตามวันที่บันทึก':''}: ${loadError?'ยังตรวจสอบข้อมูลไม่ได้':loading?'กำลังตรวจสอบ':day?`มีบันทึก ${day.report_count} รายการ${!day.candidate_count?' แต่ Model หรือ Serial ไม่พร้อม':''}`:'ไม่มีข้อมูลบันทึก'}`}
        disabled={!ready} onClick={()=>choose(date)}>
       <span>{i+1}</span><i aria-hidden="true"/>
      </button>;

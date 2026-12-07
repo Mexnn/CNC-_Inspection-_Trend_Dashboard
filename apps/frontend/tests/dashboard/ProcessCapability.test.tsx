@@ -3,7 +3,6 @@ import { describe,it,expect } from 'vitest';
 import { analyzeDistribution,fixedSpecificationDomain,standardNominal,type MeasurementSample } from '../../src/features/process-capability/distribution-math';
 import { DistributionCurve } from '../../src/features/process-capability/DistributionCurve';
 import { DistributionPage } from '../../src/features/process-capability/DistributionPage';
-import { visualTone,VISUAL_REFERENCE_COLORS } from '../../src/features/process-capability/distribution-visual-color';
 
 const ids=Array.from({length:30},(_,i)=>String(100+i));
 function rows(values:number[],min:number,nominal:string,max:number):MeasurementSample[]{
@@ -12,13 +11,13 @@ function rows(values:number[],min:number,nominal:string,max:number):MeasurementS
 const seq=(n:number,fn:(i:number)=>number)=>Array.from({length:n},(_,i)=>fn(i));
 const render=(values:number[],min:number,nominal:string,max:number)=>
  renderToStaticMarkup(<DistributionCurve label="X" samples={rows(values,min,nominal,max)} cohort={ids.slice(0,values.length)}/>);
-const refs=(html:string)=>[...html.matchAll(/class="pc-spec-line" data-ref="(MIN|TARGET|MAX)" data-value="([^"]+)" x1="([^"]+)"/g)]
+const refs=(html:string)=>[...html.matchAll(/class="pc-spec-line" data-ref="(MIN|MAX)" data-value="([^"]+)" x1="([^"]+)"/g)]
  .map(m=>({key:m[1],value:Number(m[2]),x:Number(Number(m[3]).toFixed(7))}));
 
 describe('Process Capability — CENTER + ARM cohort direction visualization',()=>{
  it('renders rolling scope without a date filter',()=>{
   const html=renderToStaticMarkup(<DistributionPage onSessionExpired={()=>{}}/>);
-  expect(html).toContain('แนวโน้มจากรถ 30 คันล่าสุดแบบต่อเนื่อง');
+  expect(html).toContain('แนวโน้มจากรถสูงสุด 30 คันล่าสุด');
   expect(html).not.toContain('วันก่อนหน้า');
   expect(html).toContain('<option value="center">CENTER</option>');
   expect(html).toContain('<option value="arm">ARM</option>');
@@ -40,7 +39,6 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
   if(fit.status!=='ready')return;
   expect(fit.mean).toBe(15.5);
   expect(fit.sd).toBeCloseTo(Math.sqrt(77.5),11);
-  expect(fit.target).toBe(20);
   expect(fit.n).toBe(30);
   expect(fit.belowMin).toBe(0);expect(fit.withinSpec).toBe(30);expect(fit.aboveMax).toBe(0);
   expect(fit.curve.length).toBeGreaterThanOrEqual(321);
@@ -48,15 +46,15 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
   expect(fit.curve[0].x).toBeCloseTo(fit.min,12);
   expect(fit.curve[fit.curve.length-1].x).toBeCloseTo(fit.max,12);
  });
- it('places MIN/TARGET/MAX at exact stable linear coordinates; STD=MIN is not overwritten',()=>{
+ it('places MIN/MAX at exact stable linear coordinates; STD=MIN is not overwritten',()=>{
   const a=seq(30,i=>270+.033+i*.0004);
   const b=seq(30,i=>270+.054+i*.0005);
   const first=render(a,270,'270 (0,+0.081)',270.081);
   const second=render(b,270,'270 (0,+0.081)',270.081);
   const r=refs(first);
-  expect(r.map(x=>x.key)).toEqual(['MIN','TARGET','MAX']);
-  expect(r.map(x=>x.value)).toEqual([270,270.0405,270.081]);
-  expect(r.map(x=>x.x)).toEqual([66,235,404]);
+  expect(r.map(x=>x.key)).toEqual(['MIN','MAX']);
+  expect(r.map(x=>x.value)).toEqual([270,270.081]);
+  expect(r.map(x=>x.x)).toEqual([66,404]);
   expect(refs(second)).toEqual(r);
   expect(first).toContain('data-chart-mode="linear-spec-midpoint"');
   expect(first).toContain('270 (0,+0.081)');
@@ -79,9 +77,8 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
    expect(fit.status).toBe('ready');
    if(fit.status!=='ready')continue;
    expect(fit.std).toBe(nominal);
-   expect(fit.target).toBeCloseTo((min+max)/2,9);
    const r=refs(render(values,min,raw,max));
-   expect(r.map(x=>x.x)).toEqual([66,235,404]);
+   expect(r.map(x=>x.x)).toEqual([66,404]);
   }
   expect(standardNominal('270 (0,+0.081)',270,270.08)).toBeNull();
  });
@@ -109,41 +106,15 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
   expect(html).toContain('data-count-below="1"');
   expect(html).toContain('data-count-within="28"');
   expect(html).toContain('data-count-above="1"');
-  expect(html).toContain('data-visual-status="center"');
-  expect(html).toContain('แนวโน้มอยู่ใกล้ TARGET');
  });
- it('classifies direction from the unrounded Mean only, including inclusive green boundaries',()=>{
-  for(const [mean,min,max,color] of [[270.0105,270,270.081,'#d49b11'],[49.1039,49,49.2,'#16a34a'],[49.185,49,49.2,'#dc2626'],[5,0,10,'#16a34a'],[2.5,0,10,'#16a34a'],[7.5,0,10,'#16a34a'],[2.49999999,0,10,'#d49b11'],[7.50000001,0,10,'#dc2626'],[-1,0,10,'#d49b11'],[11,0,10,'#dc2626']] as const){
-   expect(visualTone(mean,min,max).stroke).toBe(color);
-  }
-  expect(visualTone(5+1e-14,0,10).delta).toBeGreaterThan(0);
-  expect(()=>visualTone(5,0,0)).toThrow();
-  expect(()=>visualTone(Number.NaN,0,10)).toThrow();
-  expect(VISUAL_REFERENCE_COLORS.center).toBe('#16a34a');
- });
- it('keeps decimal green boundaries inclusive without rounding away nearby directions',()=>{
-  for(const mean of [49.05,49.15]){
-   expect(visualTone(mean,49,49.2).status).toBe('center');
-   const values=seq(30,()=>mean);
-   const fit=analyzeDistribution(rows(values,49,'49.1',49.2),ids);
-   expect(fit.status).toBe('zero_sd');
-   if(fit.status!=='zero_sd')return;
-   expect(fit.mean).toBe(mean);expect(fit.sd).toBe(0);
-   expect(visualTone(fit.mean,49,49.2).status).toBe('center');
-  }
-  expect(visualTone(49.05-1e-12,49,49.2).status).toBe('toward_min');
-  expect(visualTone(49.15+1e-12,49,49.2).status).toBe('toward_max');
- });
- it('keeps the 49.1039 cohort green with exactly one above-MAX Actual',()=>{
+ it('preserves Mean and exactly one above-MAX Actual',()=>{
   const values=[49.21,...seq(29,()=>(49.1039*30-49.21)/29)];
   const fit=analyzeDistribution(rows(values,49,'49.1',49.2),ids);
   expect(fit.status).toBe('ready');if(fit.status!=='ready')return;
   expect(fit.mean).toBeCloseTo(49.1039,10);expect(fit.aboveMax).toBe(1);
   expect(fit.belowMin).toBe(0);
   const html=render(values,49,'49.1',49.2);
-  expect(html).toContain('data-visual-status="center"');
-  expect(html).toContain('stroke="#16a34a"');
-  expect(html).toContain('แนวโน้มอยู่ใกล้ TARGET');
+  expect(html).toContain('data-count-above="1"');
  });
  it('keeps the selected X and Y statistical samples separate',()=>{
   const x=analyzeDistribution(rows(seq(30,i=>1+i*.01),0,'5',10),ids);
@@ -151,16 +122,12 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
   expect(x.n).toBe(30);expect(y.n).toBe(30);
   if(x.status!=='ready'||y.status!=='ready')throw Error('Expected two valid separate axes');
   expect(x.mean).toBeCloseTo(1.145,12);expect(y.mean).toBeCloseTo(8.145,12);
-  expect(visualTone(x.mean,0,10).status).toBe('toward_min');
-  expect(visualTone(y.mean,0,10).status).toBe('toward_max');
  });
  it('renders center/left/right distribution movement from 30 matched vehicles without changing geometry',()=>{
-  for(const [fraction,direction,status] of [[.5,'aligned','center'],[.1,'left','toward_min'],[.9,'right','toward_max']] as const){
+  for(const fraction of [.5,.1,.9]){
    const v=seq(30,i=>270+.081*(fraction+(i-14.5)*.002));
    const html=render(v,270,'270 (0,+0.081)',270.081);
-   expect(refs(html).map(x=>x.x)).toEqual([66,235,404]);
-   expect(html).toContain('data-visual-direction="'+direction+'"');
-   expect(html).toContain('data-visual-status="'+status+'"');
+   expect(refs(html).map(x=>x.x)).toEqual([66,404]);
    expect(html).toContain('data-actual-count="30"');
    expect(html).toContain('data-count-within="30"');
    expect(html).toContain('class="pc-fitted-curve"');
@@ -198,7 +165,7 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
   expect(html).not.toContain('Tool Wear Suspected');
   expect(html).not.toContain('Process Stable / Good Capability');
   expect(html).toContain('Sample SD');
-  expect(html).toContain('Target Midpoint');
+  expect(html).not.toMatch(/\btarget\b|Direction Ratio|แนวโน้มอาจทำให้เกิด/i);
   expect(html).not.toContain('pc-actual-tick');
  });
  it('keeps true sample SD and PDF separate from the broadened, clipped visual curve',()=>{
@@ -215,7 +182,7 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
   expect(html).toContain('data-clip-min="270"');
   expect(html).toContain('data-clip-max="270.081"');
   expect(html).toContain('ภาพแนวโน้มการกระจาย');
-  expect(html).toContain('แนวโน้มอาจทำให้เกิด: -');
+  expect(html).not.toContain('แนวโน้มอาจทำให้เกิด: -');
   expect(html).not.toContain('pc-fixed-scale-warning');
  });
  it('uses observed SD above the visual floor and handles tiny specifications',()=>{
@@ -231,7 +198,6 @@ describe('Process Capability — CENTER + ARM cohort direction visualization',()
   expect(html).toContain('ข้อมูลไม่มีการกระจาย');
   expect(html).toContain('class="pc-mean-line"');
   expect(html).not.toContain('class="pc-fitted-curve"');
-  expect(html).toContain('data-visual-status="center"');
  });
  it('preserves out-of-range Mean without a false in-range peak',()=>{
   for(const values of [seq(30,i=>-5+i*.001),seq(30,i=>15+i*.001)]){

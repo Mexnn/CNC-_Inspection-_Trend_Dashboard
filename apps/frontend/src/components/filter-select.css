@@ -1,0 +1,62 @@
+.dashboard .filter-field { display:grid; align-content:start; gap:8px; min-width:0; color:#536780; font-size:.8rem; font-weight:700; }
+.dashboard .filter-field .filter-select, .dashboard .filter-field .calendar-trigger, .dashboard .calendar-jump-controls .filter-select { margin:0; min-height:46px; max-width:100%; min-width:0; font-size:.83rem; }
+.filter-select.admin-select-trigger { display:block; padding:8px 11px; }
+/* Edge/Chromium customizable native picker; older browsers retain a working OS select. */
+@supports (appearance: base-select) {
+  :is(.filter-field,.calendar-jump-controls) .filter-select,
+  :is(.filter-field,.calendar-jump-controls) .filter-select::picker(select) { appearance:base-select; }
+  :is(.filter-field,.calendar-jump-controls) .filter-select { display:flex; align-items:center; gap:10px; cursor:pointer; line-height:1.5; }
+  :is(.filter-field,.calendar-jump-controls) .filter-select::picker-icon {
+    content:""; flex:none; width:8px; height:8px;
+    border-right:2px solid #55799d; border-bottom:2px solid #55799d;
+    transform:rotate(45deg) translateY(-2px); margin-left:auto;
+    transition:transform .15s ease;
+  }
+  :is(.filter-field,.calendar-jump-controls) .filter-select:open { border-color:#487fb7; box-shadow:0 0 0 3px #3d82c125; }
+  :is(.filter-field,.calendar-jump-controls) .filter-select:open::picker-icon { transform:rotate(225deg) translateY(-2px); }
+  :is(.filter-field,.calendar-jump-controls) .filter-select:disabled::picker-icon { opacity:.55; }
+  :is(.filter-field,.calendar-jump-controls) .filter-select::picker(select) {
+    /* With position-area:none, the implicit select anchor needs an explicit opt-in. */
+    position-anchor:auto;
+    position-area:none;
+    inset:auto;
+    top:anchor(bottom);
+    left:anchor(left);
+    width:anchor-size(width);
+    min-width:0;
+    max-width:calc(100vw - 24px);
+    box-sizing:border-box;
+    position-try-order:normal;
+    position-try-fallbacks:flip-block;
+    max-height:min(340px,55vh);
+    margin:6px 0 0; padding:7px;
+    border:1px solid #d3e1ef; border-radius:13px;
+    background:#fff; color:#263f59;
+    box-shadow:0 15px 38px #1c385427,0 3px 10px #1c385412;
+    overflow:auto;
+  }
+  :is(.filter-field,.calendar-jump-controls) .filter-select option {
+    display:flex; align-items:center; justify-content:flex-start; gap:12px;
+    position:relative; text-align:left;
+    min-height:42px; padding:10px 36px 10px 12px; border-radius:9px;
+    background:#fff; color:#29445f; font:inherit; font-weight:600;
+    white-space:normal; overflow-wrap:anywhere; cursor:pointer;
+  }
+  :is(.filter-field,.calendar-jump-controls) .filter-select option:is(:hover,:focus) {
+    background:#f0f6fd; color:#164e84;
+  }
+  :is(.filter-field,.calendar-jump-controls) .filter-select option:checked {
+    background:#e7f1fd; color:#174c80; font-weight:800;
+  }
+  :is(.filter-field,.calendar-jump-controls) .filter-select option::checkmark {
+    position:absolute; right:12px; margin:0; color:#2468a8; font-weight:900;
+  }
+  :is(.filter-field,.calendar-jump-controls) .filter-select option[value=""] { color:#6c819a; }
+  :is(.filter-field,.calendar-jump-controls) .filter-select option:disabled {
+    background:#f6f8fb; color:#94a4b8; cursor:not-allowed;
+  }
+}
+@media(prefers-reduced-motion:reduce) {
+  :is(.filter-field,.calendar-jump-controls) .filter-select,
+  :is(.filter-field,.calendar-jump-controls) .filter-select::picker-icon { transition:none; }
+}

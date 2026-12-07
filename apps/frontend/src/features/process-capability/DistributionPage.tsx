@@ -1,14 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { readPreference, writePreference, record, textValue } from '../../lib/ui-preferences';
-import { ApiError } from '../../lib/account-service';
+import { useDashboardQuery } from '../dashboard/use-dashboard-query';
+import { FilterSelect } from '../../components/FilterSelect';
 import { dashboardService } from '../dashboard/dashboard-service';
 import type { SectionId } from '../dashboard/dashboard-types';
-import { isBoomUnavailable, useBoomAvailability } from '../dashboard/use-boom-availability';
-import { BoomSourceNotice } from '../dashboard/BoomSourceNotice';
-import { CenterSourceNotice } from '../dashboard/CenterSourceNotice';
-import type { DistributionGroupOption, DistributionSnapshot } from './distribution-types';
+import { useDashboardFreshness } from '../dashboard/use-dashboard-freshness';
+import { FreshnessNotice } from '../dashboard/FreshnessNotice';
 import { DistributionCurve } from './DistributionCurve';
-import { startDistributionPolling } from './distribution-poll';
 import '../dashboard/dashboard-modern.css';
 import './distribution.css';
 
@@ -27,71 +25,29 @@ function validate(value:unknown):Selection|null {
 }
 export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=>void;userId?:string}){
  const [initial]=useState(()=>readPreference(userId,'distribution',validate,blank));
- const [sectionChoice,setSection]=useState<''|SectionId>(initial.section);
+ const [section,setSection]=useState<''|SectionId>(initial.section);
  const [retry,setRetry]=useState(0);
- const {available:boomAvailable,invalidate:invalidateBoom}=useBoomAvailability(retry);
- const section=sectionChoice==='boom'&&!boomAvailable?'':sectionChoice;
- const [models,setModels]=useState<string[]>([]);
  const [model,setModel]=useState(initial.model),[point,setPoint]=useState(initial.point),[axis,setAxis]=useState(initial.axis);
- const [modelsReady,setModelsReady]=useState(''),[groupsReady,setGroupsReady]=useState('');
- const selectedRef=useRef({point,axis}); selectedRef.current={point,axis};
- const [groups,setGroups]=useState<DistributionGroupOption[]>([]);
- const [snapshot,setSnapshot]=useState<DistributionSnapshot|null>(null);
- const [loading,setLoading]=useState(false),[error,setError]=useState('');
- useEffect(()=>{writePreference(userId,'distribution',{section:sectionChoice,model,point,axis});},[userId,sectionChoice,model,point,axis]);
- useEffect(()=>{
-  if(!section)return;
-  const c=new AbortController();let active=true;
-  setLoading(true);setError('');setGroupsReady('');
-  void dashboardService.distributionGroups(section,c.signal)
-   .then(groups=>{if(active){setGroups(groups);const {point:currentPoint,axis:currentAxis}=selectedRef.current;const group=groups.find(item=>item.id===currentPoint);if(currentPoint&&!group){setPoint('');setAxis('');}else if(currentAxis&&group&&!group.components.some(item=>item.id===currentAxis))setAxis('');setGroupsReady(section);}})
-   .catch(e=>{
-    if(!active||c.signal.aborted)return;
-    if(e instanceof ApiError&&e.status===401)onSessionExpired();
-    else setError('โหลดตัวเลือก Section ไม่สำเร็จ');
-    if(section==='boom'&&isBoomUnavailable(e))invalidateBoom();
-   })
-   .finally(()=>{if(active)setLoading(false);});
-  return()=>{active=false;c.abort();};
- },[section,retry,onSessionExpired,invalidateBoom]);
- useEffect(()=>{
-  if(!section)return;
-  const c=new AbortController();let active=true;
-  setLoading(true);setError('');
-  setModelsReady('');
-  void dashboardService.distributionModels(section,c.signal).then(data=>{if(active){setModels(data);if(model&&!data.includes(model)){setModel('');setPoint('');setAxis('');}setModelsReady(section);}})
-   .catch(e=>{
-    if(!active||c.signal.aborted)return;
-    if(e instanceof ApiError&&e.status===401)onSessionExpired();
-    else setError('โหลดรายการ Model ไม่สำเร็จ');
-    if(section==='boom'&&isBoomUnavailable(e))invalidateBoom();
-   })
-   .finally(()=>{if(active)setLoading(false);});
-  return()=>{active=false;c.abort();};
- },[section,retry,onSessionExpired,invalidateBoom]);
- useEffect(()=>{
-  if(!section||!model||modelsReady!==section||groupsReady!==section||!models.includes(model))return;
-  const poll=startDistributionPolling({
-   read:signal=>dashboardService.distribution(section,model,signal),
-   publish:data=>{setSnapshot(data);setError('');},
-   fail:e=>{
-    setSnapshot(null);
-    if(e instanceof ApiError&&e.status===401)onSessionExpired();
-    else setError('อ่านข้อมูลล่าสุดไม่สำเร็จ กรุณาลองอีกครั้ง');
-    if(section==='boom'&&isBoomUnavailable(e))invalidateBoom();
-   },
-   hidden:()=>document.hidden,
-  });
-  document.addEventListener('visibilitychange',poll.visibilityChanged);
-  return()=>{poll.stop();document.removeEventListener('visibilitychange',poll.visibilityChanged);};
- },[section,model,retry,onSessionExpired,modelsReady,models,groupsReady,invalidateBoom]);
- const onSection=(value:''|SectionId)=>{
-  if(value==='boom'&&!boomAvailable)return;
-  setSection(value);setModelsReady('');setGroupsReady('');setModels([]);setModel('');setPoint('');setAxis('');setGroups([]);setSnapshot(null);setError('');
- };
- const onModel=(value:string)=>{setModel(value);setPoint('');setAxis('');setSnapshot(null);setError('');};
- const selected=snapshot?.groups.find(group=>group.id===point);
- const activeComponent=selected?.components.find(component=>component.id===axis)??selected?.components[0];
+ const freshness=useDashboardFreshness(onSessionExpired);
+ const {initialized,generation}=freshness;
+ const sectionKey=initialized&&section?section:null;
+ const modelRead=useDashboardQuery(sectionKey,generation,retry,signal=>dashboardService.distributionModels(section as SectionId,signal),onSessionExpired);
+ const groupRead=useDashboardQuery(sectionKey,0,retry,signal=>dashboardService.distributionGroups(section as SectionId,signal),onSessionExpired);
+ const models=modelRead.data??[],groups=groupRead.data??[];
+ const modelGone=Boolean(model&&modelRead.data&&!modelRead.loading&&!modelRead.error&&!models.includes(model));
+ const pointGone=Boolean(point&&groupRead.data&&!groupRead.loading&&!groupRead.error&&!groups.some(group=>group.id===point));
+ const snapshotRead=useDashboardQuery(sectionKey&&models.includes(model)?JSON.stringify([section,model]):null,
+  generation,retry,signal=>dashboardService.distribution(section as SectionId,model,signal),onSessionExpired,!modelRead.loading&&!modelRead.error);
+ const snapshot=snapshotRead.data;
+ const loading=groupRead.loading||modelRead.loading||snapshotRead.loading;
+ const error=snapshotRead.error?'อ่านข้อมูลล่าสุดไม่สำเร็จ กรุณาลองอีกครั้ง':'';
+ const optionsError=groupRead.error||modelRead.error?'โหลดรายการตัวกรองล่าสุดไม่สำเร็จ':'';
+ useEffect(()=>{writePreference(userId,'distribution',{section,model,point,axis});},[userId,section,model,point,axis]);
+ const onSection=(value:''|SectionId)=>{setSection(value);setModel('');setPoint('');setAxis('');};
+ const onModel=(value:string)=>{setModel(value);setPoint('');setAxis('');};
+ const selected=modelGone||pointGone?undefined:snapshot?.groups.find(group=>group.id===point);
+ const activeComponent=axis?selected?.components.find(component=>component.id===axis):selected?.components[0];
+ const axisGone=Boolean(axis&&selected&&!activeComponent);
  const chosen=Boolean(section&&model&&point);
  const cohort=snapshot?.vehicles.map(vehicle=>vehicle.reportId)??[];
 
@@ -99,48 +55,49 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
   <div className="container">
    <header className="top">
     <div>
-     <div className="eyebrow">CNC Inspection / Process Direction</div>
      <h1>Process Capability Analysis</h1>
-     <p>แนวโน้มจากรถ 30 คันล่าสุดแบบต่อเนื่อง · ตรวจสอบทุก 15 วินาที</p>
+     <p>แนวโน้มจากรถสูงสุด 30 คันล่าสุด</p>
     </div>
-    <span className="demo">● READ-ONLY SOURCE</span>
+    <FreshnessNotice {...freshness} refreshing={Boolean(snapshot&&loading&&!optionsError)} stale={Boolean(snapshot&&(error||optionsError))}/>
    </header>
    <section className="panel filters" aria-labelledby="pc-filters-title">
     <h2 id="pc-filters-title" className="section-title">⌕ &nbsp; เลือกข้อมูลที่ต้องการวิเคราะห์</h2>
     <div className="filter-grid">
-     <div className="field">
+     <div className="filter-field">
       <label htmlFor="pc-section">Section</label>
-      <select id="pc-section" aria-label="Section" value={section}
+      <FilterSelect id="pc-section" aria-label="Section" value={section}
        onChange={event=>onSection(event.target.value as ''|SectionId)}>
        <option value="">เลือก Section</option>
        <option value="center">CENTER</option>
        <option value="arm">ARM</option>
-       <option value="boom" disabled={!boomAvailable}>{boomAvailable?'BOOM':'BOOM · ยังไม่พร้อม'}</option>
-      </select>
+       <option value="boom">BOOM</option>
+      </FilterSelect>
      </div>
-     <div className="field">
+     <div className="filter-field">
       <label htmlFor="pc-model">Model</label>
-      <select id="pc-model" aria-label="Model" value={model}
-       disabled={!section||loading||models.length===0} onChange={event=>onModel(event.target.value)}>
+      <FilterSelect id="pc-model" aria-label="Model" value={model}
+       disabled={!section||models.length===0} onChange={event=>onModel(event.target.value)}>
        <option value="">เลือก Model</option>
+       {modelGone&&<option value={model} disabled>{model} · ไม่พบข้อมูล</option>}
        {models.map(value=><option key={value} value={value}>{value}</option>)}
-      </select>
+      </FilterSelect>
      </div>
-     <div className="field">
+     <div className="filter-field">
       <label htmlFor="pc-point">จุดตรวจ Measurement</label>
-      <select id="pc-point" aria-label="จุดตรวจ Measurement" value={point}
-       disabled={!model||loading||groups.length===0}
+      <FilterSelect id="pc-point" aria-label="จุดตรวจ Measurement" value={point}
+       disabled={!model||groups.length===0}
        onChange={event=>{setPoint(event.target.value);setAxis('');}}>
        <option value="">เลือกจุดตรวจ</option>
+       {pointGone&&<option value={point} disabled>ไม่พบจุดตรวจที่เลือก</option>}
        {groups.map(group=><option key={group.id} value={group.id}>{group.label}</option>)}
-      </select>
+      </FilterSelect>
      </div>
     </div>
-    <div className="scenario">
-     <span className="name">ข้อมูลสำหรับวิเคราะห์</span>
-     <span className="badge-small">โค้งเลื่อนตาม Mean เทียบ Target Midpoint · ตรวจ Actual เทียบ MIN/MAX จริง</span>
-    </div>
    </section>
+   {optionsError&&<p role="status">{optionsError} <button type="button" onClick={()=>setRetry(x=>x+1)}>ลองอีกครั้ง</button></p>}
+   {modelGone&&<p role="status">ไม่พบ Model ที่เลือกในข้อมูลล่าสุด</p>}
+   {pointGone&&<p role="status">ไม่พบจุดตรวจที่เลือกในข้อมูลล่าสุด</p>}
+   {axisGone&&<p role="status">ไม่พบแกนที่เลือกในข้อมูลล่าสุด</p>}
    <section className="panel points" aria-label="กราฟการกระจายค่า Measurement">
     <div className="point-hd">
      <div>
@@ -149,13 +106,12 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
      </div>
      <span className="pill">{selected?`1 จุดตรวจ / ${selected.components.length} แกน`:'เลือกจุดตรวจ'}</span>
     </div>
-    <BoomSourceNotice source={section==='boom'?snapshot?.boom_source:undefined}/>
-    {section==='center'&&<CenterSourceNotice source={snapshot?.center_source}/>}
-    {error?<div className="pc-empty" role="alert">{error}
+    {error&&selected&&<button type="button" onClick={()=>setRetry(x=>x+1)}>ลองอีกครั้ง</button>}
+    {error&&!selected?<div className="pc-empty" role="alert">{error}
      <div><button type="button" onClick={()=>setRetry(value=>value+1)}>ลองอีกครั้ง</button></div>
     </div>:section&&!loading&&models.length===0?<div className="pc-empty" role="status">ไม่พบ Model สำหรับ Section นี้</div>:
     !chosen?<div className="pc-empty" role="status">เลือก Section → Model → จุดตรวจ Measurement เพื่อดูกราฟ</div>:
-     loading?<div className="pc-empty" role="status">กำลังอ่านข้อมูลการตรวจสอบ...</div>:
+     loading&&!selected?<div className="pc-empty" role="status">กำลังอ่านข้อมูลการตรวจสอบ...</div>:
      snapshot?.count===0?<div className="pc-empty" role="status">ไม่พบรถที่ผ่านเงื่อนไขสำหรับ Model นี้</div>:
      snapshot&&selected?<div>
       {snapshot.count<30&&<p className="pc-alert" role="status">
@@ -196,10 +152,9 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
     <p>หนึ่งแกนใช้ Actual ของรถชุดเดียวกันสูงสุด 30 คัน คำนวณแยกจากแกนอื่น</p>
     <div className="f">Mean = (ผลรวม Actual ทั้ง N ค่า) / N</div>
     <div className="f">Sample SD = √[ Σ(Actual − Mean)² / (N − 1) ]</div>
-    <p>Target Midpoint = MIN + (MAX − MIN) / 2 · STD Nominal คงค่าจาก Check Sheet</p>
+    <p>MIN, MAX และ STD Nominal อ้างอิงจาก Check Sheet</p>
     <p>Normal PDF ทางสถิติ: <code>f(x) = exp(−0.5 × ((x−Mean)/SampleSD)²) / (SampleSD × √(2π))</code></p>
-    <p>ภาพแนวโน้มอาจขยายความกว้างเฉพาะการแสดงผล ดูรายละเอียดใต้กราฟ
-     สีใช้ตำแหน่ง Mean เทียบ MIN/MAX ไม่มีการวิเคราะห์สาเหตุหรือทำนายผลกระทบ</p>
+    <p>รายละเอียดใต้กราฟระบุกรณีที่ขยายความกว้างของเส้นโค้งเพื่อให้อ่านได้ง่าย</p>
     <p className="notice">PostgreSQL Read-only · ภาพแนวโน้มไม่ใช่หลักฐานว่ากระบวนการ Stable หรือ Capable</p>
    </details>
    <div className="footer-note">Source-backed Process Capability · Data from authorized rolling inspection cohort · No DEMO measurement data</div>

@@ -37,8 +37,8 @@ it('keeps native accessible filters and the unavailable BOOM choice after picker
 });
 
 it('anchors the enhanced picker at the select left edge without overflowing its width',()=>{
- const css=readFileSync(new URL('../../src/features/dashboard/dashboard-modern.css',import.meta.url),'utf8');
- const picker=css.match(/\.dashboard \.dashboard-filters select::picker\(select\)\s*\{([^}]*)\}/g);
+ const css=readFileSync(new URL('../../src/components/filter-select.css',import.meta.url),'utf8');
+ const picker=css.match(/\.filter-select::picker\(select\)\s*\{([^}]*)\}/g);
  expect(picker).toBeTruthy();
  const positioning=picker!.find(rule=>rule.includes('left:anchor(left)'));
  expect(positioning).toBeTruthy();
@@ -54,9 +54,9 @@ it('anchors the enhanced picker at the select left edge without overflowing its 
 });
 
 it('left-aligns every native picker label without letting the selected checkmark push text to the right',()=>{
- const css=readFileSync(new URL('../../src/features/dashboard/dashboard-modern.css',import.meta.url),'utf8');
- const option=css.match(/\.dashboard \.dashboard-filters select option\s*\{([^}]*)\}/)?.[1];
- const checkmark=css.match(/\.dashboard \.dashboard-filters select option::checkmark\s*\{([^}]*)\}/)?.[1];
+ const css=readFileSync(new URL('../../src/components/filter-select.css',import.meta.url),'utf8');
+ const option=css.match(/\.filter-select option\s*\{([^}]*)\}/)?.[1];
+ const checkmark=css.match(/\.filter-select option::checkmark\s*\{([^}]*)\}/)?.[1];
  expect(option).toBeDefined();
  expect(option).toMatch(/justify-content:flex-start/);
  expect(option).toMatch(/text-align:left/);
@@ -76,7 +76,7 @@ it('keeps the calendar popup above the analysis section without clipping the dat
  expect(css).toMatch(/\.dashboard \.calendar-popover\s*\{[^}]*position:absolute;z-index:90/);
 });
 
-it('keeps the mobile calendar popover within its filter control',()=>{
+it('sizes the mobile calendar to the viewport and keeps dates reachable on a short screen',()=>{
  const css=readFileSync(new URL('../../src/features/dashboard/dashboard-modern.css',import.meta.url),'utf8');
- expect(css).toMatch(/@media\(max-width:600px\)\{\.dashboard \.calendar-popover\{[^}]*left:0;right:auto;[^}]*width:100%;[^}]*box-sizing:border-box/);
+ expect(css).toMatch(/@media\(max-width:760px\),\(max-height:640px\)\{\s*\.dashboard \.calendar-popover\{[^}]*position:fixed;[^}]*width:min\(390px,calc\(100vw - 24px\)\);max-height:calc\(100dvh - 24px\);overflow-y:auto/);
 });

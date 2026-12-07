@@ -1,60 +1,80 @@
-import { choiceValueSql, type ChoiceStorage } from './choice.js';
-import { registry, stationPoint, type Section, type Point } from './point-registry.js';
-import type { ReadDatabase, Result, MeasurementItem, ChoiceItem } from './contracts.js';
-const quote=(column:string)=>`"${column}"`;
-// PostgreSQL numeric treats NaN as greater than finite values; neither NaN nor
-// infinities can establish a confirmed in-range or outlier measurement.
-const nonFinite=(column:string)=>`(${quote(column)}::text IN ('NaN','Infinity','-Infinity'))`;
-export function selectionSql(section:Section, storage?:ChoiceStorage,stationColumns=false) {
- const r=registry[section];
- const points=stationColumns?r.points.map(stationPoint):r.points;
- const columns=[...new Set(['rep_top_id','sys_regist_time',...(storage==='versioned-boom-mirror'?['source_mapping']:[]),...points.flatMap(p=>p.kind==='measurement'?[p.actual,p.std,p.min,p.max]:[p.actual])])].map(quote).join(',');
- return `WITH ranked AS (SELECT ${columns}, BTRIM(${quote(r.serial)}) AS serial, ROW_NUMBER() OVER(PARTITION BY BTRIM(${quote(r.serial)}) ORDER BY sys_regist_time DESC,rep_top_id DESC) AS rn FROM ${r.table} WHERE sys_regist_time >= $1::date::timestamp AND sys_regist_time < ($1::date + 1)::timestamp AND BTRIM(${quote(r.model)})=$2 AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL), selected AS (SELECT ${columns},serial FROM ranked WHERE rn=1 ORDER BY sys_regist_time DESC,rep_top_id DESC LIMIT 30)`;
+import { registry, type Section, type Point } from './point-registry.js';
+import type { ReadDatabase, Result } from './contracts.js';
+import { countOutcomes, hasIdentity, inspection, inspectedDescending, modelSql, observationRows, quote, serialSql } from './observation-sql.js';
+
+export function periodSelectionSql(section:Section,daily:boolean,point?:Point) {
+ const station=registry[section], inspected=inspection(station), serial=serialSql(station);
+ const columns=[...new Set((point?[point]:station.points).flatMap(point=>
+  point.kind==='choice'?[point.actual]:[point.actual,point.std,point.min,point.max]))].map(quote).join(',');
+ const end=daily?'$1':'$2', model=daily?'$2':'$3';
+ const order=inspected+'::date DESC,sys_regist_time DESC NULLS LAST,rep_top_id DESC';
+ return `WITH ranked AS (
+   SELECT rep_top_id,sys_regist_time,${inspected}::date AS inspection_date,
+     ARRAY[${station.inspectionTimes.map(quote).join(',')}] AS inspection_times,${serial} AS serial,${columns},
+     ROW_NUMBER() OVER(PARTITION BY ${serial} ORDER BY ${order}) AS rn
+   FROM ${station.table}
+   WHERE ${inspected}>=$1::date::timestamp AND ${inspected}<(${end}::date + 1)::timestamp
+     AND ${modelSql(station)}=${model} AND NULLIF(${serial},'') IS NOT NULL
+ ), selected AS (
+   SELECT *, COUNT(*) OVER()::int AS total_count FROM ranked WHERE rn=1
+   ${daily?'ORDER BY '+inspectedDescending+' LIMIT 30':''}
+ )`;
 }
-// Separate rolling selection; Detailed Analysis retains its daily contract.
-export function rollingDistributionSelectionSql(section:Section,stationColumns=false) {
- const r=registry[section];
- const points=stationColumns?r.points.map(stationPoint):r.points;
- const columns=[...new Set(['rep_top_id','sys_regist_time',...points.flatMap(p=>p.kind==='measurement'?[p.actual,p.std,p.min,p.max]:[p.actual])])].map(quote).join(',');
- return `WITH ranked AS (SELECT ${columns}, BTRIM(${quote(r.serial)}) AS serial, ROW_NUMBER() OVER(PARTITION BY BTRIM(${quote(r.serial)}) ORDER BY sys_regist_time DESC,rep_top_id DESC) AS rn FROM ${r.table} WHERE sys_regist_time IS NOT NULL AND BTRIM(${quote(r.model)})=$1 AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL), selected AS (SELECT ${columns},serial FROM ranked WHERE rn=1 ORDER BY sys_regist_time DESC,rep_top_id DESC LIMIT 30)`;
+
+// The rolling distribution samples latest registrations for one model, independent of inspection-day filters.
+export function rollingDistributionSelectionSql(section:Section) {
+ const station=registry[section],serial=serialSql(station);
+ const order='sys_regist_time DESC,rep_top_id DESC';
+ return `WITH ranked AS (
+  SELECT DISTINCT ON (${serial}) rep_top_id,sys_regist_time,${serial} AS serial
+  FROM ${station.table} WHERE sys_regist_time IS NOT NULL AND isfinite(sys_regist_time)
+    AND ${modelSql(station)}=$1 AND NULLIF(${serial},'') IS NOT NULL
+  ORDER BY ${serial},${order}
+ ), selected AS (SELECT * FROM ranked ORDER BY ${order} LIMIT 30)`;
 }
+
 export function createDashboardRepository(db:ReadDatabase) {
  return {
-  async dates(section:Section){const r=registry[section];return (await db.query<{date:string}>(`SELECT DISTINCT to_char(sys_regist_time,'YYYY-MM-DD') AS date FROM ${r.table} WHERE sys_regist_time IS NOT NULL AND NULLIF(BTRIM(${quote(r.model)}),'') IS NOT NULL AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL ORDER BY date DESC`,[])).map(x=>x.date);},
-  async availableMonths(section:Section):Promise<string[]>{
-   const r=registry[section];
-   const rows=await db.query<{month:string}>(`SELECT DISTINCT to_char(sys_regist_time,'YYYY-MM') AS month FROM ${r.table} WHERE sys_regist_time IS NOT NULL ORDER BY month DESC`,[]);
+  async dates(section:Section){
+   const station=registry[section],inspected=inspection(station);
+   const rows=await db.query<{date:string}>(`SELECT DISTINCT ${inspected}::date::text AS date FROM ${station.table}
+    WHERE isfinite(${inspected}) AND ${hasIdentity(station)} ORDER BY date DESC`,[]);
+   return rows.map(row=>row.date);
+  },
+  async availableMonths(section:Section){
+   const station=registry[section],inspected=inspection(station);
+   const rows=await db.query<{month:string}>(`SELECT DISTINCT to_char(${inspected},'YYYY-MM') AS month
+    FROM ${station.table} WHERE isfinite(${inspected}) ORDER BY month DESC`,[]);
    return rows.map(row=>row.month);
   },
-  async calendarMonth(section:Section,month:string):Promise<{date:string;report_count:number;candidate_count:number}[]>{
-   const r=registry[section],identity=`NULLIF(BTRIM(${quote(r.model)}),'') IS NOT NULL AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL`;
-   return db.query<{date:string;report_count:number;candidate_count:number}>(
-    `SELECT sys_regist_time::date::text AS date,COUNT(*)::int AS report_count,COUNT(*) FILTER (WHERE ${identity})::int AS candidate_count FROM ${r.table} WHERE sys_regist_time >= $1::date::timestamp AND sys_regist_time < ($1::date + INTERVAL '1 month')::timestamp GROUP BY sys_regist_time::date ORDER BY sys_regist_time::date`,
-    [month+'-01'],
-   );
+  calendarMonth(section:Section,month:string){
+   const station=registry[section],inspected=inspection(station),day=inspected+'::date';
+   return db.query<{date:string;report_count:number;candidate_count:number}>(`
+    SELECT ${day}::text AS date,COUNT(*)::int AS report_count,COUNT(*) FILTER (WHERE ${hasIdentity(station)})::int AS candidate_count
+    FROM ${station.table} WHERE ${inspected}>=$1::date::timestamp AND ${inspected}<($1::date + INTERVAL '1 month')::timestamp
+    GROUP BY ${day} ORDER BY ${day}`,[month+'-01']);
   },
-  async periodAvailability(section:Section,from:string,to:string):Promise<{report_count:number;candidate_count:number;days_with_data:number;days_with_candidate:number}>{
-   const r=registry[section],identity=`NULLIF(BTRIM(${quote(r.model)}),'') IS NOT NULL AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL`;
-   const rows=await db.query<{report_count:number;candidate_count:number;days_with_data:number;days_with_candidate:number}>(
-    `SELECT COUNT(*)::int AS report_count,COUNT(*) FILTER (WHERE ${identity})::int AS candidate_count,COUNT(DISTINCT sys_regist_time::date)::int AS days_with_data,COUNT(DISTINCT CASE WHEN ${identity} THEN sys_regist_time::date END)::int AS days_with_candidate FROM ${r.table} WHERE sys_regist_time >= $1::date::timestamp AND sys_regist_time < ($2::date + 1)::timestamp`,
-    [from,to],
-   );
+  async periodAvailability(section:Section,from:string,to:string){
+   const station=registry[section],inspected=inspection(station),day=inspected+'::date',identity=hasIdentity(station);
+   const rows=await db.query<{report_count:number;candidate_count:number;days_with_data:number;days_with_candidate:number}>(`
+    SELECT COUNT(*)::int AS report_count,COUNT(*) FILTER (WHERE ${identity})::int AS candidate_count,
+      COUNT(DISTINCT ${day})::int AS days_with_data,COUNT(DISTINCT ${day}) FILTER (WHERE ${identity})::int AS days_with_candidate
+    FROM ${station.table} WHERE ${inspected}>=$1::date::timestamp AND ${inspected}<($2::date + 1)::timestamp`,[from,to]);
    return rows[0]??{report_count:0,candidate_count:0,days_with_data:0,days_with_candidate:0};
   },
-  async models(section:Section,date:string){const r=registry[section];return (await db.query<{model:string}>(`SELECT DISTINCT BTRIM(${quote(r.model)}) AS model FROM ${r.table} WHERE sys_regist_time >= $1::date::timestamp AND sys_regist_time < ($1::date+1)::timestamp AND NULLIF(BTRIM(${quote(r.model)}),'') IS NOT NULL AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL ORDER BY model`,[date])).map(x=>x.model);},
-  async result(section:Section,date:string,model:string,selected:Point):Promise<Result>{
-   const point=db.stationColumns?stationPoint(selected):selected;
-   const prefix=selectionSql(section,db.choiceStorage,db.stationColumns),base={section,date,model,point_id:point.point_id};
-   if(point.kind==='choice'){
-    const items=await db.query<ChoiceItem>(`${prefix} SELECT ROW_NUMBER() OVER(ORDER BY selected.sys_regist_time,selected.rep_top_id)::int AS ordinal,rep_top_id::text,serial,to_char(sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,${choiceValueSql(point,db.choiceStorage)} AS value FROM selected ORDER BY selected.sys_regist_time,selected.rep_top_id`,[date,model]);
-    const ok=items.filter(item=>item.value===1).length,ng=items.filter(item=>item.value===0).length,count=items.length,valid=ok+ng;
-    return {...base,kind:'choice',count,items,summary:{ok_count:ok,ng_count:ng,unknown_count:count-valid,valid_count:valid,ok_percent:valid?ok*100/valid:null,ng_percent:valid?ng*100/valid:null}};
-   }
-   const a=quote(point.actual),min=quote(point.min),max=quote(point.max);
-   const invalidBounds=`(${min} IS NULL OR ${max} IS NULL OR NULLIF(BTRIM(${quote(point.std)}),'') IS NULL OR ${nonFinite(point.min)} OR ${nonFinite(point.max)} OR ${min}>${max})`;
-   const invalidMeasurement=nonFinite(point.actual);
-   const items=await db.query<MeasurementItem>(`${prefix} SELECT ROW_NUMBER() OVER(ORDER BY selected.sys_regist_time,selected.rep_top_id)::int AS ordinal,rep_top_id::text,serial,to_char(sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,${a}::text AS actual,${min}::text AS min,${max}::text AS max,${quote(point.std)} AS std_text,CASE WHEN ${invalidBounds} OR ${invalidMeasurement} THEN NULL ELSE ${a}<${min} OR ${a}>${max} END AS outlier,CASE WHEN ${invalidBounds} THEN 'INVALID_BOUNDS' ELSE NULL END AS spec_issue FROM selected ORDER BY selected.sys_regist_time,selected.rep_top_id`,[date,model]);
-   return {...base,kind:'measurement',count:items.length,items};
+  async models(section:Section,date:string){
+   return inspectionModels(db,section,date,date);
+  },
+  async result(section:Section,date:string,model:string,point:Point):Promise<Result>{
+   const result=await observationRows(db,periodSelectionSql(section,true,point),point,[date,model]);
+   return {...result,section,date,model,point_id:point.point_id,count:result.items.length,summary:countOutcomes(result.items)};
   },
  };
+}
+
+export async function inspectionModels(db:ReadDatabase,section:Section,from:string,to:string){
+ const station=registry[section],inspected=inspection(station);
+ const rows=await db.query<{model:string}>(`SELECT DISTINCT ${modelSql(station)} AS model FROM ${station.table}
+    WHERE ${inspected}>=$1::date::timestamp AND ${inspected}<($2::date + 1)::timestamp AND ${hasIdentity(station)} ORDER BY model`,[from,to]);
+ return rows.map(row=>row.model);
 }

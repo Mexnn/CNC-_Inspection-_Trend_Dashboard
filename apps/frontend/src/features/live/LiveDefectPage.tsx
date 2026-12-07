@@ -1,12 +1,11 @@
 import { usePreference } from '../../lib/ui-preferences';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Activity, AlertCircle, ArrowRight, ChevronDown, CircleHelp, Clock3, Database, RefreshCw, X } from 'lucide-react';
+import { Activity, AlertCircle, ArrowRight, ChevronDown, CircleHelp, Clock3, RefreshCw, X } from 'lucide-react';
 import { ApiError } from '../../lib/account-service';
 import { DashboardError } from '../dashboard/dashboard-service';
 import type { SectionId as Section } from '../dashboard/dashboard-types';
-import { isBoomUnavailable, useBoomAvailability } from '../dashboard/use-boom-availability';
-import { BoomSourceNotice } from '../dashboard/BoomSourceNotice';
-import { CenterSourceNotice } from '../dashboard/CenterSourceNotice';
+import { useDashboardFreshness } from '../dashboard/use-dashboard-freshness';
+import { FreshnessNotice } from '../dashboard/FreshnessNotice';
 import { fetchLiveWithinDeadline, LiveRequestTimeoutError } from './live-poll';
 import type { LiveDefectPoint, LiveSnapshot, LiveVehicle } from './live-types';
 import { DefectTrendChart } from './DefectTrendChart';
@@ -40,7 +39,6 @@ export function resolveRankingGraphSelection(snapshots: Partial<Record<Section, 
 const SECTIONS: Section[] = ['center', 'arm'];
 const SECTIONS_WITH_BOOM: Section[] = ['center', 'arm', 'boom'];
 const sectionNumbers = {center:'01',arm:'02',boom:'03'};
-const POLL_MS = 15_000;
 const localStamp = (stamp: string | null) => stamp ? stamp.replace('T', ' ').split('.')[0] : '—';
 
 function statusText(status: LiveVehicle['status']) {
@@ -68,8 +66,6 @@ export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetc
       <span className="live-line-small-meta">{snapshot ? `Latest ${snapshot.count} / 30 เบอร์รถ · ทุก Model` : 'Latest 30 เบอร์รถ · ทุก Model'}</span>
     </div>
     {error && <div className="live-line-warning" role="alert"><AlertCircle size={16} />{error}{snapshot && ' · แสดงข้อมูลรอบก่อน'}</div>}
-    <BoomSourceNotice source={snapshot?.boom_source}/>
-    {section==='center'&&<CenterSourceNotice source={snapshot?.center_source}/>}
     {loading && !snapshot
       ? <div className="live-loading" role="status">กำลังอ่านผลตรวจ…</div>
       : error && !snapshot
@@ -95,7 +91,7 @@ export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetc
       {snapshot && snapshot.count > 0
         ? snapshot.unknown_count > 0 && <span className="live-amber">ข้อมูลการตรวจผิดปกติ {snapshot.unknown_count} เบอร์รถ</span>
         : <span>{snapshot ? 'ไม่มีรายการตรวจครบในรอบนี้' : error ? 'โหลดข้อมูลไม่สำเร็จ' : 'รอข้อมูลการตรวจ'}</span>}
-      {lastSuccessfulFetch && <span className="live-line-fetch-time">ดึงข้อมูลสำเร็จ: {new Date(lastSuccessfulFetch).toLocaleTimeString('th-TH',{hour12:false})}</span>}
+      {lastSuccessfulFetch && <span className="live-line-fetch-time">ดึงข้อมูลสำเร็จ: {new Date(lastSuccessfulFetch).toLocaleTimeString('th-TH',{hour12:false,timeZone:'Asia/Bangkok'})}</span>}
     </div>
   </section>;
 }
@@ -279,83 +275,54 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {}, us
   onOpenDetailed?: () => void;
 }) {
   const [refreshTick, setRefreshTick] = useState(0);
-  const {available:boomAvailable,invalidate:invalidateBoom} = useBoomAvailability(refreshTick);
-  const sections = boomAvailable ? SECTIONS_WITH_BOOM : SECTIONS;
+  const freshness=useDashboardFreshness(onSessionExpired);
+  const {initialized,generation}=freshness;
+  const sections=SECTIONS_WITH_BOOM;
   const [snapshots, setSnapshots] = useState<Record<Section, LiveSnapshot | null>>({center:null,arm:null,boom:null});
   const [errors, setErrors] = useState<Record<Section, string | null>>({center:null,arm:null,boom:null});
   const [loading, setLoading] = useState<Record<Section, boolean>>({center:true,arm:true,boom:true});
-  const [lastFetched, setLastFetched] = useState<number | null>(null);
   const [lineFetched, setLineFetched] = useState<Record<Section, number | null>>({center:null,arm:null,boom:null});
   const [selection, setSelection] = useState<VehicleSelection | null>(null);
   const [rankingChoice, setRankingSection] = usePreference<Section>(userId,'live-ranking',v=>v==='center'||v==='arm'||v==='boom'?v:null,'center');
   const rankingSection = sections.includes(rankingChoice) ? rankingChoice : 'center';
   const [rankingGraphSelection, setRankingGraphSelection] = useState<RankingGraphSelection | null>(null);
   const lineRefs = useRef<Partial<Record<Section, HTMLElement | null>>>({});
-  const boomEnabled=useRef(false);
-  const refreshBoom=useRef<(()=>void)|null>(null);
-
+  const completed = useRef<Partial<Record<Section, string>>>({});
   useEffect(() => {
-    const controllers = new Map(SECTIONS_WITH_BOOM.map(section => [section,new AbortController()]));
-    const inFlight = new Set<Section>();
-    const abortAll = () => controllers.forEach(controller => controller.abort());
-    let active = true;
-    let sessionExpired = false;
+    if(!initialized)return;
+    const attempt=`${generation}:${refreshTick}`;
+    const pending=SECTIONS_WITH_BOOM.filter(section=>completed.current[section]!==attempt);
+    if(!pending.length)return;
+    const controller=new AbortController();
+    setLoading(previous=>({...previous,...Object.fromEntries(pending.map(section=>[section,true]))}));
 
-    async function refreshSection(section: Section) {
-      const controller = controllers.get(section);
-      if (!controller || !active || sessionExpired || inFlight.has(section) || document.visibilityState === 'hidden' ||
-          (section==='boom'&&!boomEnabled.current)) return;
-      inFlight.add(section);
+    async function refreshSection(section:Section) {
       try {
-        const snapshot = await fetchLiveWithinDeadline(section, controller.signal);
-        if (!active || sessionExpired || (section==='boom'&&!boomEnabled.current)) return;
-        setSnapshots(previous => ({...previous, [section]: snapshot}));
-        setErrors(previous => ({...previous, [section]: null}));
-        const fetchedAt = Date.now();
-        setLastFetched(previous => Math.max(previous ?? 0, fetchedAt));
-        setLineFetched(previous => ({...previous, [section]: fetchedAt}));
-      } catch (caught: unknown) {
-        if (!active || sessionExpired) return;
-        if (caught instanceof ApiError && caught.status === 401) {
-          sessionExpired = true;
-          abortAll();
-          onSessionExpired();
-          return;
+        const snapshot=await fetchLiveWithinDeadline(section,controller.signal);
+        if(controller.signal.aborted)return;
+        setSnapshots(previous=>({...previous,[section]:snapshot}));
+        setErrors(previous=>({...previous,[section]:null}));
+        setLineFetched(previous=>({...previous,[section]:Date.now()}));
+      } catch(caught:unknown) {
+        if(controller.signal.aborted)return;
+        if(caught instanceof ApiError&&caught.status===401){
+          controller.abort();onSessionExpired();return;
         }
-        if(section==='boom' && isBoomUnavailable(caught)){
-          setSnapshots(previous=>({...previous,boom:null}));
-          setLineFetched(previous=>({...previous,boom:null}));
-          invalidateBoom();
-        }
-        setErrors(previous => ({...previous, [section]:
-          caught instanceof LiveRequestTimeoutError ? 'โหลดข้อมูลเกินเวลา 8 วินาที'
-          : caught instanceof DashboardError
-            ? `โหลดไม่สำเร็จ (${caught.code}${caught.requestId ? ' · ' + caught.requestId : ''})`
-            : 'เชื่อมต่อข้อมูลไม่สำเร็จ'}));
+        const message=caught instanceof LiveRequestTimeoutError?'โหลดข้อมูลเกินเวลา 8 วินาที':
+          caught instanceof DashboardError?'โหลดไม่สำเร็จ ('+caught.code+(caught.requestId?' · '+caught.requestId:'')+')':
+          'เชื่อมต่อข้อมูลไม่สำเร็จ';
+        setErrors(previous=>({...previous,[section]:message}));
       } finally {
-        inFlight.delete(section);
-        if (active && !sessionExpired) setLoading(previous => ({...previous, [section]:false}));
+        if(!controller.signal.aborted){
+          completed.current[section]=attempt;
+          setLoading(previous=>({...previous,[section]:false}));
+        }
       }
     }
 
-    refreshBoom.current=()=>{void refreshSection('boom');};
-    const refreshAll = () => { for (const section of SECTIONS_WITH_BOOM) void refreshSection(section); };
-    refreshAll();
-    const timer = window.setInterval(refreshAll, POLL_MS);
-    const onVisible = () => { if (document.visibilityState === 'visible') refreshAll(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      active = false;
-      refreshBoom.current=null;
-      abortAll();
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [onSessionExpired, refreshTick, invalidateBoom]);
-  useEffect(()=>{
-    boomEnabled.current=boomAvailable;
-    if(boomAvailable)refreshBoom.current?.();
-  },[boomAvailable]);
+    for(const section of pending)void refreshSection(section);
+    return ()=>controller.abort();
+  },[initialized,generation,refreshTick,onSessionExpired]);
 
   const rankedItem = resolveRankingGraphSelection(snapshots, rankingGraphSelection);
   const rankingSelectionExpired = !!rankingGraphSelection && !!snapshots[rankingGraphSelection.section] && !rankedItem;
@@ -393,8 +360,8 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {}, us
         <p>ติดตามผล Defect ตามเบอร์รถ 30 เบอร์ล่าสุด · {sections.map(section => section.toUpperCase()).join(' / ')} · รวมทุก Model</p>
       </div>
       <div className="live-refresh-status">
-        <span><span aria-hidden="true" className={hasError ? 'live-status-dot is-error' : lastFetched ? 'live-status-dot' : 'live-status-dot is-pending'}/>{hasError ? 'บางไลน์โหลดข้อมูลไม่สำเร็จ' : lastFetched ? 'รีเฟรชทุก 15 วินาที' : 'กำลังเชื่อมต่อข้อมูล'}</span>
-        <small>ดึงข้อมูลสำเร็จล่าสุด: {lastFetched ? new Date(lastFetched).toLocaleTimeString('th-TH',{hour12:false}) : '—'}</small>
+        <FreshnessNotice {...freshness} refreshing={initialized&&sections.some(section=>loading[section])}
+          stale={hasError&&sections.some(section=>snapshots[section]!==null)}/>
         <button className="live-refresh-button" type="button" onClick={() => setRefreshTick(x => x + 1)}>
           <RefreshCw size={15} aria-hidden="true"/> รีเฟรช
         </button>
@@ -413,16 +380,11 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {}, us
         rankingExpired={rankingGraphSelection?.section === section && rankingSelectionExpired}
         cardRef={element => {lineRefs.current[section] = element;}}
         onSelect={vehicle => selectVehicle(section, vehicle)} />)}
-      {!boomAvailable && <section className="live-panel live-boom-placeholder" aria-label="สถานะ BOOM">
-        <div><span className="live-line-kicker">SECTION · 03</span><h2>BOOM</h2></div>
-        <span><Database size={18} aria-hidden="true"/> Waiting for Data · รอยืนยันแหล่งข้อมูล BOOM</span>
-        {errors.boom&&<span role="status">{errors.boom}</span>}
-      </section>}
     </div>
     {selection && <VehicleDetailDrawer item={displayItem} missing={!selectedItem}
       position={position} onClose={closeDrawer} onOpenDetailed={() => { closeDrawer(); onOpenDetailed(); }} />}
     <footer className="live-data-note"><Clock3 size={14} aria-hidden="true"/>
-      Snapshot จาก PostgreSQL ทุก 15 วินาที · เลือกเอกสารล่าสุดตามคู่ Model + Serial ก่อนตรวจความครบถ้วน · สูงสุด 30 เบอร์รถต่อไลน์
+      ผลตรวจจะอัปเดตเมื่อยืนยัน Sync 2 สำเร็จ · แสดงสูงสุด 30 คู่ Model และ Serial ล่าสุดต่อไลน์
     </footer>
   </main>;
 }

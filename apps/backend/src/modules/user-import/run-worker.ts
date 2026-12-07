@@ -5,15 +5,19 @@ import { acquireImportProcessLock } from './process-lock.js';
 import { IMPORT_LEADER_LOCK, safeImportLog } from './reconcile.js';
 import { createImportWorker } from './worker.js';
 
-export async function runImportWorker(db: PrismaClient, databaseUrl: string, storage: ImportStorage, password: string) {
+export async function runImportWorker(db: PrismaClient, databaseUrl: string, storage: ImportStorage, password: string, signal?: AbortSignal) {
   const lock = await acquireImportProcessLock(databaseUrl, IMPORT_LEADER_LOCK);
-  let stopping = false;
+  let stopping = signal?.aborted ?? false;
   const stop = () => { stopping = true; };
   process.once('SIGINT', stop); process.once('SIGTERM', stop);
+  signal?.addEventListener('abort', stop, { once: true });
   try {
+    if (stopping) return;
     const worker = await createImportWorker(db, storage, lock, password);
     await worker.startup();
+    if (stopping) return;
     process.stdout.write('User import worker ready.\n');
+    if (process.connected) process.send?.('import-ready', () => undefined);
     let nextCleanup = 0;
     while (!stopping) {
       lock.assertAlive();
@@ -23,5 +27,10 @@ export async function runImportWorker(db: PrismaClient, databaseUrl: string, sto
       if (!pending.length) await setTimeout(500);
     }
   } catch { await safeImportLog(db, 'IMPORT_WORKER_FAILED'); throw new Error('IMPORT_WORKER_STOPPED'); }
-  finally { process.removeListener('SIGINT', stop); process.removeListener('SIGTERM', stop); await lock.close(); }
+  finally {
+    process.removeListener('SIGINT', stop);
+    process.removeListener('SIGTERM', stop);
+    signal?.removeEventListener('abort', stop);
+    await lock.close();
+  }
 }

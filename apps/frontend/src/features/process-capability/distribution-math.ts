@@ -1,11 +1,13 @@
 export type StdInterpretation={derived:string;nominal:string;discrepancy:boolean;evidence:string};
 export type MeasurementSample={
   reportId:string;actual:string|null;min:string|null;std:string|null;max:string|null;
+  outcome?:-1|0|1|null;
+  unit?:'mm'|null;
   stdInterpretation?:StdInterpretation;
 };
 // Proposed presentation width only; never substitutes for the statistical SD.
 export const VISUAL_SD_FLOOR_RATIO=0.12;
-type DistributionValues={mean:number;sd:number;n:number;min:number;std:number;max:number;target:number;belowMin:number;withinSpec:number;aboveMax:number;visualSd:number;visualCurve:{x:number;y:number}[];domain:[number,number];curve:{x:number;y:number}[]};
+type DistributionValues={mean:number;sd:number;n:number;min:number;std:number;max:number;unit:'mm'|null;belowMin:number;withinSpec:number;aboveMax:number;visualSd:number;visualCurve:{x:number;y:number}[];domain:[number,number];curve:{x:number;y:number}[]};
 export type DistributionPlot=DistributionValues & ({status:'ready'}|{status:'zero_sd'});
 export type DistributionSkip={status:'insufficient_data'|'invalid_spec'|'unavailable';reason:string;n:number;belowMin?:number;withinSpec?:number;aboveMax?:number};
 export type DistributionAnalysis=DistributionPlot|DistributionSkip;
@@ -16,6 +18,14 @@ function numberFromSource(raw:string|null):number|null{
  if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(decimal))return null;
  const numeric=Number(decimal);
  return Number.isFinite(numeric)?numeric:null;
+}
+
+function decimalKey(raw:string|null){
+ const match=/^([+-]?)(\d+)(?:\.(\d+))?$/.exec(raw?.trim()??'');
+ if(!match)return raw;
+ const whole=BigInt(match[2]);
+ const fraction=(match[3]??'').replace(/0+$/,'');
+ return (match[1]==='-'&&(whole!==0n||fraction)?'-':'')+whole+(fraction?'.'+fraction:'');
 }
 
 // Owner-confirmed Check Sheet notation: nominal (lower_offset,upper_offset).
@@ -63,9 +73,9 @@ export function verifiedStdInterpretation(raw:string|null,interpretation:StdInte
  */
 export function fixedSpecificationDomain(min:number,_std:number,max:number):[number,number]|null{
  if(![min,_std,max].every(Number.isFinite)||!(min<max))return null;
- const target=min+(max-min)/2;
+ const midpoint=min+(max-min)/2;
  const half=(max-min)/2*(207/169);
- const start=target-half,end=target+half;
+ const start=midpoint-half,end=midpoint+half;
  return Number.isFinite(start)&&Number.isFinite(end)&&end>start?[start,end]:null;
 }
 
@@ -80,7 +90,10 @@ export function analyzeDistribution(samples:readonly MeasurementSample[],cohort:
   byId.set(sample.reportId,sample);
  }
  let invalidSpec=false;
- const observations:number[]=[];let specs:[number,number,number]|null=null;
+ const observations:number[]=[];
+ let specs:[number,number,number]|null=null;
+ let unit:'mm'|null=null;
+ let specKey:string|null=null,belowMin=0,aboveMax=0;
  for(const id of cohort){
   const sample=byId.get(id);
   if(!sample)return {status:'unavailable',n,reason:'ข้อมูลจุดตรวจไม่ตรงกับชุดรถ'};
@@ -89,9 +102,12 @@ export function analyzeDistribution(samples:readonly MeasurementSample[],cohort:
   const interpreted=section==='center'&&min!==null&&max!==null?verifiedCenterNominal(sample,min,max):null;
   const std=min!==null&&max!==null?(interpreted??standardNominal(sample.std,min,max)):null;
   if(min===null||std===null||max===null||min>=max){invalidSpec=true;continue;}
-  if(value===null)continue;
-  if(!specs)specs=[min,std,max];
-  else if(specs.some((v,i)=>v!==[min,std,max][i]))return {status:'invalid_spec',n,reason:'ไม่สามารถแสดงกราฟแกนนี้ได้ เนื่องจากค่า Specification (MIN / STD / MAX) ของรถชุดล่าสุดไม่ตรงกัน กรุณาตรวจสอบข้อมูลต้นทาง'};
+  if(value===null||sample.outcome===null)continue;
+  const key=JSON.stringify([decimalKey(sample.min),std,decimalKey(sample.max),sample.unit??null]);
+  if(!specs){specs=[min,std,max];specKey=key;unit=sample.unit??null;}
+  else if(key!==specKey)return {status:'invalid_spec',n,reason:'ไม่สามารถรวมข้อมูลได้ เนื่องจากค่า Specification (MIN / STD / MAX) หรือหน่วยของรถชุดล่าสุดต่างกัน'};
+  if(sample.outcome===-1||(sample.outcome===undefined&&value<min))belowMin++;
+  if(sample.outcome===1||(sample.outcome===undefined&&value>max))aboveMax++;
   observations.push(value);
  }
  n=observations.length;
@@ -106,9 +122,6 @@ export function analyzeDistribution(samples:readonly MeasurementSample[],cohort:
  if(!Number.isFinite(mean)||!Number.isFinite(sd))return {status:'unavailable',n,reason:'ผลคำนวณเกินช่วงตัวเลขที่รองรับ'};
  const [min,std,max]=specs!;
  if(!(min<max))return {status:'invalid_spec',n,reason:'ขอบเขต MIN/MAX ต้องมีช่วงกว้างมากกว่าศูนย์'};
- const target=min+(max-min)/2;
- const belowMin=observations.filter(value=>value<min).length;
- const aboveMax=observations.filter(value=>value>max).length;
  const withinSpec=n-belowMin-aboveMax;
  if(sd<0)return {status:'unavailable',n,reason:'ค่า SD ไม่ถูกต้อง'};
  // Same Source MIN/MAX must always yield the same LINEAR numeric x-axis.
@@ -125,6 +138,6 @@ export function analyzeDistribution(samples:readonly MeasurementSample[],cohort:
  const visualCurve=sd>0?pdf(visualSd):[];
  if([...curve,...visualCurve].some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)))
   return {status:'unavailable',n,reason:'ไม่สามารถคำนวณ Normal Fit เป็นค่าจำกัดได้'};
- return {status:sd===0?'zero_sd':'ready',mean,sd,n,min,std,max,target,belowMin,withinSpec,aboveMax,
+ return {status:sd===0?'zero_sd':'ready',mean,sd,n,min,std,max,unit,belowMin,withinSpec,aboveMax,
   domain,curve,visualSd,visualCurve};
 }

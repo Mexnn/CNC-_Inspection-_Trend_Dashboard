@@ -3,26 +3,25 @@ import { it } from 'node:test';
 import { registry, type Section } from '../../src/modules/dashboard/point-registry.js';
 import { createRangeRepository, selectionRangeSql } from '../../src/modules/dashboard/range-repository.js';
 import { createDashboardRepository } from '../../src/modules/dashboard/repository.js';
-import type { ReadDatabase } from '../../src/modules/dashboard/contracts.js';
 import { loadQaDatabase } from '../support/qa-database.js';
+import { dashboardFixture, type FixtureRow as Row } from '../support/dashboard-fixture.js';
 
-type Row=Record<string,number|string|null>;
 function row(section:Section,id:number,day:number):Row{
  const r=registry[section];
  const stamp='2026-10-'+String(day).padStart(2,'0')+'T12:00:00';
- const output:Row={rep_top_id:id,sys_regist_time:stamp,[r.model]:' Model A ',[r.serial]:'S'+String(id)};
+ const output:Row={rep_top_id:id,sys_regist_time:stamp,[r.inspectionDate]:stamp.slice(0,10),[r.model]:' Model A ',[r.serial]:'S'+String(id)};
  for(const p of r.points){
-  output[p.actual]='0';
-  if(p.kind==='measurement'){output[p.std]='ref';output[p.min]='0';output[p.max]='1';}
+  output[p.actual]=p.kind==='choice'?'1':'0';
+  if(p.kind==='measurement'){output[p.std]='0.5';output[p.min]='0';output[p.max]='1';}
  }
  return output;
 }
 it('uses one latest report for each serial across the entire range with no LIMIT',()=>{
- for(const section of ['center','arm'] as const){
+ for(const section of ['center','arm','boom'] as const){
   const sql=selectionRangeSql(section);
   assert.match(sql,/ROW_NUMBER\(\) OVER\(PARTITION BY BTRIM/);
   assert.match(sql,/sys_regist_time DESC,rep_top_id DESC/);
-  assert.match(sql,/WHERE rn=1 AND/);
+  assert.match(sql,/WHERE rn=1/);
   assert.doesNotMatch(sql,/\bLIMIT\s+30\b/i);
   assert.match(sql,/\$1::date::timestamp/);
   assert.match(sql,/\(\$2::date \+ 1\)::timestamp/);
@@ -32,7 +31,7 @@ it('uses one latest report for each serial across the entire range with no LIMIT
 it('returns 100/200 eligible vehicles across a week/month, retains latest partial and deduplicates serial',async()=>{
  const {db}=await loadQaDatabase();
  try{
-  for(const section of ['center','arm'] as const){
+  for(const section of ['center','arm','boom'] as const){
    const r=registry[section],choice=r.points.find(p=>p.kind==='choice')!,measure=r.points.find(p=>p.kind==='measurement')!;
    const source=Array.from({length:200},(_,i)=>{
     const day=i<100?1+Math.floor(i/15):8+Math.floor((i-100)/5);
@@ -41,21 +40,15 @@ it('returns 100/200 eligible vehicles across a week/month, retains latest partia
    // One report per serial, but a later incomplete report must exclude that serial.
    source.push({...row(section,3001,7),[r.serial]:' S1 ',[measure.std]:'   '});
    // Latest complete report for S2 takes precedence and counts once (across day).
-   source.push({...row(section,3002,7),[r.serial]:' S2 ',[choice.actual]:section==='arm'?'1':1});
+   source.push({...row(section,3002,7),[r.serial]:' S2 ',[choice.actual]:'0'});
    // Choice-only NG (different serial), and numerical Outlier and Unknown.
-   source[10][choice.actual]=section==='arm'?'1':1;
+   source[10][choice.actual]='0';
    source[20][measure.actual]='2';
    source[30][measure.actual]='NaN';
    source.push({...row(section,3003,29),[r.model]:'Other Model'});
    source.push(row(section,3004,30));
    // The last row is valid but outside the 1-29 range.
-   const table=r.table;
-   const adapter:ReadDatabase={query:async<T extends object>(sql:string,values:unknown[]):Promise<T[]>=>{
-    let text=sql.replaceAll(table,'fixture').replace(/\$(\d+)/g,(_,n:string)=>'$'+(Number(n)+1));
-    const cte='WITH fixture AS (SELECT * FROM jsonb_populate_recordset(NULL::'+table+',$1::jsonb))';
-    text=text.startsWith('WITH ')?cte+', '+text.slice(5):cte+' '+text;
-    return db.$queryRawUnsafe<T[]>(text,JSON.stringify(source),...values);
-   }};
+   const adapter=dashboardFixture(db,{[section]:source});
    const repository=createRangeRepository(adapter);
    const week=await repository.rangeResult(section,'2026-10-01','2026-10-07','Model A',choice);
    assert.equal(week.count,100,'100 serials in week, latest S1 retains its valid choice');

@@ -83,39 +83,21 @@ Frontend ติดต่อข้อมูลผ่าน API ไม่เชื
 └── README.md
 ```
 
-## Run Locally
+## Run the approved Website (normal runtime only)
 
-**Prerequisites:** Node.js 24, npm 11 และ PostgreSQL ที่จัดเตรียมฐานข้อมูลและสิทธิ์สำหรับสภาพแวดล้อมทดสอบไว้แล้ว
+Use the canonical project Code/.env as the single Website database connection and credential source. The selected shared DB account may be privileged only with independent target/session/privilege/schema and operation approval. No extra DB credential, development mode or fallback. See [DEPLOYMENT.md](./DEPLOYMENT.md).
 
-การตั้งค่ากลางใช้ `Code/.env` จำนวน 12 ตัวแปร ตั้งค่าฐานข้อมูล Website และคง `FACTORY_SYNC_ENABLED=false` ติดตั้งใหม่ด้วย `npm run config:local -- init` แล้วทำขั้นตอนอนุมัติฐานข้อมูล หรือใช้ `npm run config:local -- migrate` สำหรับเครื่องที่มีการตั้งค่าเดิม ดูวิธีติดตั้งและย้อนกลับใน [DEPLOYMENT.md](./DEPLOYMENT.md)
+From Code, after review of the target and built frontend:
 
-1. ติดตั้ง Dependencies จากราก Repository:
+```bash
+npm run build
+npm run check:website --workspace=apps/backend
+# Explicit read-only metadata verification only when authorized; exit 1 = admission HOLD.
+# npm run verify:website --workspace=apps/backend
+npm run start:website
+```
 
-   ```bash
-   npm ci
-   ```
-
-2. เตรียม `.env` และไฟล์สถานะส่วนตัวตาม [ขั้นตอนติดตั้งหรือย้ายการตั้งค่า](DEPLOYMENT.md#initialize-or-migrate-local-configuration)
-
-3. เปิด API และ Frontend ใน Terminal คนละหน้าต่าง:
-
-   ```bash
-   npm run dev:backend
-   ```
-
-   ```bash
-   npm run dev:frontend
-   ```
-
-4. เปิดเว็บที่ **http://localhost:5173/** โดย Backend ใช้พอร์ต **3000** เป็นค่าเริ่มต้น
-
-Backend เริ่ม User Import Worker ให้อัตโนมัติ ตรวจข้อความ `User import worker ready.` ก่อนทดสอบ Bulk User Import
-
-> การเปิด Frontend อย่างเดียวไม่เพียงพอสำหรับ Login และ Dashboard ที่ต้องใช้ API/Database; การตั้งค่าฐานข้อมูลหรือบัญชีทดสอบต้องดำเนินการเฉพาะสภาพแวดล้อมที่ได้รับอนุญาต
-
-## Deployment
-
-ใช้ Source Code ชุดเดียวสำหรับ Development และ Production โดยเปลี่ยน Configuration/Infrastructure ไม่ Hardcode IP หรือชื่อฐานข้อมูล ทดลองอ่านแนวทาง HTTPS Reverse Proxy, Backend/Worker Service, สิทธิ์ฐานข้อมูล และข้อกำหนด UAT ใน [DEPLOYMENT.md](DEPLOYMENT.md) ก่อนติดตั้งจริง
+On the approved Windows installation, the operator can use the sibling `system_Launcher/Start_Backend.bat`. The npm command above invokes the tracked Website launcher. It serves the built Website, starts the Import and Sync Workers, and opens the Login URL once ready. The launcher enables Admin Sync Management and uses the installed durable Automatic Sync setting. The approved database and protected Sync evidence are prerequisites. Stop the launcher with Ctrl+C. Production activation and release require separate approval.
 
 ## Quality Checks
 

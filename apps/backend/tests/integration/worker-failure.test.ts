@@ -25,31 +25,28 @@ it('bounds a hung writer or disconnect, and attaches late rejection', async () =
 });
 
 it('exits nonzero in a bounded time when PostgreSQL is unreachable, including incident logging failure', async () => {
- const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+ const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
  const { spawnSync } = await import('node:child_process');
  const { tmpdir } = await import('node:os');
  const { join } = await import('node:path');
  const { fileURLToPath } = await import('node:url');
  const temporary = mkdtempSync(join(tmpdir(),'cnc-worker-failure-qa-'));
- const file = join(temporary,'synthetic.env');
- // Port 1 on loopback is intentionally unreachable. Never use Mock or Production DB here.
- writeFileSync(file,[
-  'NODE_ENV=test',
-  'DATABASE_URL=postgresql://synthetic@127.0.0.1:1/unreachable_test',
-  'JWT_ACCESS_SECRET='+ 'a'.repeat(64),
-  'CSRF_SIGNING_SECRET='+ 'b'.repeat(64),
-  'JWT_ISSUER=qa','JWT_AUDIENCE=qa',
-  'PUBLIC_APP_ORIGIN=http://localhost:5173',
-  'COOKIE_SECURE=false','SHARED_LOGIN_PASSWORD_FILE=C:/synthetic/not-used'
- ].join('\n'));
+ const passwordFile = join(temporary, 'fixture-password');
+ const spoolPath = join(temporary, 'file-instead-of-directory');
  try {
-  const cli = fileURLToPath(new URL('../../../../node_modules/tsx/dist/cli.mjs',import.meta.url));
-  const script = fileURLToPath(new URL('../../src/worker.ts',import.meta.url));
-  const result=spawnSync(process.execPath,[cli,script],{env:{...process.env,CNC_ENV_FILE:file,DATABASE_URL:undefined},encoding:'utf8',timeout:12000,windowsHide:true});
+  writeFileSync(passwordFile, 'qa_fixture_login');
+  writeFileSync(spoolPath, 'obstructed spool');
+  const script = fileURLToPath(new URL('../harness/worker-unreachable.ts', import.meta.url));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    /^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|USERPROFILE|HOME)$/i.test(key)));
+  const result = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), '--unhandled-rejections=strict', script, passwordFile, spoolPath],
+    { env, cwd: temporary, encoding: 'utf8', timeout: 12000, windowsHide: true });
   assert.equal(result.error,undefined,'Worker must not hang until the subprocess timeout');
   assert.equal(result.signal,null);
   assert.equal(result.status,1);
-  assert.match(result.stderr,/User import worker stopped/);
-  assert.doesNotMatch(result.stderr,/synthetic@|JWT_ACCESS_SECRET|CSRF_SIGNING_SECRET/);
+  assert.match(result.stderr, /SYSTEM_ERROR_SPOOL_WRITE_FAILED/);
+  assert.match(result.stderr, /User import worker stopped at database-identity/);
+  assert.doesNotMatch(result.stderr, /qa_user|qa_private_password|qa_fixture_login|127\.0\.0\.1|PrismaClient|UnhandledPromiseRejection|WEBSITE_CONFIG_PATH_REFUSED/);
+  assert.equal(readFileSync(spoolPath, 'utf8'), 'obstructed spool');
  }finally{rmSync(temporary,{recursive:true,force:true});}
 });

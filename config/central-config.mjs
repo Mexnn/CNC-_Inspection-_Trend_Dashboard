@@ -7,16 +7,20 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 import { parseEnv } from 'node:util';
+import { defaultEnvFile, databaseKeys, databaseSettings as sharedDatabaseSettings, parsePrefixedSettings, readCanonicalDatabaseEnv } from './database-config.mjs';
 import { assertPrivateFile, writePrivateFile } from '../apps/backend/scripts/local-config.mjs';
 
 export const codeRoot = fileURLToPath(new URL('../', import.meta.url));
-export const defaultEnvFile = join(codeRoot, '.env');
+export { defaultEnvFile };
 const managedHeader = '# CNC Phase 00';
-const fields = ['HOST', 'PORT', 'NAME', 'USER', 'PASSWORD'];
-const websiteKeys = fields.map((field) => 'WEBSITE_DB_' + field);
-const factoryKeys = fields.map((field) => 'FACTORY_DB_' + field);
+const websiteKeys = databaseKeys.website;
+const localAdminKey = 'WEBSITE_DB_ALLOW_LOCAL_ADMIN';
+const factoryKeys = databaseKeys.factory;
+const centralKeys = databaseKeys.central;
 const syncKeys = ['FACTORY_SYNC_ENABLED', 'FACTORY_SYNC_INTERVAL_MS'];
-const primaryKeys = [...websiteKeys, ...factoryKeys, ...syncKeys];
+const websiteSyncOffsetKey = 'WEBSITE_SYNC_OFFSET_MS';
+const runtimePrimaryKeys = [...websiteKeys, localAdminKey, ...factoryKeys, ...syncKeys, websiteSyncOffsetKey];
+const primaryKeys = [...runtimePrimaryKeys, ...centralKeys];
 const authKeys = [
   'JWT_ACCESS_SECRET', 'CSRF_SIGNING_SECRET', 'JWT_ISSUER', 'JWT_AUDIENCE',
   'SHARED_LOGIN_PASSWORD_FILE', 'DB_EXPECTED_OWNER', 'DB_EXPECTED_MARKER',
@@ -45,20 +49,13 @@ export function parsePort(value, name) {
 }
 
 function databaseSettings(env, prefix, allowEmptyPassword = false) {
-  const values = fields.map((key) => env[prefix + key]);
-  for (const [index, value] of values.entries()) {
-    if (typeof value !== 'string' || (value.length === 0 && !(index === 4 && allowEmptyPassword)) || value.includes('\0')) {
-      throw new Error('Missing or invalid ' + prefix + fields[index]);
-    }
+  const target = prefix.slice(0,-4).toLowerCase();
+  try {
+    const db = sharedDatabaseSettings(env, target, allowEmptyPassword);
+    return { host: db.host, port: db.port, name: db.database, user: db.login, password: db.password };
+  } catch (error) {
+    throw new Error('Missing or invalid ' + (error.field ?? prefix), {cause:error});
   }
-  const [host, port, name, user, password] = values;
-  const rawHost = /^\[[^\]]+\]$/.test(host) ? host.slice(1, -1) : host;
-  const ip = isIP(rawHost);
-  if (!ip && !/^(?=.{1,253}$)[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?)*\.?$/i.test(host)) {
-    throw new Error('Invalid ' + prefix + 'HOST');
-  }
-  if (name === '.' || name === '..' || !name.trim() || !user.trim()) throw new Error('Invalid ' + prefix + 'NAME or USER');
-  return { host: rawHost.toLowerCase(), port: parsePort(port, prefix + 'PORT'), name, user, password };
 }
 
 function composeUrl(db, query) {
@@ -85,45 +82,31 @@ function parseSettings(text) {
   const names = [...text.matchAll(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z_\d]*)\s*=/gm)].map((match) => match[1]);
   if (new Set(names).size !== names.length) throw new Error('Duplicate keys in central configuration');
   if (!managed) return parseEnv(text);
-  const env = {};
-  for (const line of text.split(/\r?\n/)) {
-    if (/^\s*(#.*)?$/.test(line)) continue;
-    const setting = /^\s*([A-Z][A-Z_\d]*)\s*=\s*(.*)$/.exec(line);
-    if (!setting || !primaryKeys.includes(setting[1])) throw new Error('Unexpected setting in managed .env');
-    const [, key, value] = setting;
-    // The migration writer uses JSON quoting to round-trip all password punctuation.
-    // Hand-edited dotenv values and comments are also accepted.
-    let parsed;
-    if (value.startsWith('"')) {
-      try { parsed = JSON.parse(value); } catch { /* parse as a normal dotenv value below */ }
-    }
-    env[key] = parsed ?? parseEnv(key + '=' + value)[key];
-  }
-  return env;
+  try { return parsePrefixedSettings(text, primaryKeys); }
+  catch (error) { throw new Error(error.message === 'CONFIG_DUPLICATE' ? 'Duplicate keys in central configuration' : 'Unexpected or invalid setting in managed .env', {cause:error}); }
 }
 
 function readSettings(filename) {
   if (!isAbsolute(filename) || !existsSync(filename)) throw new Error('Central configuration file is missing; create Code/.env from Code/.env.example');
-  return parseSettings(readFileSync(filename, 'utf8'));
+  return parseSettings(resolve(filename)===resolve(defaultEnvFile) ? readCanonicalDatabaseEnv() : readFileSync(filename, 'utf8'));
 }
 
 export function isManagedConfiguration(filename) {
   return existsSync(filename) && websiteKeys.some((key) => Object.hasOwn(readSettings(filename), key));
 }
 
-function factorySettings(env, allowFactorySync = false) {
+function factorySettings(env) {
   if (factoryKeys.some((key) => env[key])) databaseSettings(env, 'FACTORY_DB_');
   const SYNC_ENABLED = env.FACTORY_SYNC_ENABLED ?? 'false';
-  const SYNC_INTERVAL = env.FACTORY_SYNC_INTERVAL_MS ?? '15000';
-  if (SYNC_ENABLED !== 'false' && !(allowFactorySync && SYNC_ENABLED === 'true')) throw new Error('FACTORY_SYNC_ENABLED must be false in Phase 00');
-  if (SYNC_ENABLED === 'true') {
-    databaseSettings(env, 'FACTORY_DB_');
-    if (SYNC_INTERVAL !== '15000') throw new Error('Factory runtime requires the reviewed 15000ms interval');
-  }
+  const SYNC_INTERVAL = env.FACTORY_SYNC_INTERVAL_MS ?? '900000';
+  if (SYNC_ENABLED !== 'false') throw new Error('FACTORY_SYNC_ENABLED must be false');
   if (!/^\d+$/.test(SYNC_INTERVAL) || !Number.isSafeInteger(Number(SYNC_INTERVAL)) || Number(SYNC_INTERVAL) < 1) {
     throw new Error('Invalid FACTORY_SYNC_INTERVAL_MS; expected a positive integer');
   }
-  return { FACTORY_SYNC_ENABLED: SYNC_ENABLED, FACTORY_SYNC_INTERVAL_MS: SYNC_INTERVAL };
+  const offset = env[websiteSyncOffsetKey];
+  if (offset !== undefined && offset !== '120000') throw Error('Invalid WEBSITE_SYNC_OFFSET_MS');
+  return { FACTORY_SYNC_ENABLED: SYNC_ENABLED, FACTORY_SYNC_INTERVAL_MS: SYNC_INTERVAL,
+    ...(offset !== undefined ? { [websiteSyncOffsetKey]: offset } : {}) };
 }
 
 function validateLegacyUrl(value, allowEmptyPassword = false) {
@@ -173,30 +156,80 @@ function readState(filename) {
   }
 }
 
-export function readRuntimeEnv(filename = process.env.CNC_ENV_FILE ?? defaultEnvFile, overrides = process.env, { allowFactorySync = false } = {}) {
-  const file = readSettings(filename);
+export function projectWebsiteEnvFile(overrides = process.env) {
+  const configured = overrides.CNC_ENV_FILE;
+  if (configured !== undefined) {
+    const comparable = (path) => process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path);
+    if (!isAbsolute(configured) || comparable(configured) !== comparable(defaultEnvFile)) {
+      throw new Error('Website runtime requires the project .env');
+    }
+  }
+  return defaultEnvFile;
+}
+
+export function readRuntimeEnv(filename = process.env.CNC_ENV_FILE ?? defaultEnvFile, overrides = process.env) {
+  return runtimeFromSettings(filename, readSettings(filename), overrides, false);
+}
+
+/** Normal Website startup has no legacy/profile or local-admin fallback. */
+export function readWebsiteRuntimeEnv(overrides = process.env) {
+  if (overrides.NODE_ENV !== undefined && overrides.NODE_ENV !== 'production') throw Error('WEBSITE_PROFILE_REFUSED');
+  if (overrides[localAdminKey] !== undefined && overrides[localAdminKey] !== 'false') throw Error('WEBSITE_ADMIN_EXCEPTION_REFUSED');
+  let filename;
+  try { filename = projectWebsiteEnvFile(overrides); } catch { throw Error('WEBSITE_CONFIG_PATH_REFUSED'); }
+  let file;
+  try {
+    file = readSettings(filename);
+  } catch { throw Error('WEBSITE_CONFIG_FILE_INVALID'); }
+  if (file[localAdminKey] !== undefined && file[localAdminKey] !== 'false') throw Error('WEBSITE_ADMIN_EXCEPTION_REFUSED');
+  if (!websiteKeys.every(key => Object.hasOwn(file,key)) || Object.keys(file).some(key => !primaryKeys.includes(key))) throw Error('WEBSITE_MANAGED_CONFIG_REQUIRED');
+  try { return runtimeFromSettings(filename,file,overrides,true); }
+  catch (error) {
+    if (error instanceof Error && /^WEBSITE_[A-Z_]+$/.test(error.message)) throw error;
+    const message = error instanceof Error ? error.message : '';
+    if (message.includes('state')) throw Error('WEBSITE_PRIVATE_STATE_INVALID',{cause:error});
+    if (message.includes('enrollment')) throw Error('WEBSITE_TARGET_ENROLLMENT_MISMATCH',{cause:error});
+    if (message.includes('Conflicting')) throw Error('WEBSITE_CONFIG_OVERRIDE_CONFLICT',{cause:error});
+    if (message.includes('FACTORY_SYNC_ENABLED')) throw Error('WEBSITE_SYNC_MUST_REMAIN_OFF',{cause:error});
+    throw Error('WEBSITE_CONFIG_INVALID',{cause:error});
+  }
+}
+
+function runtimeFromSettings(filename, file, overrides, websiteRuntime) {
   const hasWebsiteFields = websiteKeys.some((key) => Object.hasOwn(file, key));
   if (!hasWebsiteFields) {
     if (!file.DATABASE_URL) throw new Error('Missing Website database connection settings');
     validateLegacyUrl(file.DATABASE_URL, true);
-    const env = { ...networkDefaults, ...pick(file, legacyKeys), ...pick(overrides, runtimeOverrides) };
+    const env = { ...networkDefaults, ...pick(file, legacyKeys.filter(key=>!centralKeys.includes(key))), ...pick(overrides, runtimeOverrides) };
     for (const key of ['DATABASE_URL', ...primaryKeys, ...authKeys]) {
       if (overrides[key] !== undefined && overrides[key] !== file[key]) throw new Error('Conflicting configuration override: ' + key);
     }
-    return { ...env, ...factorySettings(env, allowFactorySync) };
+    return { ...env, ...factorySettings(env) };
   }
 
   const db = databaseSettings(file, 'WEBSITE_DB_');
-  const sync = factorySettings(file, allowFactorySync);
+  const sync = factorySettings(file);
   const state = readState(filename);
+  if (websiteRuntime) {
+    if (state.env[localAdminKey] !== undefined && state.env[localAdminKey] !== 'false') throw Error('WEBSITE_ADMIN_EXCEPTION_REFUSED');
+    assertWebPrivatePlacement(filename,state.env,overrides);
+  }
   if (targetKey(db) !== state.target) throw new Error('Website target differs from its approved enrollment');
+  if (websiteRuntime) {
+    const storedProfile = state.env.NODE_ENV;
+    // Version 1 migrations carried NODE_ENV into private state. Production
+    // Website treats the retired development token there as metadata only.
+    const retiredProfile = state.version === 1 && storedProfile === 'development';
+    if (storedProfile !== undefined && storedProfile !== 'production' && !retiredProfile) throw Error('WEBSITE_PROFILE_REFUSED');
+  }
   const url = composeUrl(db, state.query);
-  const env = { ...networkDefaults, ...state.env, ...pick(file, primaryKeys), ...sync, DATABASE_URL: url };
+  const env = { ...networkDefaults, ...state.env, ...pick(file, runtimePrimaryKeys), ...sync, DATABASE_URL: url,
+    ...(websiteRuntime ? {NODE_ENV:'production',[localAdminKey]:'false'} : {}) };
   for (const key of ['DATABASE_URL', ...primaryKeys, ...authKeys]) {
-    if ((overrides[key] !== undefined && overrides[key] !== env[key]) ||
+    if ((overrides[key] !== undefined && overrides[key] !== (centralKeys.includes(key) ? file[key] : env[key])) ||
         (file[key] !== undefined && !primaryKeys.includes(key))) throw new Error('Conflicting configuration setting: ' + key);
   }
-  if (Object.keys(file).some((key) => !primaryKeys.includes(key))) throw new Error('Managed .env accepts the 12 primary configuration settings');
+  if (Object.keys(file).some((key) => !primaryKeys.includes(key))) throw new Error('Managed .env accepts only primary configuration settings');
   return { ...env, ...pick(overrides, runtimeOverrides) };
 }
 
@@ -231,6 +264,7 @@ export function readNetworkConfig(filename = process.env.CNC_ENV_FILE ?? default
   const state = websiteKeys.some((key) => Object.hasOwn(file, key)) ? readState(filename).env : file;
   assertWebPrivatePlacement(filename, state, overrides);
   const env = { ...pick(state, runtimeOverrides), ...pick(overrides, runtimeOverrides) };
+  if (file[localAdminKey] === 'true' || overrides[localAdminKey] === 'true') throw Error('WEBSITE_ADMIN_EXCEPTION_REFUSED');
   const webHost = env.WEB_BIND_HOST ?? '0.0.0.0';
   const apiHost = env.API_PROXY_HOST ?? '127.0.0.1';
   if (!['0.0.0.0', '127.0.0.1', 'localhost'].includes(webHost)) throw new Error('Invalid WEB_BIND_HOST');
@@ -242,11 +276,11 @@ export function readNetworkConfig(filename = process.env.CNC_ENV_FILE ?? default
 }
 
 export function runtimeFingerprint(env) {
-  const protectedKeys = ['DATABASE_URL', ...authKeys, ...runtimeOverrides, ...factoryKeys, ...syncKeys];
+  const protectedKeys = ['DATABASE_URL', localAdminKey, ...authKeys, ...runtimeOverrides, ...factoryKeys, ...syncKeys];
   return digest(JSON.stringify(protectedKeys.map((key) => env[key] ?? null)));
 }
 
-function lockConfiguration(filename, action) {
+export function lockConfiguration(filename, action) {
   assertPrivateFile(filename, true);
   const directory = dirname(statePathFor(filename));
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -256,10 +290,11 @@ function lockConfiguration(filename, action) {
   try { return action(); } finally { rmdirSync(lock); }
 }
 
-function writeAtomic(path, contents, replace = false) {
+export function writeAtomic(path, contents, replace = false, beforePublish) {
   const temporary = path + '.' + randomUUID() + '.tmp';
   writePrivateFile(temporary, contents);
   try {
+    beforePublish?.(temporary);
     if (replace) renameSync(temporary, path);
     else linkSync(temporary, path);
   } finally {
@@ -277,12 +312,20 @@ function persistState(filename, payload) {
   writeAtomic(path, JSON.stringify({ payload, checksum }) + '\n');
 }
 
+function validateOptionalCentral(env) {
+  if (centralKeys.some(key => Object.hasOwn(env,key))) databaseSettings(env, 'CENTRAL_DB_');
+}
+
 function writePrimaryEnv(filename, env) {
+  validateOptionalCentral(env);
   const lines = (keys) => keys.map((key) => key + '=' + JSON.stringify(env[key] ?? '')).join('\n');
   writeAtomic(filename, [
-    managedHeader, '# ฐานข้อมูล Website', lines(websiteKeys), '',
+    managedHeader,
+    ...(centralKeys.some(key => Object.hasOwn(env,key)) ? ['# Central database', lines(centralKeys), ''] : []), '# ฐานข้อมูล Website', lines(websiteKeys), '',
+    ...(env[localAdminKey] === undefined ? [] : [lines([localAdminKey]), '']),
     '# ฐานข้อมูลโรงงาน (สำหรับอ่านเท่านั้น)', lines(factoryKeys), '',
     '# การดึงข้อมูลอัตโนมัติ (ปิดไว้ใน Phase 00)', lines(syncKeys), '',
+    ...(env[websiteSyncOffsetKey] === undefined ? [] : [lines([websiteSyncOffsetKey]), '']),
   ].join('\n'), true);
 }
 
@@ -303,8 +346,9 @@ export function migrateConfiguration(filename) {
     }
     if (Object.keys(legacy).some((key) => !legacyKeys.includes(key)) ||
         websiteKeys.some((key) => Object.hasOwn(legacy, key))) throw new Error('Resolve unknown or mixed settings before migration');
+    validateOptionalCentral(legacy);
     const { env: website, query, database } = validateLegacyUrl(legacy.DATABASE_URL);
-    const primary = { ...website, ...pick(legacy, factoryKeys), ...factorySettings(legacy) };
+    const primary = { ...website, ...pick(legacy, factoryKeys), ...pick(legacy, centralKeys), ...factorySettings(legacy) };
     const env = pick(legacy, [...authKeys, ...runtimeOverrides]);
     assertAuth(env);
     assertPasswordFile(env.SHARED_LOGIN_PASSWORD_FILE);
@@ -324,6 +368,7 @@ export function enrollConfiguration(filename, { owner, marker, passwordFile }) {
     const original = readFileSync(filename, 'utf8');
     const primary = parseSettings(original);
     if (Object.keys(primary).some((key) => !primaryKeys.includes(key))) throw new Error('First-install enrollment requires a primary-only .env');
+    validateOptionalCentral(primary);
     const db = databaseSettings(primary, 'WEBSITE_DB_');
     const sync = factorySettings(primary);
     assertPasswordFile(passwordFile);

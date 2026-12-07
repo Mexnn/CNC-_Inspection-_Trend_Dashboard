@@ -24,6 +24,15 @@ it('retains the manual date selection gate and disabled state until a Section is
  expect(selected).toContain('aria-expanded="false"');
 });
 
+it('displays a Website Buddhist year once and queries the stored date keys for the civil week',()=>{
+ const html=renderToStaticMarkup(createElement(CalendarPicker,{section:'center',months:['2569-12'],period:'day',
+  from:'2569-12-07',to:'2569-12-07',onRange:()=>{},onSessionExpired:()=>{}}));
+ expect(html).toContain('7/12/2569');
+ expect(html).not.toContain('3112');
+ expect(weekRange('2569-12-07')).toEqual(['2569-12-07','2569-12-13']);
+ expect(weekRange('2569-01-01')).toEqual(['2568-12-29','2569-01-04']);
+});
+
 it('applies completed calendar selections only when current month data is ready',()=>{
  expect(calendarAction('day','2026-11-18','',false,true)).toEqual({kind:'apply',from:'2026-11-18',to:'2026-11-18'});
  expect(calendarAction('week','2026-11-18','',false,true)).toEqual({kind:'apply',from:'2026-11-16',to:'2026-11-22'});

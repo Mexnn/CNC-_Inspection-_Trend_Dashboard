@@ -2,39 +2,47 @@
 
 ## Purpose
 
-The dashboard uses the same Backend/Worker code and frontend build across
-Development and Production. Moving to a new server changes the deployment's
+The normal Website uses the production Backend/Worker code and built frontend. Moving to a new server changes the deployment's
 `Code/.env`, approved database enrollment and server infrastructure without editing application TypeScript.
-The Production environment has not been deployed or UAT-approved in this
-Project, so this is an operator checklist, not a claim of Production readiness.
+The Project HUB records the bounded acceptance already completed. Production activation, deployment and release require separate approval.
 
-## Development browser Origin (automatic)
+## Normal Website startup (no development mode)
 
-Development starts with the paired `PUBLIC_APP_ORIGIN=auto` and `COOKIE_SECURE=auto` defaults. Vite's same-origin `/api` proxy supplies the browser-facing
-`X-Forwarded-Host` and `X-Forwarded-Proto` from the active request, so authorized
-`localhost`, `127.0.0.1` and actual LAN IPv4 URLs work without editing an IP
-or domain in Source Code or restarting for a workstation IP change. The Backend
-trusts these headers only from an explicitly trusted ingress peer and still
-requires Origin and CSRF token checks. The API proxy's loopback address is only
-the internal Backend hop, not a fixed public URL. These Development settings do
-not make Vite a Production server; factory ingress must enforce Host allowlisting
-and overwrite untrusted forwarded headers.
+Normal Launcher, Backend and User Import Worker require canonical managed Code/.env, one shared approved Website database credential, and production HTTP policy. The approved login can be the existing administrator or database owner. The managed configuration records the approved endpoint, database and login and holds the existing web authentication state. Startup verifies the actual database, owner, marker and session identity in a bounded read-only transaction before enabling application work. PostgreSQL then applies that login's existing privileges to application reads and writes.
+
+From Code, `npm run check:website --workspace=apps/backend` checks configuration without opening a database connection or service. The separately authorized `npm run verify:website --workspace=apps/backend` reads metadata in a bounded read-only transaction and reports masked `CONFIG_MATCH_ONLY`. Normal startup supports literal loopback or DNS with explicit `sslmode=verify-full` and the Node CA store. After the approved database prerequisite is available and the frontend is built, double-click the sibling `system_Launcher/Start_Backend.bat`. The npm command `npm run start:website` invokes the tracked launcher. It enables Admin Sync Management and uses the durable Automatic Sync setting. The approved installation supplies private Sync evidence to the worker. A Git checkout alone lacks that evidence. Do not package it with the application.
+
+On the current Windows installation, the existing Windows Startup shortcut runs `system_Launcher/Start_Website_PostgreSQL.ps1`. This keeps the enrolled PostgreSQL instance available for the application launcher.
+
+## Private Sync evidence
+
+Supply the following values in the trusted installation process environment used by the managed Sync worker and the manual Website Sync command. Source the expected SHA-256 and target from installation settings approved independently of the evidence directory.
+
+| Setting | Value |
+| --- | --- |
+| `CNC_SYNC_EVIDENCE_DIR` | Absolute path to the private versioned evidence directory outside the Code checkout and Project HUB |
+| `CNC_SYNC_EVIDENCE_MANIFEST_SHA256` | Approved lowercase SHA-256 of the exact `manifest.json` file bytes |
+| `CNC_SYNC_EVIDENCE_TARGET` | Approved installation identifier that matches the manifest target |
+
+In format version 1, `manifest.json` contains `version: 1`, `target`, and `entries` with one `{ role, sha256 }` entry for each of `factory-latest`, `central-schema`, `factory-inventory`, `discovery-verification`, `check-sheet-mapping`, and `latest-columns`. The filename for each entry is `<role>.json`. Retain the exact approved receipt and mapping bytes. The loader accepts regular files at canonical paths, with a 16 KiB limit for the manifest and 8 MiB per artifact.
+
+Give the worker read access and restrict writes to the approved installers. Keep the bundle and trusted enrollment values in their respective private locations. Both Sync entrypoints verify the bundle before acquiring a database lease or opening a Sync connection. The worker retains the validated evidence for its lifetime. Install updates into a separate versioned directory, approve the new enrollment together, and restart the worker only in its authorized window.
 
 ## Initialize or migrate local configuration
 
 Run these commands from `Code/` with the account that will run the application.
 
 - For an existing installation with `DATABASE_URL` and approved owner/marker settings, run `npm run config:local -- migrate`. It keeps the existing username, password, connection options, JWT/CSRF keys, issuer, audience, login password file and network settings. It stores the original environment in a protected rollback file before replacing `.env`.
-- For a new installation, run `npm run config:local -- init` and fill in the five `WEBSITE_DB_*` values using the approved application role. Enter database passwords as their raw values. Use quotes for whitespace or `#`, or a JSON string for mixed punctuation and escaped quotes in an enrolled file. Leave all five Factory fields blank if credentials are unavailable. Keep `FACTORY_SYNC_ENABLED=false` and the 15,000 ms interval.
+- Use `.env.example` as the layout for the three approved Factory READ ONLY, Central and Website connections. Enter database passwords as their raw values. Use quotes for whitespace or `#`, or a JSON string for mixed punctuation and escaped quotes in an enrolled file. The schedule defaults are 15 minutes between automatic runs and two minutes before dependent Sync 2.
 - Get the expected owner and nonempty database marker from the authorized database administrator, independently of the application connection. Provide an existing absolute path to the protected shared login password file. Run `npm run config:local -- enroll --owner "<approved owner>" --marker "<approved marker>" --login-file "<absolute private password file>"`. This records the approved Website endpoint/database/user and generates the authentication keys once. Backend and Worker check the actual database identity at startup. To change the Website endpoint, database or login, stop the services, enter the approved values in `.env`, then run `npm run config:local -- approve-target --owner "<approved owner>" --marker "<approved marker>"`. This keeps the existing auth state and backs up the previous pin. Add `--login-file "<new absolute path>"` when the existing password file has been copied to a different location and both copies are available for verification.
 - Keep `.env`, `.secrets/<env filename>.phase00.json`, the private shared password file and the migration backup out of Git. Back them up privately and preserve their permissions when moving machines. Restore the original state if it is missing or unreadable. Do not clear it to retry startup. Stop the local services before rollback and restore the protected `.secrets/<env filename>.phase00.json.legacy.env` to `.env` without weakening its access permissions. Retain the state and backup until the rollback is verified. No database rollback is needed for these file changes.
-- `CNC_ENV_FILE` can specify an alternative absolute environment file. Its private state sits in the sibling `.secrets` directory. The configuration commands write only inside the Git-ignored Code workspace.
+- Normal Website startup accepts only canonical Code/.env. Explicit alternative files are restricted to separate reviewed administration/test tooling, never a normal runtime fallback.
 
 ## Advanced service settings
 
-Provide advanced settings in the service/process environment. Database identity and authentication credentials come from the enrolled state. The default Backend and Vite ports are 3000 and 5173. Set `PORT` or `WEB_PORT` only for an intentional change. An occupied listener fails with a port conflict. Vite development routes `/api` to the local Backend and applies the existing subnet gate. Use `WEB_BIND_HOST=127.0.0.1` for local-only Development.
+Provide advanced settings in the service/process environment. Database identity and authentication credentials come from the enrolled state. For the approved same-host HTTP setup, the launcher discovers the preferred private IPv4 on the active physical Ethernet or Wi-Fi adapter with a default gateway. The reverse proxy listens only on that address, uses the configured Website port when available, and forwards requests to the loopback Backend. An occupied listener, missing eligible address or ambiguous choice stops the new launch. Use the printed Website Login URL from the approved internal network. A configured exact public origin uses the existing approved ingress.
 
-For Production, set `NODE_ENV=production` and serve the built frontend through an approved reverse proxy. Use HTTPS with either the paired auto settings or an exact `PUBLIC_APP_ORIGIN=https://<internal-host>` and `COOKIE_SECURE=true`. Keep `ALLOW_HTTP_PRODUCTION=false`. Approved internal HTTP requires `ALLOW_HTTP_PRODUCTION=true` and either the paired auto settings or the exact HTTP origin with `COOKIE_SECURE=false`. The proxy must replace forwarded Host and protocol and enforce its Host allowlist. Limit `TRUSTED_PROXY_IPS` to actual proxy peers.
+For an existing approved ingress, use the exact `PUBLIC_APP_ORIGIN=https://<internal-host>` and `COOKIE_SECURE=true`. Keep `ALLOW_HTTP_PRODUCTION=false`. Approved internal HTTP requires `ALLOW_HTTP_PRODUCTION=true` and either the same-host auto settings or an exact HTTP origin with `COOKIE_SECURE=false`. The proxy must replace forwarded Host, protocol and client IP, and enforce its Host allowlist. Limit `TRUSTED_PROXY_IPS` to actual proxy peers.
 
 Backend `API_BIND_HOST=auto` uses loopback for a same-host proxy. With remote trusted ingress it selects the sole eligible private IPv4 interface. If the machine has several private interfaces, configure the approved private listener explicitly. Configure `CNC_IMPORT_DIRECTORY` and `CNC_ERROR_SPOOL_DIRECTORY` only when private service storage needs a custom location.
 
@@ -46,15 +54,13 @@ Employee browser (internal network)
         HTTP or HTTPS / internal DNS or stable IP
              |
   Approved internal reverse proxy
-       /          \
-  Built React     /api -> Backend (127.0.0.1:PORT)
-  static files                  |
-                               PostgreSQL (least-privilege runtime)
-                               Worker (child process started by Backend)
+             |
+  Private Backend serving built React, health and API
+             |
+  Approved Website PostgreSQL, supervised Import and Sync Workers
 ```
 
-Serve `apps/frontend/dist` as static files with SPA fallback and proxy
-`/api/*` to the Backend. Preserve the Host/Origin needed for the
+Proxy the Website, health and API routes to the same Backend. Preserve the Host/Origin needed for the
 existing same-origin session and CSRF validation. Set TLS certificates on
 the reverse proxy when HTTPS is the selected mode; HTTP requires the separately approved factory exception. Backend should not be exposed publicly or directly on
 the employee LAN. Restrict access by the factory network/firewall; keeping
@@ -62,12 +68,22 @@ Login and RBAC is still required.
 
 ## Verify before go-live
 
-1. Confirm schema/mapping using approved **Center Section** SQL Backup-only
-   provenance; do **not** run the isolated Mock seeder against Production.
+The three-station Website and Sync acceptance records and current gates are in
+`../Project_Hub/MASTER_IMPLEMENTATION_PLAN.md` and
+`../Project_Hub/DATABASE_ACCESS_SECURITY_POLICY.md`. Confirm the approved
+Website schema, runtime evidence and launch settings before go-live. The
+Center draft below is retained as historical design evidence.
+
+1. Follow the separately approved Factory, Central, and Website phases in the
+   current HUB before any data integration or migration. Factory remains read
+   only and Website checks the approved target and session identity.
 2. `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`,
    `npm run build` from `Code/`.
-3. Start the private Backend as a supervised service:
-   `node apps/backend/dist/server.js`. The Backend starts its own separate User Import Worker; do not also start a standalone Worker. If the Worker stops, the Backend continues and import confirmation fails closed until a Worker is ready. Restart the Backend to retry starting its Worker, and monitor its output. A previously running standalone Worker retains its lock and must be managed separately.
+3. Use the reviewed Windows Launcher process lifecycle for the private Backend
+   and frontend; do not add a Windows Service or Docker deployment to solve
+   this project phase. The Backend's User Import Worker is separate from Factory
+   inspection ingestion. If the User Import Worker stops, user import confirmation
+   fails closed; inspect its own batch/error state and supported restart controls.
 4. Validate the approved HTTP/HTTPS scheme, Login, Admin/Viewer, CSRF, browser cookie behavior,
    Dashboard 30 latest cars, user import, System Errors and logout with
    real user permission policies.
@@ -77,11 +93,13 @@ Login and RBAC is still required.
 
 ## Separation of concerns
 
-`system_Launcher/*.bat` belongs outside `Code/` and Git. It is for manual
-local demos only. PostgreSQL bootstrap/reset scripts are guarded for the
-isolated development Mock; they must NOT be used to migrate Production.
+The installed Windows operator wrappers under the sibling `system_Launcher/`
+directory are managed outside Git. The tracked npm entrypoint is
+`npm run start:website`. Apply database changes only through the separately
+approved DBA installation or migration procedure. The legacy Mock bootstrap
+and reset tools are restricted to the isolated QA environment.
 
-## Center inspection data integrity and operational review
+## Historical Center inspection design and operational notes
 
 - **Selection contract:** The Dashboard uses the latest source record per Serial within the chosen date/Model, requires **all mapped Check Sheet points** on that latest row to be complete, and displays at most 30 qualifying Serials. A newer incomplete record must NOT silently fall back to a stale result. Dates/Models can exist without a qualifying full record; an empty graph is a valid outcome and should be checked against the source, not patched with invented data.
 - **SQL correctness and performance:** Center numeric OK/NG choices must use PostgreSQL numeric comparisons (0 and 1), not the CSV string '0,1'. Check selection plans with read-only EXPLAIN on an approved database using real permission boundaries. Production scale, date/Model distributions and Index changes require DBA approval before tuning. Never create an index on Source-shaped tables without reviewed schema authorization.
@@ -100,7 +118,7 @@ The proxy must preserve the public `Host` and browser `Origin`; it must not rewr
 
 ## DB effective permissions and query-plan acceptance (read-only)
 
-The database identity check validates database name, login role, owner, marker and non-privileged flags; it is **not** proof of complete effective table/column/sequence grants. The DBA must validate the **actual runtime role** using read-only PostgreSQL catalog functions (`has_table_privilege`, `has_column_privilege`, `has_sequence_privilege`, `has_schema_privilege`, `pg_has_role`) before deployment. Source `report_1562` and `report_1597` must permit only SELECT, with no INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER/MAINTAIN, column-level write exceptions or inherited privileges. Verify the exact Website baseline for `users`, `user_sessions`, `activity_logs`, `user_import_batches`, `user_import_errors` and `system_error_logs`, as well as the approved sequences, against the DBA-reviewed scripts. The DB role must not own Source tables or be superuser/CREATE ROLE/CREATE DB. Never modify GRANTs automatically to make a test pass; record discrepancies as OPEN and obtain DBA approval.
+Startup validates the Website database, session login, current role, owner and marker. The separately authorized metadata verification reports observed capabilities for review. Before deployment, the DBA must evaluate effective grants on the enrolled Website role with read-only PostgreSQL catalog functions (`has_table_privilege`, `has_column_privilege`, `has_sequence_privilege`, `has_schema_privilege`, `pg_has_role`). Any privileged Website account requires its independent approval for the precise operation. Review grants for auth, import, system errors and serving objects against the approved schema. Factory stays read-only, including effective table and column rights and inherited privileges. Record discrepancies for DBA review before changing any grants.
 
 On a separately approved **production-like** database, execute `EXPLAIN (ANALYZE, BUFFERS)` on the existing Center `selectionSql` with representative day/model bind values and a read-only transaction. Record relevant row counts, execution time, Seq/Index Scan, sort/window memory, disk spills, `ROW_NUMBER`/BTRIM plan characteristics and repeated runs. Production performance/index design remains OPEN; no changes to latest-30, deduplication or all-point completeness semantics without a separate Business Rule decision.
 

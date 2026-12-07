@@ -1,8 +1,8 @@
-import { registry, stationPoint, type Point, type Section } from './point-registry.js';
+import { registry, type Point, type Section } from './point-registry.js';
 import { boomMapping } from './boom-mapping.js';
 import { rollingDistributionSelectionSql } from './repository.js';
 import type { ReadDatabase } from './contracts.js';
-import type { CenterStdInterpretation } from './center-factory.js';
+import {measurementOutcomeSql,measurementUnitSql} from './measurement-bounds.js';
 
 type Measurement=Extract<Point,{kind:'measurement'}>;
 export type DistributionSection=Section;
@@ -61,7 +61,7 @@ export type DistributionSnapshot={
  section:Section;model:string;count:number;
  vehicles:Array<{reportId:string;serial:string;registeredAt:string}>;
  groups:Array<{id:string;label:string;components:Array<{id:string;label:string;
-  samples:Array<{reportId:string;actual:string|null;min:string|null;std:string|null;max:string|null;stdInterpretation?:CenterStdInterpretation}>;
+  samples:Array<{reportId:string;actual:string|null;min:string|null;std:string|null;max:string|null;unit:'mm'|null;outcome:-1|0|1|null}>;
  }>;}>;
 };
 const quote=(column:string)=>'"'+column+'"';
@@ -70,26 +70,35 @@ export function createDistributionRepository(db:ReadDatabase){
   groups:(section:Section)=>groupsBySection[section],
   async models(section:Section){
    const r=registry[section];
-   const rows=await db.query<{model:string}>(`SELECT DISTINCT BTRIM(${quote(r.model)}) AS model FROM ${r.table} WHERE sys_regist_time IS NOT NULL AND NULLIF(BTRIM(${quote(r.model)}),'') IS NOT NULL AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL ORDER BY model`,[]);
+   const rows=await db.query<{model:string}>(`SELECT DISTINCT BTRIM(${quote(r.model)}) AS model FROM ${r.table} WHERE isfinite(sys_regist_time) AND NULLIF(BTRIM(${quote(r.model)}),'') IS NOT NULL AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL ORDER BY model`,[]);
    return rows.map(row=>row.model);
   },
   async snapshot(section:Section,model:string):Promise<DistributionSnapshot>{
-   const points=db.stationColumns?measurements[section].map(point=>stationPoint(point)):measurements[section];
+   const points=measurements[section];
    const projections=points.flatMap((point,i)=>[
     `${quote(point.actual)}::text AS a${i}`,
     `${quote(point.min)}::text AS lo${i}`,
     `${quote(point.std)}::text AS st${i}`,
     `${quote(point.max)}::text AS hi${i}`,
+    `${measurementOutcomeSql(point)} AS outcome${i}`,
+    `${measurementUnitSql(point)} AS unit${i}`,
    ]);
-   const sql=rollingDistributionSelectionSql(section,db.stationColumns)+
-    ` SELECT rep_top_id::text AS report_id,serial,to_char(sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,${projections.join(',')} FROM selected ORDER BY sys_regist_time ASC,rep_top_id ASC`;
-   const rows=await db.query<Record<string,string|null>>(sql,[model]);
+   const sql=rollingDistributionSelectionSql(section)+
+    ` SELECT selected.rep_top_id::text AS report_id,serial,to_char(selected.sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,${projections.join(',')}
+      FROM selected JOIN ${registry[section].table} src ON src.rep_top_id=selected.rep_top_id
+      ORDER BY selected.sys_regist_time,selected.rep_top_id`;
+   type Row={report_id:string;serial:string;registered_at_local:string}
+    & Record<`a${number}`|`lo${number}`|`st${number}`|`hi${number}`,string|null>
+    & Record<`outcome${number}`,-1|0|1|null>
+    & Record<`unit${number}`,'mm'|null>;
+   const rows=await db.query<Row>(sql,[model]);
    const vehicles=rows.map(row=>({reportId:String(row.report_id),serial:String(row.serial),registeredAt:String(row.registered_at_local)}));
    const groups=this.groups(section).map(group=>({...group,components:group.components.map(component=>{
     const index=points.findIndex(point=>point.point_id===component.id);
     return {...component,samples:rows.map(row=>({
-     reportId:String(row.report_id),actual:row['a'+index]??null,
-     min:row['lo'+index]??null,std:row['st'+index]??null,max:row['hi'+index]??null,
+     reportId:String(row.report_id),actual:row[`a${index}`],
+     min:row[`lo${index}`],std:row[`st${index}`],max:row[`hi${index}`],
+     unit:row[`unit${index}`],outcome:row[`outcome${index}`],
     }))};
    })}));
    return {section,model,count:vehicles.length,vehicles,groups};

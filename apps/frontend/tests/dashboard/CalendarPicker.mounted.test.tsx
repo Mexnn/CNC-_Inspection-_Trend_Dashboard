@@ -33,6 +33,26 @@ it('applies the full leap-year February when choosing the displayed month',async
  await tick(()=>button('เลือกเดือนนี้').click());
  expect(onRange).toHaveBeenCalledOnce();expect(onRange).toHaveBeenCalledWith('month','2024-02-01','2024-02-29');
 });
+it('navigates available Website years and months separately using stored keys',async()=>{
+ await render({months:['2569-12','2569-11','2568-11','2565-10']});await open();
+ const year=host.querySelector<HTMLSelectElement>('[aria-label="ปีที่มีข้อมูล"]')!;
+ const month=host.querySelector<HTMLSelectElement>('[aria-label="เดือนที่มีข้อมูล"]')!;
+ const select=(el:HTMLSelectElement,value:string)=>tick(()=>{el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));});
+ expect([...year.options].map(option=>option.value)).toEqual(['','2569','2568','2565']);
+ await select(month,'2569-11');await select(year,'2568');
+ expect(month.value).toBe('2568-11');
+ expect(dashboardService.calendarMonth).toHaveBeenLastCalledWith('center','2568-11',expect.any(AbortSignal));
+ expect(onRange).not.toHaveBeenCalled();
+ await tick(()=>date('2568-11-12').click());expect(onRange).toHaveBeenCalledWith('day','2568-11-12','2568-11-12');
+});
+it('shows a civil leap day without allowing an impossible Website date key',async()=>{
+ await render({months:['2567-02']});await open();
+ const leap=host.querySelector<HTMLButtonElement>('button[aria-label*="ไม่มีคีย์วันที่นี้"]');
+ expect(leap?.textContent).toBe('29');expect(leap?.disabled).toBe(true);
+ expect(date('2567-02-28').disabled).toBe(false);
+ await tick(()=>button('รายเดือน').click());await tick(()=>button('เลือกเดือนนี้').click());
+ expect(onRange).toHaveBeenCalledWith('month','2567-02-01','2567-02-28');
+});
 it('waits for the second custom click and then applies once',async()=>{
  await render();await open();await tick(()=>button('กำหนดเอง').click());await tick(()=>date('2026-11-10').click());
  expect(onRange).not.toHaveBeenCalled();expect(host.querySelector('[role="dialog"]')).not.toBeNull();

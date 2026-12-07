@@ -13,11 +13,6 @@
 .pc-ref .top p{line-height:1.65}
 .pc-ref .top .demo{background:#eef5fc;color:#275a89}
 .pc-ref .filters .filter-grid{margin:0}
-.pc-ref .filter-grid .field{min-width:0}
-.pc-ref .field select,.pc-ref .field .calendar-trigger{width:100%;max-width:100%;min-height:42px;height:42px;padding:9px 11px;color:#263a53;background:#fff;border:1px solid #cbd8e6;border-radius:10px;font-size:13px;text-align:left}
-.pc-ref .field .calendar-control{width:100%;min-width:0}
-.pc-ref .field .calendar-popover{z-index:20}
-.pc-ref .field select:disabled{background:#f0f2f5;color:#7b8ca0}
 .pc-ref .pc-empty{padding:45px 17px;text-align:center;color:#64748b;font-size:13px}
 .pc-ref .pc-axis-choice{margin:0 0 16px}
 .pc-ref .pc-axis-choice .tabs{max-width:100%;flex-wrap:wrap}
@@ -54,8 +49,6 @@
 @media(max-width:600px){.pc-ref .chart-header{flex-wrap:wrap}.pc-ref .pc-spec-counts{gap:6px 12px}}
 
 /* Cohort direction: quiet references, prominent curve, secondary details collapsed. */
-.pc-ref .pc-tone-indicator{display:flex;align-items:center;justify-content:center;gap:10px;margin:8px 0 0;padding:12px;color:#334155;font-size:14px;line-height:1.6}
-.pc-ref .pc-tone-dot{width:10px;height:10px;flex:0 0 10px;border-radius:50%}
 .pc-ref .pc-one-chart{max-width:800px}
 .pc-ref .pc-one-chart .chart-card{padding:24px 26px 18px}
 .pc-ref .pc-one-chart .curve{max-height:none;margin-top:22px;overflow:hidden}
@@ -66,7 +59,6 @@
 .pc-ref .chart-card .stat+.stat{border-left:1px solid #edf1f5}
 .pc-ref .chart-card .stat span{font-size:12px;color:#64748b}
 .pc-ref .chart-card .stat strong{font-size:16px;font-weight:650;overflow-wrap:anywhere}
-.pc-ref .pc-impact{text-align:center;font-size:12px;color:#64748b;margin:18px 0}
 .pc-ref .pc-render-details{border-top:1px solid #edf1f5;padding-top:12px;font-size:12px;line-height:1.7;color:#52677b;overflow-wrap:anywhere}
 .pc-ref .pc-render-details summary,.pc-ref .help summary{cursor:pointer;color:#48647f;min-height:24px}
 .pc-ref details summary:focus-visible{outline:3px solid #7dd3fc;outline-offset:4px}
@@ -82,7 +74,6 @@
  .pc-ref .pc-mean-reference text{font-size:15px}
  .pc-ref .curve>text{font-size:14px}
  .pc-ref .chart-card .stat strong{font-size:14px}
- .pc-ref .pc-tone-indicator{font-size:13px;padding:8px 0}
 }
 
 /* Rolling filters have three fields; keep the point selector comfortably wide. */

@@ -15,8 +15,8 @@ const modelIndex={CENTER:0,ARM:1,BOOM:1} as const;
 const digest=(bytes:Buffer|string)=>createHash('sha256').update(bytes).digest('hex');
 const sec536InventorySha256='f99f93c45fa10ca450179564bea9fc14b053712d184e9bd4b95ecb35ccfbfffb';
 
-export function verifyFullSyncInventory(inventory:Buffer,verification:Buffer){
-  if(digest(inventory)!==sec536InventorySha256)throw Error('INVENTORY_EVIDENCE_MISMATCH');
+export function verifyFullSyncInventory(inventory:Buffer,verification:Buffer,expectedSha256=sec536InventorySha256){
+  if(digest(inventory)!==expectedSha256)throw Error('INVENTORY_EVIDENCE_MISMATCH');
   return verifyHistoricalInventory(inventory,verification);
 }
 

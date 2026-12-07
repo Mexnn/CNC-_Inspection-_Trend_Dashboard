@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { DashboardResult, RangeResult } from './dashboard-types';
-import { chartTimestamp } from './chart-display';
+import { chartTimestamp, inspectionLabel } from './chart-display';
 import { TablePagination, paginateRows } from './TablePagination';
 import './charts.css';
 
@@ -13,7 +13,7 @@ export function ChoiceChart({ result }: { result: Choice }) {
   const [selection, setSelection] = useState<Outcome | null>(null);
   const [page, setPage] = useState(1);
   const { ok_count, ng_count, valid_count, ng_percent } = result.summary;
-  const ok_percent = 'ok_percent' in result.summary ? result.summary.ok_percent : valid_count ? 100 * ok_count / valid_count : null;
+  const ok_percent = result.summary && 'ok_percent' in result.summary && result.summary.ok_percent!==undefined ? result.summary.ok_percent : valid_count ? 100 * ok_count / valid_count : null;
   const rows = selection ? result.items.filter(item => outcome(item.value) === selection) : result.items;
   const paged = paginateRows(rows, page);
   const percent = (value: number | null) => value === null ? '—' : `${value.toFixed(1)}%`;
@@ -73,11 +73,11 @@ export function ChoiceChart({ result }: { result: Choice }) {
     {rows.length ? <>
       <p className="chart-scroll-hint">เลื่อนตารางไปด้านข้างเพื่อดูข้อมูลทั้งหมด</p>
       <div className="chart-table-wrap" tabIndex={0} aria-label="ตารางรายละเอียดผลตรวจ เลื่อนแนวนอนเพื่อดูข้อมูลเพิ่มเติม">
-        <table><thead><tr><th>ลำดับ</th><th>Serial</th><th>เวลาลงทะเบียน</th><th>ผล</th></tr></thead>
+        <table><thead><tr><th>ลำดับ</th><th>Serial</th><th>วันและเวลาตรวจ</th><th>เวลาลงทะเบียน</th><th>ผล</th></tr></thead>
           <tbody>{paged.items.map(item => <tr key={item.rep_top_id}>
             <td>{item.ordinal}</td><td>{item.serial}</td>
-            <td><time dateTime={item.registered_at_local} title={item.registered_at_local}>{chartTimestamp(item.registered_at_local)}</time></td>
-            <td><span className={`chart-status ${item.value === 0 ? 'negative' : item.value === null ? 'neutral' : ''}`}>{outcome(item.value)}</span></td>
+            <td>{inspectionLabel(item)}</td><td><time dateTime={item.registered_at_local??undefined} title={item.registered_at_local??undefined}>{chartTimestamp(item.registered_at_local)}</time></td>
+            <td><span className={`chart-status ${item.value === 0 ? 'negative' : item.value === null ? 'neutral' : ''}`}>{outcome(item.value)}</span>{item.value_issue && <small> {item.value_issue==='MISSING_CHOICE'?'ไม่มีค่าผลตรวจ':'ค่าผลตรวจไม่ถูกต้อง'}</small>}</td>
           </tr>)}</tbody>
         </table>
       </div>

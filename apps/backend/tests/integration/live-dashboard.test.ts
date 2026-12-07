@@ -9,27 +9,15 @@ import { createApp } from '../../src/app.js';
 import { createAccessToken } from '../../src/modules/auth/security.js';
 
 it('builds read-only Live SQL with section-specific latest Model+Serial selection', () => {
-  for (const section of ['center','arm'] as const) {
+  for (const section of ['center','arm','boom'] as const) {
     const sql = liveSql(section);
     assert.match(sql,/^WITH ranked AS/);
     assert.ok(sql.includes(registry[section].table));
     assert.match(sql,/ORDER BY [\s\S]*sys_regist_time DESC,rep_top_id DESC/,'Latest timestamp and ID tie-break must be descending');
-    if (section === 'center') {
-      assert.ok(sql.includes(`PARTITION BY BTRIM("${registry[section].model}"),BTRIM("${registry[section].serial}")`),
-        'CENTER keeps Model+Serial as the vehicle identity');
-      assert.match(sql,/ROW_NUMBER\(\) OVER/,'CENTER keeps the existing window query');
-      assert.match(sql,/WHERE rn=1/,'CENTER retains the latest row even with an unresolved field');
-      assert.match(sql,/SELECT rep_top_id::text/,'Keep the external report ID string');
-      assert.doesNotMatch(sql,/DISTINCT ON/i);
-    } else {
-      assert.match(sql,/SELECT DISTINCT ON \(/,'ARM ranks with the optimized distinct-on candidate');
-      assert.ok(sql.includes(`SELECT DISTINCT ON (BTRIM("${registry[section].model}"),BTRIM("${registry[section].serial}"))`),
-        'ARM DISTINCT ON keys must be the trimmed Model+Serial vehicle identity');
-      assert.doesNotMatch(sql,/WHERE is_complete/,'ARM keeps unresolved vehicles in the latest cohort');
-      assert.match(sql,/LIMIT 30[\s\S]*JOIN public\.report_1597 src ON src\.rep_top_id=selected\.rep_top_id/,
-        'ARM selects latest 30 keys before joining payload by rep_top_id');
-      assert.match(sql,/SELECT selected\.rep_top_id::text/,'Keep the external report ID string');
-    }
+    assert.match(sql,/SELECT DISTINCT ON \(/);
+    assert.ok(sql.includes('SELECT DISTINCT ON (BTRIM("'+registry[section].model+'"),BTRIM("'+registry[section].serial+'"))'));
+    assert.ok(sql.includes('JOIN '+registry[section].table+' src ON src.rep_top_id=selected.rep_top_id'));
+    assert.match(sql,/SELECT selected\.rep_top_id::text/);
     assert.match(sql,/LIMIT 30/);
     assert.match(sql,/ORDER BY selected\.sys_regist_time,selected\.rep_top_id/,'Return serials oldest-to-newest with ID tie-break');
     assert.match(sql,/AS invalid_measurement/,'Keep non-finite Actual distinct from invalid bounds');
@@ -53,8 +41,8 @@ it('builds read-only Live SQL with section-specific latest Model+Serial selectio
     }
   }
   for (const sql of [liveSql('arm'),liveSql('center')]) {
-    assert.match(sql,/WHEN '0' THEN 1 WHEN '1' THEN 0 END/);
-    assert.match(sql,/END\) = 0/);
+    assert.match(sql,/WHEN "cluster_1_\d+_n"=1 THEN 1 ELSE 0 END/);
+    assert.match(sql,/END\)=0/);
   }
 });
 
@@ -66,7 +54,7 @@ it('counts NG by vehicle and point without merging CENTER with ARM', async () =>
     called++;
     return [
       {rep_top_id:'1',serial:'S001',model:'Model A',registered_at_local:'2026-11-03T08:00:00.000000',ng_point_ids:[],invalid_bounds:false,invalid_measurement:false},
-      {rep_top_id:'2',serial:'S002',model:'Model B',registered_at_local:'2026-11-03T08:01:00.000000',ng_point_ids:sql.includes('report_1597')?['a1_lh_x']:['c1','c2'],invalid_bounds:false,invalid_measurement:false},
+      {rep_top_id:'2',serial:'S002',model:'Model B',registered_at_local:'2026-11-03T08:01:00.000000',ng_point_ids:sql.includes('public.arm')?['a1_lh_x']:['c1','c2'],invalid_bounds:false,invalid_measurement:false},
       {rep_top_id:'3',serial:'S003',model:'Model C',registered_at_local:'2026-11-03T08:02:00.000000',ng_point_ids:[],invalid_bounds:true,invalid_measurement:false},
     ] as T[];
   }};
@@ -104,21 +92,24 @@ it('single-flights concurrent Live requests per section without reusing old or f
   assert.strictEqual(a,b,'Both callers must share the identical in-flight Promise');
   assert.ok(burst.every(request => request===a),'50 concurrent HTTP callers must share one query');
   assert.equal(calls,1);
+  const nextGeneration=repo.snapshot('center','confirmed-second-version');
+  assert.notStrictEqual(nextGeneration,a,'A new checkpoint cannot join an older Live snapshot');
+  await nextGeneration;
   release([]);
   const snapshots = await Promise.all([a,b,...burst]);
   assert.strictEqual(snapshots[0], snapshots[1]);
   assert.equal(snapshots[0].count,0);
   await repo.snapshot('center');
-  assert.equal(calls,2,'No TTL or stale response may persist between completed polls');
+  assert.equal(calls,3,'No TTL or stale response may persist between completed polls');
   fail = true;
   await assert.rejects(repo.snapshot('arm'),/transient/);
   fail = false;
   await repo.snapshot('arm');
-  assert.equal(calls,4,'Failure must not poison next request');
+  assert.equal(calls,5,'Failure must not poison next request');
 });
 
 it('classifies a non-finite Actual as Unknown, without fabricating NG or hiding confirmed other-point NG', async () => {
-  for (const section of ['center','arm'] as const) {
+  for (const section of ['center','arm','boom'] as const) {
     const approvedChoice=registry[section].points.find(point=>point.kind==='choice')!;
     const db={query:async <T extends object>():Promise<T[]>=>[
       {rep_top_id:'13',serial:'INVALID-ACTUAL',model:'A',registered_at_local:'2026-11-09T10:00:00.000000',ng_point_ids:[],invalid_bounds:false,invalid_measurement:true},
@@ -139,7 +130,7 @@ it('classifies a non-finite Actual as Unknown, without fabricating NG or hiding 
   }
 });
 
-it('protects /live for Viewer and enforces validated section without changing Detailed Analysis gates', async () => {
+it('protects /live for Viewer and enforces validated section across all three stations', async () => {
   const config = {accessSecret:'a'.repeat(64),issuer:'test',audience:'test'};
   let active = true;
   const queries: string[] = [];
@@ -152,9 +143,8 @@ it('protects /live for Viewer and enforces validated section without changing De
   try {
     assert.equal((await fetch(`${base}/live?section=center`)).status,401);
     assert.equal((await fetch(`${base}/live`,{headers})).status,400);
-    assert.equal((await fetch(`${base}/live?section=boom`,{headers})).status,422);
     assert.equal((await fetch(`${base}/live?section=center&date=2026-11-03`,{headers})).status,400);
-    for(const section of ['center','arm'] as const){
+    for(const section of ['center','arm','boom'] as const){
       const r=await fetch(`${base}/live?section=${section}`,{headers});
       assert.equal(r.status,200);
       assert.equal(r.headers.get('cache-control'),'no-store');
@@ -163,7 +153,7 @@ it('protects /live for Viewer and enforces validated section without changing De
       assert.equal(body.data.count,0);
       assert.deepEqual(body.data.vehicles,[]);
     }
-    assert.equal(queries.length,2);
+    assert.equal(queries.length,3);
     const details=await fetch(`${base}/result?section=center&date=2026-11-03&model=A`,{headers});
     assert.equal(details.status,400,'Detailed Analysis still requires manual point selection');
     active=false;

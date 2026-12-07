@@ -2,11 +2,13 @@ import { isIP } from 'node:net';
 import { z } from 'zod';
 import { isPrivateApiBindHost, resolveApiBindHost } from './bind-host.js';
 import { parsePort } from '../../../../config/central-config.mjs';
+import {assertWebsiteTransportEnvironment,projectWebsiteConnection} from './website-connection-policy.js';
 
 const schema = z.object({
   DATABASE_URL: z.string().url(),
   DB_EXPECTED_OWNER: z.string().min(1).optional(),
   DB_EXPECTED_MARKER: z.string().min(1).optional(),
+  WEBSITE_DB_ALLOW_LOCAL_ADMIN: z.enum(['true', 'false']).default('false'),
   JWT_ACCESS_SECRET: z.string().min(32),
   CSRF_SIGNING_SECRET: z.string().min(32),
   JWT_ISSUER: z.string().min(1),
@@ -38,6 +40,8 @@ export function validateConfig(env: Record<string, string | undefined>) {
     throw new Error('Invalid trusted proxy addresses');
   if (!db.hostname || !decodeURIComponent(db.pathname.slice(1)) || !decodeURIComponent(db.username)) throw new Error('Invalid database target');
   const apiBindHost = resolveApiBindHost(value.API_BIND_HOST, trustedProxyIps);
+  if (value.WEBSITE_DB_ALLOW_LOCAL_ADMIN !== 'false') throw Error('WEBSITE_ADMIN_EXCEPTION_REFUSED');
+  const allowLocalDatabaseAdmin:boolean = false;
   if (value.NODE_ENV === 'production') {
     if (!value.DB_EXPECTED_OWNER) throw new Error('Invalid production configuration: database owner identity is required');
     if (autoPublicOrigin) {
@@ -52,12 +56,13 @@ export function validateConfig(env: Record<string, string | undefined>) {
   if (value.NODE_ENV !== 'production' && !isPrivateApiBindHost(apiBindHost)) throw new Error('Direct public API binding forbidden in local development');
   if (value.JWT_ACCESS_SECRET === value.CSRF_SIGNING_SECRET) throw new Error('Invalid backend configuration');
   return {
-    allowLanOrigins: value.NODE_ENV === 'development' && origin?.protocol === 'http:',
+    allowLanOrigins: !allowLocalDatabaseAdmin && value.NODE_ENV === 'development' && origin?.protocol === 'http:',
     autoPublicOrigin,
     trustedProxyIps,
     allowHttpProduction: value.ALLOW_HTTP_PRODUCTION === 'true',
     allowProxyHttp: value.NODE_ENV !== 'production' || value.ALLOW_HTTP_PRODUCTION === 'true',
     databaseUrl: value.DATABASE_URL,
+    allowLocalDatabaseAdmin,
     expectedDatabaseOwner: value.DB_EXPECTED_OWNER,
     expectedDatabaseMarker: value.DB_EXPECTED_MARKER,
     accessSecret: value.JWT_ACCESS_SECRET,
@@ -75,33 +80,38 @@ export function validateConfig(env: Record<string, string | undefined>) {
 
 export type RuntimeConfig = ReturnType<typeof validateConfig>;
 
+/** Only the normal Website entrypoints call this policy; pure fixture validation remains separate. */
+export function validateWebsiteConnectionConfig(env: Record<string,string|undefined>):RuntimeConfig {
+  if(env.NODE_ENV!=='production')throw Error('WEBSITE_PROFILE_REFUSED');
+  if(env.WEBSITE_DB_ALLOW_LOCAL_ADMIN!==undefined&&env.WEBSITE_DB_ALLOW_LOCAL_ADMIN!=='false')throw Error('WEBSITE_ADMIN_EXCEPTION_REFUSED');
+  if(!env.DB_EXPECTED_OWNER?.trim()||!env.DB_EXPECTED_MARKER?.trim())throw Error('WEBSITE_IDENTITY_REFERENCE_REQUIRED');
+  let config:RuntimeConfig;
+  try{config=validateConfig(env);}catch{throw Error('WEBSITE_CONFIG_INVALID');}
+  if(env.FACTORY_SYNC_ENABLED!=='false')throw Error('WEBSITE_SYNC_MUST_REMAIN_OFF');
+  projectWebsiteConnection(config.databaseUrl);
+  assertWebsiteTransportEnvironment();
+  if(!isPrivateApiBindHost(config.apiBindHost))throw Error('WEBSITE_PRIVATE_LISTENER_REQUIRED');
+  return config;
+}
+
 export type DatabaseIdentity = {
   db: string;
   username: string;
+  sessionLogin: string;
   owner: string;
   marker: string | null;
-  privileged: boolean;
 };
 
-/**
- * Applies to development and production alike: verify actual DB identity and
- * least-privileged runtime role, without hardcoding a Mock DB name, port or IP.
- * Destructive operations continue to use their own stricter isolated-Mock guards.
- */
-export function assertRuntimeDatabaseIdentity(identity: DatabaseIdentity | undefined, config: RuntimeConfig): void {
+type IdentityConfig=Pick<RuntimeConfig,'databaseUrl'|'expectedDatabaseOwner'|'expectedDatabaseMarker'>;
+
+export function assertRuntimeDatabaseIdentity(identity: DatabaseIdentity | undefined, config: IdentityConfig): void {
   const url = new URL(config.databaseUrl);
+  const login = decodeURIComponent(url.username);
   if (!identity ||
       identity.db !== decodeURIComponent(url.pathname.slice(1)) ||
-      identity.username !== decodeURIComponent(url.username) ||
-      identity.privileged !== false ||
+      identity.username !== login || identity.sessionLogin !== login ||
       (config.expectedDatabaseOwner !== undefined && identity.owner !== config.expectedDatabaseOwner) ||
       (config.expectedDatabaseMarker !== undefined && identity.marker !== config.expectedDatabaseMarker)) {
-    throw new Error('Runtime database identity or privileges differ from active configuration');
+    throw new Error('Runtime database identity differs from the approved configuration');
   }
 }
-
-export const runtimeDatabaseIdentitySQL =
-  "SELECT current_database() AS db, current_user AS username, pg_get_userbyid(datdba) AS owner, " +
-  "shobj_description(oid,'pg_database') AS marker, " +
-  "(SELECT rolsuper OR rolcreatedb OR rolcreaterole FROM pg_roles WHERE rolname=current_user) AS privileged " +
-  "FROM pg_database WHERE datname=current_database()";

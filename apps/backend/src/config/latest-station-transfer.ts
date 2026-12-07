@@ -43,9 +43,10 @@ type SyncOptions={load?:typeof loadDatabaseConfig;journalPath?:string;createCent
 type HistoricalScope=ReturnType<typeof verifyHistoricalInventory>;
 type HistoricalRead=Awaited<ReturnType<typeof readHistoricalDocuments>>;
 
-function buildTransferPlan(factoryReceipt:Buffer,centralReceipt:Buffer){
-  const plan=buildCentralStationPlan(factoryReceipt);
-  requireTransfer(hash().update(centralReceipt).digest('hex')===centralReceiptHash,'SEC533_RECEIPT_HASH_MISMATCH');
+type ReceiptPins={factory?:string;central?:string};
+function buildTransferPlan(factoryReceipt:Buffer,centralReceipt:Buffer,pins:ReceiptPins={}){
+  const plan=buildCentralStationPlan(factoryReceipt,pins.factory);
+  requireTransfer(hash().update(centralReceipt).digest('hex')===(pins.central??centralReceiptHash),'SEC533_RECEIPT_HASH_MISMATCH');
   const verified=JSON.parse(centralReceipt.toString('utf8')) as {
     phase:string;status:string;commit:string;readback:string;close:string;
     sourceReceiptSha256:string;persisted:{table:string;columnsRead:number;primaryKey:string;rows:number}[];
@@ -58,8 +59,8 @@ function buildTransferPlan(factoryReceipt:Buffer,centralReceipt:Buffer){
   return plan;
 }
 
-export function validateTransferEvidence(factoryReceipt:Buffer,centralReceipt:Buffer){
-  return buildTransferPlan(factoryReceipt,centralReceipt).map(({station,source,table,count})=>({
+export function validateTransferEvidence(factoryReceipt:Buffer,centralReceipt:Buffer,pins?:ReceiptPins){
+  return buildTransferPlan(factoryReceipt,centralReceipt,pins).map(({station,source,table,count})=>({
     station,source,destination:'public.'+table,columns:count,
   }));
 }

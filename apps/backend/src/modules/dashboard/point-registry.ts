@@ -3,20 +3,12 @@ import { boomMapping } from './boom-mapping.js';
 export type Section = 'center' | 'arm' | 'boom';
 type Base = {point_id:string;label:string;actual:string};
 export type Point = (Base & {kind:'choice'}) | (Base & {kind:'measurement';std:string;min:string;max:string});
-type MeasurementPoint=Extract<Point,{kind:'measurement'}>;
-export function stationPoint(point:MeasurementPoint):MeasurementPoint;
-export function stationPoint(point:Point):Point;
-export function stationPoint(point:Point):Point{
- const id=point.point_id;
- if(point.kind==='choice')return {...point,actual:id+'_choice'};
- return {...point,actual:id+'_actual',std:id+'_std',min:id+'_min',max:id+'_max'};
-}
 const col=(n:number,s='n')=>`cluster_1_${n}_${s}`;
-const choice=(point_id:string,label:string,n:number,s='n'):Point=>Object.freeze({point_id,label,kind:'choice',actual:col(n,s)});
+const choice=(point_id:string,label:string,n:number):Point=>Object.freeze({point_id,label,kind:'choice',actual:col(n)});
 const measure=(point_id:string,label:string,a:number,s:number,min:number,max:number):Point=>Object.freeze({point_id,label,kind:'measurement',actual:col(a),std:col(s,'t'),min:col(min),max:col(max)});
 
 // Public labels follow the approved CNC Center Section / CNC ARM Check Sheets.
-// Internal point IDs and source column mappings stay unchanged.
+// Column bindings match the current Website Sync projection (Sec474/475/532).
 const center:Point[]=[
  choice('c1','1 ตรวจสอบผิวงาน Face Milling (จุดประกอบ Lower Frame)',11),
  choice('c2','2 ตรวจสอบรูและเกลียว (จุดประกอบ Ring Slewing)',12),
@@ -58,20 +50,28 @@ for(const [n,label,a,b,s,min,max] of [[9,'Top boss',117,118,157,129,130],[10,'Id
   measure(`a${n}_gap_rh`,`${n} ตรวจสอบความลึกบ่าของบูช (Gap) จุด ${label} — ด้านขวา (RH)`,b,s,min,max),
  );
 }
-for(const [n,label,a,b] of [[9,'Top boss',161,162],[10,'Idler boss',164,163],[11,'Center boss',165,166]] as const){
+for(const [n,label,a,b] of [[9,'Top boss',81,82],[10,'Idler boss',85,86],[11,'Center boss',89,90]] as const){
  arm.push(
-  choice(`a${n}_bushing`,`${n} ตรวจสอบการอัดบูชถูกต้อง จุด ${label}`,a,'t'),
-  choice(`a${n}_pin`,`${n} ตรวจเช็คด้วยการสวม Pin ทะลุผ่าน จุด ${label}`,b,'t'),
+  choice(`a${n}_bushing`,`${n} ตรวจสอบการอัดบูชถูกต้อง จุด ${label}`,a),
+  choice(`a${n}_pin`,`${n} ตรวจเช็คด้วยการสวม Pin ทะลุผ่าน จุด ${label}`,b),
  );
 }
-const boom: Point[] = boomMapping.map(point => {
- const base = {point_id:point.id, label:point.kind==='measurement'?point.label+' — '+point.component:point.label, actual:point.id+'_actual'};
- return point.kind==='choice' ? {...base,kind:'choice'} :
-  {...base,kind:'measurement',std:point.id+'_std',min:point.id+'_min',max:point.id+'_max'};
-});
+const boom = boomMapping.map(point => point.kind === 'choice'
+ ? choice(point.id, point.label, point.actual)
+ : measure(point.id, point.label+' — '+point.component,point.actual,point.std,point.min,point.max));
+
+function station(section:Section, points:Point[], headerText:number[], inspected:number, times:number[]) {
+ const headers=headerText.map(id=>col(id,'t'));
+ const [model,serial]=headers;
+ const inspectionDate=col(inspected,'d');
+ const columns=[...new Set(['rep_top_id','sys_regist_time','sys_update_time',...headers,inspectionDate,
+  ...points.flatMap(point=>point.kind==='choice'?[point.actual]:[point.actual,point.std,point.min,point.max])])];
+ return Object.freeze({table:'public.'+section,model,serial,inspectionDate,inspectionTimes:times.map(id=>col(id,'t')),
+  columns:Object.freeze(columns),points:Object.freeze(points)});
+}
 
 export const registry=Object.freeze({
- center:Object.freeze({table:'public.report_1562',model:col(0,'t'),serial:col(1,'t'),points:Object.freeze(center)}),
- arm:Object.freeze({table:'public.report_1597',model:col(1,'t'),serial:col(2,'t'),points:Object.freeze(arm)}),
- boom:Object.freeze({table:'public.boom_inspection_mirror',model:'model',serial:'serial',points:Object.freeze(boom)}),
+ center:station('center',center,[0,1,2,3,5,6],4,[5]),
+ arm:station('arm',arm,[1,2,3,4,6,7,10],5,[6,7]),
+ boom:station('boom',boom,[1,2,3,4,6,7,10],5,[6,7]),
 });
