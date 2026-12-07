@@ -4,9 +4,7 @@ Normal Backend and Worker share the strict Website configuration reader. Enter c
 
 ## Run the approved Website
 
-Prerequisites: Node 24, npm 11, dependencies installed with `npm ci`, and an
-already configured, running PostgreSQL database. On the existing guarded Windows
-Project installation the private `Code/.env` is already prepared.
+Use the [fresh start guide](../../DEPLOYMENT.md#fresh-start-from-github) for dependencies, approved databases, private Website state and the evidence bundle. The current Windows wrappers are optional.
 
 From `Code/`:
 
@@ -18,7 +16,7 @@ npm run check:website --workspace=apps/backend
 npm run start:website
 ```
 
-Use the sibling `system_Launcher/Start_Backend.bat` for one-click operator startup. The package command uses the same launcher. The console displays the verified Website Login URL after the built frontend, health and both workers are ready. Stop the owned runtime with Ctrl+C in the launcher console.
+The package command runs the tracked launcher directly. An approved installation may also supply a Windows shortcut to it. The console displays the verified Website Login URL after the built frontend, health and both workers are ready. Stop the owned runtime with Ctrl+C in the launcher console.
 
 Production database roles, schema and the PostgreSQL prerequisite are managed by an authorized administrator. Isolated QA helpers remain available under the test harness.
 
@@ -49,11 +47,14 @@ The runtime builds the Website connection from the five Website fields. The enro
 Run one Owner-authorized round from `Code/apps/backend`. The command uses the Sec536 inventory as its baseline and checks current form, table and column scope inside the Factory snapshot.
 
 ```powershell
-npm run db:sync-full -- --sync-approved-full `
-  ../../../Project_Hub/reviews/sec532-phase3a-latest-factory-read-20261203/LIVE_FACTORY_READ.json `
-  ../../../Project_Hub/reviews/sec533-phase4-central-schema-20261203/LIVE_CENTRAL_SCHEMA.json `
-  ../../../Project_Hub/reviews/sec536-phase3b-5b-historical-20261203/LIVE_FACTORY_HISTORY.json `
-  ../../../Project_Hub/reviews/sec536-phase3b-5b-historical-20261203/DISCOVERY_VERIFICATION.json
+$dir = $env:CNC_SYNC_EVIDENCE_DIR
+$receipts = @(
+  (Join-Path $dir 'factory-latest.json')
+  (Join-Path $dir 'central-schema.json')
+  (Join-Path $dir 'factory-inventory.json')
+  (Join-Path $dir 'discovery-verification.json')
+)
+npm run db:sync-full -- --sync-approved-full @receipts
 ```
 
 The JSON result reports the Factory snapshot, form and model coverage, and persisted insert, update, skip and retention counts. Central retains source-missing rows and previously stored superseded versions. `BUSY` means another round holds the Central advisory lock. If Central changes between the pre-snapshot check and the write transaction, the cycle stops for review. Timestamp regression or uncertain document identity also stops the transaction.
@@ -66,27 +67,23 @@ When Central contains historical rows, `db:sync-latest` returns `LATEST_SYNC_SUS
 
 This Owner-authorized workflow uses the same canonical `.env` and three Central station tables. `db:factory-history -- --inventory-approved` reads the station catalogue and records row, key and column coverage. `--verify-import-snapshot` also selects the latest complete document versions in Factory READ ONLY mode. The commands emit masked counts and metadata.
 
-The write command takes the Sec532 source schema receipt, Sec533 Central schema receipt, 3B inventory receipt and its checksum verification. From `Code/apps/backend`:
+The write command takes the Sec532 source schema receipt, Sec533 Central schema receipt, 3B inventory receipt and its checksum verification. Run from `Code/apps/backend` with the same four private paths in `$receipts` from the Sync 1 example.
 
 ```powershell
-npm run db:backfill-history -- --backfill-approved `
-  ../../../Project_Hub/reviews/sec532-phase3a-latest-factory-read-20261203/LIVE_FACTORY_READ.json `
-  ../../../Project_Hub/reviews/sec533-phase4-central-schema-20261203/LIVE_CENTRAL_SCHEMA.json `
-  ../../../Project_Hub/reviews/sec536-phase3b-5b-historical-20261203/LIVE_FACTORY_HISTORY.json `
-  ../../../Project_Hub/reviews/sec536-phase3b-5b-historical-20261203/DISCOVERY_VERIFICATION.json
+npm run db:backfill-history -- --backfill-approved @receipts
 ```
 
 The command holds the Central Sync 1 advisory lock from before the Factory snapshot through persisted readback. It checks the complete set of document versions and their payloads before writing. Five older forms use verified logical headers, sheets and cells to reconstruct the latest shape. The masked report shows counts per form and model, mirrored copies, older versions, writes and persisted parity.
 
 ## Central to Website Sync 2
 
-Run one Owner-authorized round from `Code/apps/backend`.
+Run one Owner-authorized round from `Code/apps/backend` with the [private Sync evidence environment](../../DEPLOYMENT.md#private-sync-evidence) configured.
 
 ```powershell
 npm run db:sync-website -- --sync-approved-website
 ```
 
-The command reads Central in one consistent read-only transaction, applies the exact 169-column projection and verifies applicability by form and model. It extends the three existing empty Website station tables on the first run and verifies the selected values after COMMIT. The receipt reports each exclusion reason, destination writes, persisted counts and integrity checks for the eleven protected Website tables.
+The command reads Central in one consistent read-only transaction, applies the exact 169-column projection and verifies applicability by form and model. The three Website station tables must already match the runtime layout. The command verifies the selected values after COMMIT. The receipt reports each exclusion reason, destination writes, persisted counts and integrity checks for the eleven protected Website tables.
 
 Previously published documents are removed only when the full Central snapshot confirms that the same document has become incomplete. A correction can bring the document back on a later run. A missing key, unknown applicability or stale record stops the affected reconciliation without a delete. The Website checkpoint and pending-COMMIT record in `Code/.secrets` are independent of Sync 1.
 

@@ -83,21 +83,15 @@ Frontend ติดต่อข้อมูลผ่าน API ไม่เชื
 └── README.md
 ```
 
-## Run the approved Website (normal runtime only)
+## Run the approved Website
 
-Use the canonical project Code/.env as the single Website database connection and credential source. The selected shared DB account may be privileged only with independent target/session/privilege/schema and operation approval. No extra DB credential, development mode or fallback. See [DEPLOYMENT.md](./DEPLOYMENT.md).
+Start with the [fresh start guide](./DEPLOYMENT.md#fresh-start-from-github) for install, private Website enrollment and Sync evidence. Use the configuration check to validate the checkout:
 
-From Code, after review of the target and built frontend:
-
-```bash
-npm run build
+```powershell
 npm run check:website --workspace=apps/backend
-# Explicit read-only metadata verification only when authorized; exit 1 = admission HOLD.
-# npm run verify:website --workspace=apps/backend
-npm run start:website
 ```
 
-On the approved Windows installation, the operator can use the sibling `system_Launcher/Start_Backend.bat`. The npm command above invokes the tracked Website launcher. It serves the built Website, starts the Import and Sync Workers, and opens the Login URL once ready. The launcher enables Admin Sync Management and uses the installed durable Automatic Sync setting. The approved database and protected Sync evidence are prerequisites. Stop the launcher with Ctrl+C. Production activation and release require separate approval.
+After the approved database, private configuration and evidence, build, and ingress are ready, `npm run start:website` runs the tracked Website launcher. It serves the built frontend and starts the Import and Sync Workers. Use Ctrl+C in that console to stop the owned runtime.
 
 ## Quality Checks
 

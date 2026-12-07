@@ -6,11 +6,36 @@ The normal Website uses the production Backend/Worker code and built frontend. M
 `Code/.env`, approved database enrollment and server infrastructure without editing application TypeScript.
 The Project HUB records the bounded acceptance already completed. Production activation, deployment and release require separate approval.
 
+## Fresh start from GitHub
+
+Clone the approved repository with Git, then run the commands from its root (`Code/`). Use Node.js 24, npm 11 and the committed lockfile. The configuration CLI checks that its destinations are Git-ignored and untracked.
+
+```powershell
+npm ci
+npm run build
+npm run config:local -- init
+```
+
+Use `init` for a checkout without a private `.env`. Fill the canonical file with the DBA-approved connection settings. Configure the Website target for Website startup, and supply the complete Factory READ ONLY and Central connections for Sync. Keep `FACTORY_SYNC_ENABLED=false` in the file. The separately managed Admin control governs automatic Sync and starts OFF on a fresh installation. Use the approved ingress and TLS policy for the machine.
+
+Before the first Website start, obtain the approved database owner and marker independently of the connection and provision the protected shared login password file. With the application identity, enroll the Website target using an absolute path to that file:
+
+```powershell
+npm run config:local -- enroll --owner "<approved owner>" --marker "<approved marker>" --login-file "<absolute private password file>"
+npm run check:website --workspace=apps/backend
+```
+
+Enrollment writes the private authentication and target state under `Code/.secrets/`. The check validates configuration and reports admission HOLD. Install or restore the approved PostgreSQL databases, schemas, roles and grants separately. Sync 1 needs the approved Central station tables. The managed and manual Sync 2 paths require the Website station tables to already match the runtime contract. Use the DBA-approved procedure for that target. The repository's historical SQL is kept for release and checksum reference.
+
+First-time enrollment supports the literal-loopback Website route. The runtime also accepts a previously approved DNS/TLS target with `sslmode=verify-full` in its enrolled state. The current `enroll` CLI does not set the TLS query option for a fresh remote target. For a fresh DNS/TLS installation, use a reviewed provisioning path that records the approved verify-full policy. Keep the normal connection checks and preserve an existing approved state through the documented migration path.
+
+Provision the [private Sync evidence](#private-sync-evidence) for both Sync directions before starting the Website. After the approved database, private state, build and ingress are ready, start the tracked launcher from the same installation environment with `npm run start:website`. The `system_Launcher` Windows wrappers are optional site conveniences supplied by the installer. Have the Windows administrator provision the PostgreSQL prerequisite and any site service or startup task separately.
+
 ## Normal Website startup (no development mode)
 
 Normal Launcher, Backend and User Import Worker require canonical managed Code/.env, one shared approved Website database credential, and production HTTP policy. The approved login can be the existing administrator or database owner. The managed configuration records the approved endpoint, database and login and holds the existing web authentication state. Startup verifies the actual database, owner, marker and session identity in a bounded read-only transaction before enabling application work. PostgreSQL then applies that login's existing privileges to application reads and writes.
 
-From Code, `npm run check:website --workspace=apps/backend` checks configuration without opening a database connection or service. The separately authorized `npm run verify:website --workspace=apps/backend` reads metadata in a bounded read-only transaction and reports masked `CONFIG_MATCH_ONLY`. Normal startup supports literal loopback or DNS with explicit `sslmode=verify-full` and the Node CA store. After the approved database prerequisite is available and the frontend is built, double-click the sibling `system_Launcher/Start_Backend.bat`. The npm command `npm run start:website` invokes the tracked launcher. It enables Admin Sync Management and uses the durable Automatic Sync setting. The approved installation supplies private Sync evidence to the worker. A Git checkout alone lacks that evidence. Do not package it with the application.
+From Code, `npm run check:website --workspace=apps/backend` checks configuration without opening a database connection or service. The separately authorized `npm run verify:website --workspace=apps/backend` reads metadata in a bounded read-only transaction and reports masked `CONFIG_MATCH_ONLY`. Normal startup supports literal loopback or DNS with explicit `sslmode=verify-full` and the Node CA store. After the approved database prerequisite, private state, Sync evidence and build are ready, `npm run start:website` invokes the tracked launcher. It enables Admin Sync Management and uses the durable Automatic Sync setting. The approved installation supplies private Sync evidence to the worker. A Git checkout alone lacks that evidence. Do not package it with the application.
 
 On the current Windows installation, the existing Windows Startup shortcut runs `system_Launcher/Start_Website_PostgreSQL.ps1`. This keeps the enrolled PostgreSQL instance available for the application launcher.
 
@@ -26,7 +51,13 @@ Supply the following values in the trusted installation process environment used
 
 In format version 1, `manifest.json` contains `version: 1`, `target`, and `entries` with one `{ role, sha256 }` entry for each of `factory-latest`, `central-schema`, `factory-inventory`, `discovery-verification`, `check-sheet-mapping`, and `latest-columns`. The filename for each entry is `<role>.json`. Retain the exact approved receipt and mapping bytes. The loader accepts regular files at canonical paths, with a 16 KiB limit for the manifest and 8 MiB per artifact.
 
-Give the worker read access and restrict writes to the approved installers. Keep the bundle and trusted enrollment values in their respective private locations. Both Sync entrypoints verify the bundle before acquiring a database lease or opening a Sync connection. The worker retains the validated evidence for its lifetime. Install updates into a separate versioned directory, approve the new enrollment together, and restart the worker only in its authorized window.
+Give the worker read access and restrict writes to the approved installers. Keep the bundle and trusted enrollment values in their respective private locations. The managed worker and the manual Website Sync command verify the bundle before acquiring an ownership or database lease. The worker retains the validated evidence for its lifetime. Install updates into a separate versioned directory, approve the new enrollment together, and restart the worker only in its authorized window.
+
+### Provision evidence for an installation
+
+Obtain the six approved artifacts through the owner's controlled evidence channel. The first four preserve the approved Factory read, Central schema, inventory and verification inputs for Sync 1. The final two preserve the approved mapping and latest columns for Sync 2. Put them in the private directory under their role filenames and use the manifest with the approved installation target. Maintain the original bytes so the release pins and receipt relationships still validate. Approve the expected manifest SHA-256 and target through installation settings kept separate from the bundle.
+
+The repository includes the manifest loader and validation. The approved installer supplies the bundle and its trusted values per machine. Put those values in the process environment of the launcher, service or manual command so the managed child inherits them. Keep the bundle outside the checkout, outside Project HUB and outside any served directory. Use a versioned directory and compare its manifest to the independently supplied SHA-256 before starting. The managed worker and manual Sync 2 command stop on absent or invalid evidence. For the separate manual Sync 1 and historical backfill commands, pass the four private artifact paths as described in the [Backend guide](apps/backend/README.md).
 
 ## Initialize or migrate local configuration
 
