@@ -10,7 +10,7 @@ import { formatSyncDuration, formatSyncTime } from '../../src/features/sync-mana
 const checkedAt = '2026-12-07T17:04:58.123Z';
 const ok = { status: 'CONNECTED', reason: null, checkedAt, freshForMs: 120_000,
   lastConfirmed: { status: 'CONNECTED', checkedAt } } as const;
-const allConnected: ConnectivitySnapshot = { targets: { factory: ok, central: ok, website: ok }, refreshAfterMs: 60_000 };
+const allConnected: ConnectivitySnapshot = { targets: { factory: ok, website: ok }, refreshAfterMs: 60_000 };
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -33,23 +33,23 @@ async function mount(load: (signal: AbortSignal) => Promise<ConnectivitySnapshot
 }
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
-test('keeps each link independent, reuses Central in both links, and reflects recovery', async () => {
+test('keeps each target independent, and reflects recovery', async () => {
   const disconnected = { ...ok, status: 'DISCONNECTED', reason: 'ACCESS_DENIED',
     lastConfirmed: { status: 'DISCONNECTED', checkedAt } } as const;
   const snapshot = (target: keyof ConnectivitySnapshot['targets']): ConnectivitySnapshot =>
     ({ ...allConnected, targets: { ...allConnected.targets, [target]: disconnected } });
-  const load = vi.fn().mockResolvedValueOnce(snapshot('factory')).mockResolvedValueOnce(snapshot('central'))
+  const load = vi.fn().mockResolvedValueOnce(snapshot('factory')).mockResolvedValueOnce(snapshot('factory'))
     .mockResolvedValueOnce(snapshot('website')).mockResolvedValue(allConnected);
   const page = await mount(load);
   try {
     expect(page.tones()).toEqual(['failure', 'success']);
-    expect(page.host.textContent).toContain('ฐานโรงงาน · ตรวจสอบล่าสุด');
+    expect(page.host.textContent).toContain('ตรวจสอบล่าสุด');
     expect(page.host.textContent).toContain('ฐานข้อมูลปฏิเสธสิทธิ์');
     expect(page.host.textContent).toContain('00:04');
     await advance(59_999);
     expect(load).toHaveBeenCalledTimes(1);
     await advance(1);
-    expect(page.tones()).toEqual(['failure', 'failure']);
+    expect(page.tones()).toEqual(['failure', 'success']);
     await advance(60_000);
     expect(page.tones()).toEqual(['success', 'failure']);
     await advance(60_000);

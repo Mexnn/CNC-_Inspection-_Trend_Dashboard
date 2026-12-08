@@ -2,14 +2,14 @@ import { createHash } from 'node:crypto';
 import { open, lstat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { factorySyncPendingFile, websiteSyncPendingFile } from '../../config/latest-sync-commit.js';
+import { websiteSyncPendingFile } from '../../config/latest-sync-commit.js';
 import { openSyncSettings } from '../../config/sync-pipeline-state.js';
 
 const directory=new URL('../../../../../.secrets/',import.meta.url);
 const defaults={
  checkpoint:fileURLToPath(new URL('website-sync-checkpoint.json',directory)),
  settings:fileURLToPath(new URL('sync-management.json',directory)),
- journals:[factorySyncPendingFile,websiteSyncPendingFile],
+ journals:[websiteSyncPendingFile],
 };
 const stations=z.enum(['CENTER','ARM','BOOM']);
 const checkpoint=z.object({
@@ -47,15 +47,16 @@ export function createDashboardFreshness(paths=defaults){
    const settings=openSyncSettings(paths.settings);
    const state=settings.read();
    if(settings.diagnostic())return unavailable;
+   // An existing confirmed checkpoint can still serve until the first successful direct run.
+   const stageFor=(run:typeof state.runs[number])=>state.directSuccess?run.direct:run.sync2;
    const completed=state.runs.find(run=>run.outcome==='COMPLETE'&&run.phase==='DONE'&&
-    run.sync2?.status==='COMPLETE'&&run.sync2.success===state.sync2Success);
-   const stage=completed?.sync2;
+    stageFor(run)?.status==='COMPLETE'&&stageFor(run)?.success===(state.directSuccess??state.sync2Success));
+   const stage=completed&&stageFor(completed);
    if(!completed||!stage?.success)return unavailable;
    const saved=await readCheckpoint(paths.checkpoint);
    const persisted=Date.parse(saved.persistedAt), finished=Date.parse(stage.success);
-   // The checkpoint's run UUID identifies the Website stage; the history UUID
-   // identifies the pipeline. Match the completion window and the three counts.
-   if(persisted<Date.parse(stage.attempt)||persisted>finished||
+   // Direct checkpoints share the run ID. Older ones share only the stage window and counts.
+   if((state.directSuccess&&saved.runId!==completed.id)||persisted<Date.parse(stage.attempt)||persisted>finished||
       new Set(saved.stations.map(item=>item.station)).size!==3||stage.stations.length!==3||
       !saved.stations.every(item=>stage.stations.some(station=>station.station===item.station&&station.persisted===item.rows))||
       !await journalsClear())return stale;

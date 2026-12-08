@@ -124,3 +124,20 @@ export async function writeWebsiteRows(sql:WebsiteSql,plan:WebsiteStationPlan,ro
     requireWebsite(result.command==='INSERT'&&result.rowCount===batch.length,'SYNC2_WRITE_COUNT_MISMATCH');
   }
 }
+
+export async function fillWebsiteColumns(sql:WebsiteSql,plan:WebsiteStationPlan,rows:LosslessRow[],existingColumns:number){
+  const columns=plan.columns.slice(existingColumns);
+  const names=columns.map(column=>quoteWebsite(column.name));
+  const sets=names.map(name=>name+' = incoming.'+name).join(', ');
+  const pending=rows.filter(row=>row.slice(existingColumns).some(value=>value!==null));
+  for(let offset=0;offset<pending.length;offset+=websiteBatchSize){
+    const batch=pending.slice(offset,offset+websiteBatchSize).map(row=>[row[0],...row.slice(existingColumns)]);
+    const types=['integer', ...columns.map(column=>column.type)];
+    const values=batch.map((row,i)=>'('+row.map((_,j)=>'$'+(i*types.length+j+1)+'::'+types[j]).join(', ')+')').join(', ');
+    const result=await sql.query(`UPDATE ONLY ${plan.relation} AS target SET ${sets}
+      FROM (VALUES ${values}) AS incoming ("rep_top_id", ${names.join(', ')})
+      WHERE target."rep_top_id"=incoming."rep_top_id"`,batch.flat());
+    requireWebsite(result.command==='UPDATE'&&result.rowCount===batch.length,'SYNC2_FILL_COUNT_MISMATCH');
+  }
+  return pending.length;
+}

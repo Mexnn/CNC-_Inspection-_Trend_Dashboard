@@ -1,17 +1,20 @@
 import { loadDatabaseConfig } from '../../../../config/database-config.mjs';
 import { createReadOnlyClient, probeSql, verifyProbe } from './database-probe.js';
 import { selectPostgresTransport } from './postgres-connection.js';
+import { websiteVerificationIdentitySQL } from './website-connection-verification.js';
+import { canonicalIdentity } from './website-sync.js';
 
 export interface SyncPipelineLease {
   verify(): Promise<void>;
   close(): Promise<void>;
 }
 
-/** Shared through the configured Central database by the coordinator and both maintenance CLIs. */
+/** Shared through the enrolled Website database by the worker and maintenance CLI. */
 async function acquire(key: number, load: typeof loadDatabaseConfig, onLost?: () => void): Promise<SyncPipelineLease> {
-  const config = load('central');
-  if (config.target !== 'central' || config.database !== 'data_center') throw Error('SYNC_PIPELINE_TARGET_INVALID');
-  const transport = selectPostgresTransport('central', config.host);
+  const config = load('website');
+  if (config.target !== 'website') throw Error('SYNC_PIPELINE_TARGET_INVALID');
+  const reference = canonicalIdentity(config);
+  const transport = selectPostgresTransport('website', config.host);
   const client = createReadOnlyClient(config, transport);
   let alive = true, held = false;
   const lost = () => {
@@ -28,6 +31,9 @@ async function acquire(key: number, load: typeof loadDatabaseConfig, onLost?: ()
   try {
     await client.connect();
     await verify();
+    const {rows:[identity]}=await client.query(websiteVerificationIdentitySQL);
+    if(identity?.owner!==reference.expectedDatabaseOwner||identity.marker!==reference.expectedDatabaseMarker)
+      throw Error('SYNC_PIPELINE_TARGET_INVALID');
     const { rows: [row] } = await client.query('SELECT pg_catalog.pg_try_advisory_lock($1::integer,$2::integer) AS acquired',
       [0x49525054, key]);
     if (row?.acquired !== true) throw Error('SYNC_PIPELINE_BUSY');
@@ -47,10 +53,4 @@ export function acquireSyncPipelineLease(load = loadDatabaseConfig) {
 /** The managed process is the only writer of the durable Admin state. */
 export function acquireSyncWorkerOwnership(onLost: () => void, load = loadDatabaseConfig) {
   return acquire(9, load, onLost);
-}
-
-export async function withSyncPipelineLease<T>(work: () => Promise<T>): Promise<T> {
-  const lease = await acquireSyncPipelineLease();
-  try { return await work(); }
-  finally { await lease.close(); }
 }

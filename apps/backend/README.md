@@ -42,60 +42,23 @@ The runtime builds the Website connection from the five Website fields. The enro
   limits if scaling, and employee-device UAT require site-specific approval.
   See `Code/DEPLOYMENT.md`.
 
-## Factory to Central full-scope Sync 1
+## Direct Sync
 
-Run one Owner-authorized round from `Code/apps/backend`. The command uses the Sec536 inventory as its baseline and checks current form, table and column scope inside the Factory snapshot.
+The managed worker opens one verified read-only Factory snapshot, maps all three stations to the full Website schema in `public`, and selects each authoritative version before checking completeness. Writes to the three station tables use one Website transaction. The worker publishes a checkpoint only after persisted key and value verification. Missing keys or uncertain source or destination identity stop the transaction.
 
-```powershell
-$dir = $env:CNC_SYNC_EVIDENCE_DIR
-$receipts = @(
-  (Join-Path $dir 'factory-latest.json')
-  (Join-Path $dir 'central-schema.json')
-  (Join-Path $dir 'factory-inventory.json')
-  (Join-Path $dir 'discovery-verification.json')
-)
-npm run db:sync-full -- --sync-approved-full @receipts
-```
+Use Sync Management to run **ซิงก์ข้อมูลทันที**, view results, or change the durable Automatic Sync preference. Automatic runs follow a 15-minute cadence. Turning Automatic Sync off lets admitted work drain. Direct runs show one stage, and older runs retain their original two-stage results. The Admin connectivity panel checks only the Factory and Website databases.
 
-The JSON result reports the Factory snapshot, form and model coverage, and persisted insert, update, skip and retention counts. Central retains source-missing rows and previously stored superseded versions. `BUSY` means another round holds the Central advisory lock. If Central changes between the pre-snapshot check and the write transaction, the cycle stops for review. Timestamp regression or uncertain document identity also stops the transaction.
-
-`FACTORY_SYNC_INTERVAL_MS` in `Code/.env` defaults to `900000` (15 minutes). The reusable scheduler calls the same full-scope cycle and is ready for separately authorized activation. If a write has an uncertain COMMIT, preserve `Code/.secrets/factory-sync-pending.json` so the next round can check the PostgreSQL transaction outcome before opening a new Factory snapshot. If the status remains unresolved, the round stops before any write.
-
-When Central contains historical rows, `db:sync-latest` returns `LATEST_SYNC_SUSPENDED_FOR_HISTORY` before opening a Factory snapshot. Use `db:sync-full` for the historical destination.
-
-## Factory historical inventory and Central backfill
-
-This Owner-authorized workflow uses the same canonical `.env` and three Central station tables. `db:factory-history -- --inventory-approved` reads the station catalogue and records row, key and column coverage. `--verify-import-snapshot` also selects the latest complete document versions in Factory READ ONLY mode. The commands emit masked counts and metadata.
-
-The write command takes the Sec532 source schema receipt, Sec533 Central schema receipt, 3B inventory receipt and its checksum verification. Run from `Code/apps/backend` with the same four private paths in `$receipts` from the Sync 1 example.
+For offline maintenance, stop the managed worker and run from the repository root with the enrolled private Sync evidence:
 
 ```powershell
-npm run db:backfill-history -- --backfill-approved @receipts
+npm run db:sync-direct --workspace=apps/backend -- --sync-approved-direct
 ```
 
-The command holds the Central Sync 1 advisory lock from before the Factory snapshot through persisted readback. It checks the complete set of document versions and their payloads before writing. Five older forms use verified logical headers, sheets and cells to reconstruct the latest shape. The masked report shows counts per form and model, mirrored copies, older versions, writes and persisted parity.
+The CLI shares the Website worker ownership and job leases, records a manual run, and keeps the durable Automatic Sync preference. The active database probe accepts `factory` and `website`.
 
-## Central to Website Sync 2
+### Upgrade an existing two-stage installation
 
-Run one Owner-authorized round from `Code/apps/backend` with the [private Sync evidence environment](../../DEPLOYMENT.md#private-sync-evidence) configured.
-
-```powershell
-npm run db:sync-website -- --sync-approved-website
-```
-
-The command reads Central in one consistent read-only transaction, applies the exact 169-column projection and verifies applicability by form and model. The three Website station tables must already match the runtime layout. The command verifies the selected values after COMMIT. The receipt reports each exclusion reason, destination writes, persisted counts and integrity checks for the eleven protected Website tables.
-
-Previously published documents are removed only when the full Central snapshot confirms that the same document has become incomplete. A correction can bring the document back on a later run. A missing key, unknown applicability or stale record stops the affected reconciliation without a delete. The Website checkpoint and pending-COMMIT record in `Code/.secrets` are independent of Sync 1.
-
-## Sync Management
-
-Backend starts Sync Worker alongside the Import Worker after the Website identity and API ownership checks and once HTTP is listening. The operator launcher enables the authenticated Admin Sync Management controls. The durable setting determines whether automatic cycles run. A new setting starts OFF.
-
-Keep the legacy canonical `FACTORY_SYNC_ENABLED=false` during that transition. It remains a startup validator for legacy configurations. After an approved start, the Admin switch in Sync Management controls the durable desired value in `Code/.secrets/sync-management.json`. A missing or invalid file starts OFF. The audit log and run history retain up to 100 entries each in that private file. Never copy the file between environments or use it in place of the independent Sync checkpoints or pending transaction journals.
-
-Automatic Sync uses the approved 900,000 ms cadence and 120,000 ms Sync 2 offset. Sync Now submits one full pipeline and starts Sync 2 as soon as the same Sync 1 run confirms COMMIT and readback. Turning automatic OFF cancels future cycles and lets the accepted cycle finish. Maintenance commands `db:sync-full` and `db:sync-website` share a Central advisory lease with the full pipeline.
-
-The Admin API is under `/api/v1/admin/sync`. GET returns status, GET `/history?page=1` returns bounded history, PATCH `/automatic` requires the current `revision` and a boolean `automatic`, and POST `/runs` requires that revision and returns HTTP 202 with the accepted run ID. Mutations use the existing session-bound CSRF and origin checks. A busy or stale command returns HTTP 409. Use the latest status and history to reconcile an unknown outcome before submitting another command.
+Take the approved private Website backup and drain the old worker. With the legacy Central connection temporarily available, run `db:sync-direct` with `--preview-central-migration` followed by `--apply-central-migration` in the same offline window. This uses the existing consistent Central snapshot and preserves the original shared Website fields. Then run one ordinary `--sync-approved-direct --verify-central-recovery` before retiring Central. Confirm the source proof, live Website acceptance and absence of other Central consumers before retiring the obsolete database. Fresh installations provision the full Website station schema through their approved database install or restore.
 
 ## API and verification
 

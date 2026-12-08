@@ -10,20 +10,21 @@ export type SyncCommandResult = { status: 'OK'; runId?: string }
   | { status: 'BUSY' | 'STALE' | 'DISABLED' | 'UNAVAILABLE'; runId?: string };
 
 export function startCoordinatedSyncSchedulers(options: {
-  enabled: boolean; schedule: { intervalMs: number; offsetMs: number }; settings: ReturnType<typeof openSyncSettings>;
-  acquire(): Promise<SyncPipelineLease>; recover?(): Promise<void>; sync1(): Promise<SyncStage>; sync2(): Promise<SyncStage>;
+  enabled: boolean; schedule: { intervalMs: number }; scheduleAutomatic?: boolean; settings: ReturnType<typeof openSyncSettings>;
+  acquire(): Promise<SyncPipelineLease>; recover?(): Promise<void>;
   publish(): void; clock?: Clock;
+  direct(runId: string): Promise<SyncStage>;
 }) {
   const { settings, schedule } = options;
   const clock = options.clock ?? systemClock;
   let stopped = false, storageFailed = false, ownerLost = false, busy = false;
-  let active: SyncRun | null = null, nextDue: number | null = null, dependentDue: number | null = null;
-  let cancelTimer: (() => void) | undefined, cancelOffset: (() => void) | undefined;
+  let active: SyncRun | null = null, nextDue: number | null = null;
+  let cancelTimer: (() => void) | undefined;
   let admission: Promise<SyncCommandResult> | undefined, pending: Promise<void> | undefined;
   const current = () => settings.read();
   const now = () => new Date(clock.now()).toISOString();
   const runnable = () => options.enabled && !stopped && !storageFailed;
-  const wantsAuto = () => runnable() && current().automatic;
+  const wantsAuto = () => runnable() && options.scheduleAutomatic !== false && current().automatic;
   const publish = () => options.publish();
   const haltTimer = () => { cancelTimer?.(); cancelTimer = undefined; nextDue = null; };
   function save(next: ReturnType<typeof current>) {
@@ -40,8 +41,7 @@ export function startCoordinatedSyncSchedulers(options: {
     const previous = state.runs.filter(item => item.id !== run.id);
     save({ ...state, revision: accepted ? randomUUID() : state.revision,
       runs: [run, ...previous],
-      sync1Success: run.sync1?.success ?? state.sync1Success,
-      sync2Success: run.sync2?.success ?? state.sync2Success });
+      directSuccess: run.direct?.success ?? state.directSuccess });
     active = run.outcome === 'RUNNING' ? run : null;
     publish();
   }
@@ -57,18 +57,6 @@ export function startCoordinatedSyncSchedulers(options: {
       publish();
     }, Math.max(0, due - clock.now()));
   }
-  async function waitForOffset(run: SyncRun) {
-    const delay = Date.parse(run.startedAt) + schedule.offsetMs - clock.now();
-    if (run.trigger === 'MANUAL' || delay <= 0) return;
-    dependentDue = clock.now() + delay;
-    record({ ...run, phase: 'OFFSET' });
-    await new Promise<void>(resolve => {
-      const cancel = clock.after(resolve, delay);
-      cancelOffset = () => { cancel(); resolve(); };
-    });
-    cancelOffset = undefined;
-    dependentDue = null;
-  }
   function done(run: SyncRun, outcome: SyncRun['outcome'], error: string | null) {
     record({ ...run, outcome, error, phase: 'DONE', endedAt: now() });
   }
@@ -82,25 +70,13 @@ export function startCoordinatedSyncSchedulers(options: {
         await lease.verify();
       }
       if (stopped) { done(run, 'INTERRUPTED', 'SYNC_SHUTDOWN'); return; }
-      const sync1 = await options.sync1();
-      run = { ...run, sync1 };
-      if (sync1.status !== 'COMPLETE') {
-        done(run, sync1.status === 'BUSY' ? 'BUSY' : 'FAILED', sync1.error ?? 'SYNC1_UNCONFIRMED');
-        return;
-      }
-      record(run);
-      if (!stopped) await waitForOffset(run);
-      if (stopped) { done(run, 'PARTIAL', 'SYNC_SHUTDOWN'); return; }
-      await lease.verify();
-      if (stopped) { done(run, 'PARTIAL', 'SYNC_SHUTDOWN'); return; }
-      run = { ...run, phase: 'SYNC2' };
-      record(run);
-      const sync2 = await options.sync2();
-      done({ ...run, sync2 }, sync2.status === 'COMPLETE' ? 'COMPLETE' : 'PARTIAL',
-        sync2.status === 'COMPLETE' ? null : sync2.error ?? 'SYNC2_UNCONFIRMED');
+      const direct=await options.direct(run.id);
+      run={...run,direct};
+      done(run,direct.status==='COMPLETE'?'COMPLETE':direct.status==='BUSY'?'BUSY':'FAILED',
+        direct.status==='COMPLETE'?null:direct.error??'DIRECT_SYNC_UNCONFIRMED');
     } catch (error) {
       if (!storageFailed && !ownerLost) {
-        try { done(run, run.sync1?.status === 'COMPLETE' ? 'PARTIAL' : 'FAILED', maskedSyncError(error)); }
+        try { done(run, 'FAILED', maskedSyncError(error)); }
         catch { /* Unavailable state is reported separately. */ }
       }
     } finally {
@@ -136,14 +112,13 @@ export function startCoordinatedSyncSchedulers(options: {
   function start(trigger: SyncRun['trigger'], actor: string | null, revision?: string) {
     busy = true;
     const run: SyncRun = { id: randomUUID(), trigger, actor, startedAt: now(), endedAt: null,
-      outcome: 'RUNNING', phase: 'SYNC1', error: null, sync1: null, sync2: null };
+      outcome: 'RUNNING', phase: 'DIRECT', error: null, sync1: null, sync2: null, direct: null };
     admission = claim(run, revision);
     publish();
     return admission;
   }
 
-  // Process-owned history records intent before either stage. Recovery of the SQL journals
-  // remains in each existing stage, before its next mutation.
+  // Process-owned history records intent before opening a source snapshot.
   if (options.enabled && current().runs.some(run => run.outcome === 'RUNNING')) {
     const state = current();
     try {
@@ -151,7 +126,8 @@ export function startCoordinatedSyncSchedulers(options: {
         ? { ...run, outcome: 'INTERRUPTED', phase: 'DONE', endedAt: now(), error: 'SYNC_WORKER_INTERRUPTED' } : run) });
     } catch { /* Storage failure disables work and is exposed in status. */ }
   }
-  arm(clock.now());
+  const lastDirect = current().runs.find(run => run.direct?.status === 'COMPLETE');
+  arm(Math.max(clock.now(), lastDirect ? Date.parse(lastDirect.startedAt) + schedule.intervalMs : 0));
   function status() {
     const state = current();
     const mostRecent = state.runs.at(0);
@@ -159,10 +135,10 @@ export function startCoordinatedSyncSchedulers(options: {
     return { revision: state.revision, automatic: state.automatic, controlsEnabled: runnable(),
       canRun: runnable() && !busy, active, latest, lastAttempt: latest?.startedAt ?? null,
       sync1Success: state.sync1Success, sync2Success: state.sync2Success,
+      directSuccess: state.directSuccess??null,
       nextDue: nextDue === null ? null : new Date(nextDue).toISOString(),
-      dependentDue: dependentDue === null ? null : new Date(dependentDue).toISOString(),
       diagnostic: ownerLost ? 'SYNC_WORKER_OWNER_LOST' : storageFailed ? 'SYNC_STATE_WRITE_FAILED' : settings.diagnostic(),
-      effective: storageFailed || ownerLost ? 'UNAVAILABLE' as const : active?.phase === 'OFFSET' ? 'WAITING' as const : busy ? 'RUNNING' as const
+      effective: storageFailed || ownerLost ? 'UNAVAILABLE' as const : busy ? 'RUNNING' as const
         : !wantsAuto() ? 'OFF' as const : latest && latest.outcome !== 'COMPLETE' ? 'FAILED' as const : 'IDLE' as const,
       schedule };
   }
@@ -173,6 +149,12 @@ export function startCoordinatedSyncSchedulers(options: {
   }
   return {
     status,
+    async runMaintenance() {
+      if (options.scheduleAutomatic !== false || !runnable() || busy) throw Error('SYNC_MAINTENANCE_UNAVAILABLE');
+      const result = await start('MANUAL', null);
+      await pending;
+      return result.status === 'OK' ? current().runs.find(run => run.id === result.runId) ?? null : null;
+    },
     history: () => ({ runs: current().runs.map(viewRun), audit: current().audit }),
     async command(command: SyncCommand): Promise<SyncCommandResult> {
       if (!runnable()) return { status: options.enabled ? 'UNAVAILABLE' : 'DISABLED' };
@@ -195,7 +177,6 @@ export function startCoordinatedSyncSchedulers(options: {
       ownerLost ||= ownershipLost;
       stopped = true;
       haltTimer();
-      cancelOffset?.();
       publish();
       await admission;
       await pending;

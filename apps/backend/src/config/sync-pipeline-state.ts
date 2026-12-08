@@ -23,14 +23,14 @@ const stage = z.object({
 const run = z.object({
   id: z.uuid(), trigger: z.enum(['AUTO', 'MANUAL']), actor: actor.nullable(), startedAt: date,
   endedAt: date.nullable(), outcome: z.enum(['RUNNING', 'COMPLETE', 'FAILED', 'PARTIAL', 'BUSY', 'INTERRUPTED']),
-  phase: z.enum(['SYNC1', 'OFFSET', 'SYNC2', 'DONE']), error: code.nullable(),
-  sync1: stage.nullable(), sync2: stage.nullable(),
+  phase: z.enum(['DIRECT', 'SYNC1', 'OFFSET', 'SYNC2', 'DONE']), error: code.nullable(),
+  sync1: stage.nullable(), sync2: stage.nullable(), direct: stage.nullable().optional(),
 });
 const audit = z.object({ at: date, actor, automatic: z.boolean() });
 const schema = z.object({
   version: z.literal(1), revision: z.uuid(), automatic: z.boolean(),
-  sync1Success: date.nullable(), sync2Success: date.nullable(),
-  runs: z.array(run).max(historyLimit), audit: z.array(audit).max(historyLimit),
+  sync1Success: date.nullable(), sync2Success: date.nullable(), directSuccess: date.nullable().optional(),
+  runs: z.array(run).max(2 * historyLimit), audit: z.array(audit).max(historyLimit),
 });
 export type SyncStage = z.infer<typeof stage>;
 export type SyncRun = z.infer<typeof run>;
@@ -55,7 +55,9 @@ export function openSyncSettings(file = defaultFile) {
     state = empty();
   }
   function save(next: SyncSettings) {
-    const bounded = schema.parse({ ...next, runs: next.runs.slice(0, historyLimit), audit: next.audit.slice(0, historyLimit) });
+    let directRuns = 0;
+    const runs = next.runs.filter(run => run.direct === undefined || ++directRuns <= historyLimit);
+    const bounded = schema.parse({ ...next, runs, audit: next.audit.slice(0, historyLimit) });
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     const temp = file + '.' + randomUUID() + '.tmp';
     const fd = openSync(temp, 'wx', 0o600);

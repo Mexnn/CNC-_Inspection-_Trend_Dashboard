@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compileSyncEvidence } from '../../src/config/sync-evidence.js';
+import { compileDirectSyncEvidence } from '../../src/config/sync-evidence.js';
 import { websiteProvenance } from '../../src/config/website-sync-contract.js';
 import { registry } from '../../src/modules/dashboard/point-registry.js';
 
@@ -91,6 +91,6 @@ export function syntheticWebsiteSyncPlan() {
   const fixture = makeSyncEvidenceFixture();
   try {
     const { enrollment, pins } = fixture.write();
-    return compileSyncEvidence(enrollment, pins).plans;
+    return compileDirectSyncEvidence(enrollment, pins).plans;
   } finally { fixture.close(); }
 }

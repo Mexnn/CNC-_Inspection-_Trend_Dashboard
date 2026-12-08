@@ -105,6 +105,13 @@ export function compileWebsiteSyncPlan(sourceReceipt:Buffer, mapping:Buffer, lat
   });
 }
 
+export function fullWebsitePlan(plan:WebsiteStationPlan):WebsiteStationPlan{
+  // Keep the original physical column order so existing tables can grow in place.
+  const present=new Set(plan.columns.map(column=>column.name));
+  const columns=[...plan.columns,...plan.sourceColumns.filter(column=>!present.has(column.name))];
+  return {...plan,columns,projection:columns.map(column=>quoteWebsite(column.name)).join(', ')};
+}
+
 export function hasKnownWebsiteStatus(deleted:string|null,editStatus:string|null){
   return deleted==='0'&&editStatus!==null&&/^[0-4]$/.test(editStatus);
 }

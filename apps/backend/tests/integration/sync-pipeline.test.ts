@@ -8,13 +8,13 @@ import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import test, { type TestContext } from 'node:test';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createApp } from '../../src/app.js';
-import { startCoordinatedSyncSchedulers } from '../../src/config/website-sync-scheduler.js';
+import { startCoordinatedSyncSchedulers } from '../../src/config/sync-pipeline.js';
 import { openSyncSettings, type SyncStage } from '../../src/config/sync-pipeline-state.js';
 import { createAccessToken, createCsrfToken } from '../../src/modules/auth/security.js';
 import { syncManagementRouter } from '../../src/modules/sync-management-router.js';
 import { createManagedSyncWorker } from '../../src/managed-sync-worker.js';
 
-const schedule = { intervalMs: 900_000, offsetMs: 120_000 };
+const schedule = { intervalMs: 900_000 };
 const epoch = Date.parse('2026-12-03T00:00:00Z');
 const iso = (ms: number) => new Date(epoch + ms).toISOString();
 function storage(t: TestContext) {
@@ -40,90 +40,57 @@ function outcome(at: string, status: SyncStage['status'] = 'COMPLETE'): SyncStag
 }
 const lease = { async verify() {}, async close() {} };
 const options = { enabled: true, schedule, acquire: async () => lease, publish() {},
-  sync1: async () => outcome(iso(0)), sync2: async () => outcome(iso(0)) };
+  direct: async () => outcome(iso(0)) };
 type Controller = ReturnType<typeof startCoordinatedSyncSchedulers>;
 const automatic = (control: Controller, enabled: boolean) =>
   control.command({ action: 'automatic', automatic: enabled, revision: control.status().revision, actor: '1' });
 const manual = (control: Controller) => control.command({ action: 'run', revision: control.status().revision, actor: '1' });
 
-test('initial OFF and persisted ON use one automatic cadence and an OFF cycle finishes its dependent stage', async t => {
-  const file = storage(t), clock = controlledClock(), settings = openSyncSettings(file);
+test('automatic keeps a 15-minute cadence and OFF drains admitted direct work', async t => {
+  const settings = openSyncSettings(storage(t)), clock = controlledClock();
   const calls: number[] = [];
-  const dependencies = { ...options, clock, settings,
-    async sync1() { calls.push(clock.now() - epoch); return outcome(new Date(clock.now()).toISOString()); },
-    async sync2() { calls.push(clock.now() - epoch); return outcome(new Date(clock.now()).toISOString()); } };
-  const first = startCoordinatedSyncSchedulers(dependencies);
-  assert.equal(first.status().effective, 'OFF');
+  let finish!: (result: SyncStage) => void;
+  const control = startCoordinatedSyncSchedulers({...options, settings, clock,
+    direct() { calls.push(clock.now() - epoch); return new Promise(resolve => { finish = resolve; }); } });
   await clock.at(0);
   assert.deepEqual(calls, []);
-  assert.equal((await automatic(first, true)).status, 'OK');
-  assert.equal(openSyncSettings(file).read().automatic, true);
+  assert.equal((await automatic(control, true)).status, 'OK');
   await clock.at(0);
-  assert.equal(first.status().effective, 'WAITING');
-  assert.equal(first.status().dependentDue, iso(120_000));
-  assert.equal((await manual(first)).status, 'BUSY');
-  await clock.at(119_999);
+  assert.equal(control.status().active?.phase, 'DIRECT');
+  assert.equal((await manual(control)).status, 'BUSY');
+  finish(outcome(iso(1)));
+  await clock.at(1);
+  assert.equal(control.status().directSuccess, iso(1));
+  await clock.at(899_999);
   assert.deepEqual(calls, [0]);
-  await clock.at(120_000);
-  assert.deepEqual(calls, [0, 120_000]);
-  assert.equal(first.status().nextDue, iso(900_000));
   await clock.at(900_000);
-  assert.equal((await automatic(first, false)).status, 'OK');
-  assert.equal(first.status().nextDue, null);
-  await clock.at(1_020_000);
+  await automatic(control, false);
+  finish(outcome(iso(900_001)));
   await clock.at(1_800_000);
-  assert.deepEqual(calls, [0, 120_000, 900_000, 1_020_000]);
-  assert.equal(first.status().effective, 'OFF');
-  await automatic(first, true);
-  await first.stop();
-  const restarted = startCoordinatedSyncSchedulers({ ...dependencies, settings: openSyncSettings(file) });
-  await clock.at(1_800_000);
-  assert.equal(restarted.status().effective, 'WAITING');
-  assert.equal(restarted.status().sync2Success, iso(1_020_000));
-  await restarted.stop();
-  assert.equal(restarted.status().latest?.outcome, 'PARTIAL');
-  assert.equal(restarted.status().latest?.error, 'SYNC_SHUTDOWN');
-});
-
-test('manual while OFF waits for confirmed Sync 1, then runs without offset and rejects concurrent and replayed requests', async t => {
-  const settings = openSyncSettings(storage(t)), clock = controlledClock();
-  let finish!: (value: SyncStage) => void, calls2 = 0;
-  const control = startCoordinatedSyncSchedulers({ ...options, settings, clock,
-    sync1: () => new Promise(resolve => { finish = resolve; }),
-    async sync2() { calls2++; return outcome(iso(0)); } });
-  const revision = control.status().revision;
-  const [accepted, busy] = await Promise.all([manual(control), manual(control)]);
-  assert.equal(accepted.status, 'OK');
-  assert.equal(busy.status, 'BUSY');
-  assert.equal(settings.read().runs[0].id, accepted.runId);
-  assert.equal(calls2, 0);
-  finish(outcome(iso(0)));
-  await setImmediate();
-  assert.equal(calls2, 1);
-  assert.equal(control.status().latest?.outcome, 'COMPLETE');
-  assert.equal(control.status().automatic, false);
-  assert.equal((await control.command({ action: 'run', revision, actor: '1' })).status, 'STALE');
+  assert.deepEqual(calls, [0, 900_000]);
+  assert.equal(control.status().effective, 'OFF');
+  assert.equal(control.status().directSuccess, iso(900_001));
   await control.stop();
 });
 
-test('unconfirmed commit, recovery failure, and lease loss block dependent work and preserve the last confirmed success', async t => {
+test('direct work does not advance success on uncertain persistence, recovery failure or lease loss', async t => {
   const settings = openSyncSettings(storage(t)), clock = controlledClock();
-  settings.save({ ...settings.read(), sync2Success: iso(0) });
-  let calls2 = 0, verify = 0, mode = 'UNCONFIRMED';
-  const control = startCoordinatedSyncSchedulers({ ...options, settings, clock,
-    async acquire() { return { ...lease, async verify() { if (++verify === 3 && mode === 'LOST') throw Error('SYNC_PIPELINE_CONNECTION_LOST'); } }; },
-    async recover() { if (mode === 'RECOVERY') throw Error('PRIOR_COMMIT_UNRESOLVED'); },
-    async sync1() { return outcome(iso(1), mode === 'UNCONFIRMED' ? 'UNCONFIRMED' : 'COMPLETE'); },
-    async sync2() { calls2++; return outcome(iso(1)); },
+  settings.save({...settings.read(), directSuccess:iso(0)});
+  let calls=0, verifies=0, mode='UNCONFIRMED';
+  const control=startCoordinatedSyncSchedulers({...options,settings,clock,
+    async acquire() { return {...lease,async verify(){
+      if(++verifies===2&&mode==='LOST')throw Error('SYNC_PIPELINE_CONNECTION_LOST');
+    }}; },
+    async recover() { if(mode==='RECOVERY')throw Error('PRIOR_COMMIT_UNRESOLVED'); },
+    async direct() { calls++;return outcome(iso(1),'UNCONFIRMED'); },
   });
-  for (const status of ['UNCONFIRMED', 'RECOVERY', 'LOST']) {
-    mode = status;
-    verify = 0;
-    assert.equal((await manual(control)).status, 'OK');
+  for(const status of ['UNCONFIRMED','RECOVERY','LOST']){
+    mode=status;verifies=0;
+    assert.equal((await manual(control)).status,'OK');
     await setImmediate();
-    assert.equal(calls2, 0);
-    assert.ok(['FAILED', 'PARTIAL'].includes(control.status().latest?.outcome ?? ''));
-    assert.equal(control.status().sync2Success, iso(0));
+    assert.equal(calls,1);
+    assert.equal(control.status().latest?.outcome,'FAILED');
+    assert.equal(control.status().directSuccess,iso(0));
   }
   await control.stop();
 });
@@ -136,7 +103,7 @@ test('unreadable state defaults to OFF, restart records interrupted intent, and 
   assert.equal(clean.diagnostic(), 'SYNC_STATE_INVALID');
   let finish!: (value: SyncStage) => void;
   const first = startCoordinatedSyncSchedulers({ ...options, clock, settings: clean,
-    sync1: () => new Promise(resolve => { finish = resolve; }) });
+    direct: () => new Promise(resolve => { finish = resolve; }) });
   await manual(first);
   const otherFile = file + '.restart';
   writeFileSync(otherFile, JSON.stringify(clean.read()));
@@ -151,20 +118,18 @@ test('unreadable state defaults to OFF, restart records interrupted intent, and 
   await off.stop();
 });
 
-test('loss of worker ownership drains the active stage without advancing history or starting Sync 2', async t => {
+test('loss of worker ownership drains the active stage without advancing history', async t => {
   const settings = openSyncSettings(storage(t)), clock = controlledClock();
-  let finish!: (value: SyncStage) => void, calls2 = 0;
+  let finish!: (value: SyncStage) => void;
   const control = startCoordinatedSyncSchedulers({ ...options, clock, settings,
-    sync1: () => new Promise(resolve => { finish = resolve; }),
-    async sync2() { calls2++; return outcome(iso(0)); } });
+    direct: () => new Promise(resolve => { finish = resolve; }) });
   await manual(control);
   const draining = control.stop(true);
   finish(outcome(iso(0)));
   await draining;
-  assert.equal(calls2, 0);
   assert.equal(settings.read().runs[0].outcome, 'RUNNING');
   assert.equal(control.status().effective, 'UNAVAILABLE');
-  assert.equal(control.status().sync1Success, null);
+  assert.equal(control.status().directSuccess, null);
 });
 
 test('reads version-1 settings with the former detail marker and preserves sync history', t => {
@@ -220,7 +185,7 @@ test('Admin HTTP routes enforce role, CSRF, revision and retire the former detai
   const page = await fetch(base + '/history?page=1', { headers: auth });
   assert.equal(page.status, 200);
   assert.equal((await page.json()).data.items[0].id, data.runId);
-  assert.equal((await fetch(base + '/history?page=6', { headers: auth })).status, 400);
+  assert.equal((await fetch(base + '/history?page=11', { headers: auth })).status, 400);
   assert.equal(page.headers.get('cache-control'), 'no-store');
   assert.equal((await fetch(base + '/history/' + data.runId + '/rejections', { headers: auth })).status, 404);
 });
@@ -268,13 +233,13 @@ test('Admin connectivity rejects invalid and unauthorized calls, limits requests
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.ok(response.headers.has('ratelimit'));
     const { data } = await response.json();
-    assert.deepEqual(Object.keys(data.targets), ['factory', 'central', 'website']);
+    assert.deepEqual(Object.keys(data.targets), ['factory', 'website']);
     assert.deepEqual(Object.values(data.targets).map(item => (item as { status: string }).status),
-      ['CONNECTED', 'CONNECTED', 'CONNECTED']);
+      ['CONNECTED', 'CONNECTED']);
   }
   const burst = await Promise.all(Array.from({ length: 45 }, () => fetch(endpoint, { headers: auth('1') })));
   assert.ok(burst.some(response => response.status === 429));
-  assert.deepEqual(calls, ['factory', 'central', 'website']);
+  assert.deepEqual(calls, ['factory', 'website']);
   assert.equal(control.history().runs.length, 0);
 });
 

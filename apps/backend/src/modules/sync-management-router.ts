@@ -11,7 +11,7 @@ import type { AuthConfig } from './auth/router.js';
 type Control = Pick<ReturnType<typeof createManagedSyncWorker>, 'snapshot' | 'command'>;
 const base = '/api/v1/admin/sync';
 const pageSize = 20;
-const pageQuery = z.strictObject({ page: z.coerce.number().int().min(1).max(5).default(1) });
+const pageQuery = z.strictObject({ page: z.coerce.number().int().min(1).max(10).default(1) });
 const runInput = z.strictObject({ revision: z.uuid() });
 const automaticInput = runInput.extend({ automatic: z.boolean() });
 
@@ -29,7 +29,7 @@ export function syncManagementRouter(config: AuthConfig, lookup: SessionLookup, 
   probe?: Parameters<typeof createSyncConnectivity>[1]) {
   const connectivity = createSyncConnectivity(() => {
     const status = control.snapshot()?.status;
-    return Boolean(status && !status.active && !['RUNNING', 'WAITING', 'UNAVAILABLE'].includes(status.effective) &&
+    return Boolean(status && !status.active && !['RUNNING', 'UNAVAILABLE'].includes(status.effective) &&
       (!status.nextDue || Date.parse(status.nextDue) - Date.now() > connectivityProbeBudgetMs));
   }, probe);
   const router = Router();

@@ -3,14 +3,14 @@ import {performance} from 'node:perf_hooks';
 import type {DatabaseConfig} from '../../../../config/database-config.mjs';
 import {columnsSql,entrySql,isStationPrimaryKey,keySql} from './central-station-schema.js';
 import {createReadOnlyClient,probeSql,verifyProbe} from './database-probe.js';
-import {historicalTimestampKey,selectHistoricalWinner} from './factory-historical-read.js';
+import {historicalTimestampKey,readHistoricalDocuments,selectHistoricalWinner} from './factory-historical-read.js';
 import {losslessTextTypes,type LosslessRow} from './factory-latest-read.js';
 import {selectPostgresTransport} from './postgres-connection.js';
 import {classifyWebsiteRow,hasKnownWebsiteStatus,quoteWebsite,requireWebsite,websiteProvenance,WebsiteSyncError,
   type Selection,type WebsiteStationPlan} from './website-sync-contract.js';
 
 export const websiteBatchSize=100;
-export const websiteWorkBudgetMs=30_000;
+export const websiteWorkBudgetMs=60_000;
 const memoryBudgetBytes=64*1024*1024;
 export type WebsiteSqlClient=ReturnType<typeof createReadOnlyClient>;
 export type Cleanup='NOT_STARTED'|'CONFIRMED'|'UNCONFIRMED';
@@ -69,12 +69,13 @@ type Document={id:number;original:number;registered:string|null;updated:string|n
   deleted:string|null;editStatus:string|null};
 export type SourceEntry={id:number;row:LosslessRow;form:number|null;authoritative:boolean;selection:Selection;
   replacementId?:number};
-export function* selectWebsiteLineage(plan:WebsiteStationPlan,docs:Document[]){
+export function* selectWebsiteLineage(plan:WebsiteStationPlan,docs:Document[],allowIneligibleReplacement=false){
   let winner:number|null=null;
   try{winner=selectHistoricalWinner(docs);}catch{/* Ambiguous lineages can never authorize deletion. */}
   const latest=docs.find(doc=>doc.id===winner);
   const latestSelection=latest&&classifyWebsiteRow(plan,latest.row,latest.deleted,latest.editStatus);
-  const replacementId=latest&&latestSelection?.eligible&&docs.length>1&&historicalTimestampKey(latest.registered)&&
+  const replacementId=latest&&(latestSelection?.eligible||allowIneligibleReplacement&&latestSelection?.removable)&&
+    docs.length>1&&historicalTimestampKey(latest.registered)&&
     docs.every(doc=>doc.row[plan.model]===latest.row[plan.model]&&doc.row[plan.serial]===latest.row[plan.serial]&&
       hasKnownWebsiteStatus(doc.deleted,doc.editStatus))?latest.id:undefined;
   for(const doc of docs){
@@ -91,6 +92,71 @@ function coverage(plan:WebsiteStationPlan){
   return {station:plan.station,table:plan.table,columns:plan.columns.length,rows:0,eligible:0,excluded:0,endOfStream:false,
     reasons:{} as Record<string,number>,
     formCoverage:{} as Record<string,{rows:number;eligible:number;excluded:number;reasons:Record<string,number>}>};
+}
+
+function recordLineages(plan:WebsiteStationPlan,lineages:Map<number,Document[]>,totals:ReturnType<typeof coverage>,direct=false){
+  const decisions=new Map<number,SourceEntry>();
+  for(const docs of lineages.values()){
+    for(const doc of selectWebsiteLineage(plan,docs,direct)){
+      const {selection}=doc;
+      decisions.set(doc.id,doc);
+      const key=String(doc.form??'UNAVAILABLE');
+      const form=totals.formCoverage[key]??={rows:0,eligible:0,excluded:0,reasons:{}};
+      form.rows++;
+      if(selection.eligible){totals.eligible++;form.eligible++;}
+      else{
+        totals.excluded++;form.excluded++;
+        for(const reason of selection.reasons){
+          totals.reasons[reason]=(totals.reasons[reason]??0)+1;
+          form.reasons[reason]=(form.reasons[reason]??0)+1;
+        }
+      }
+    }
+  }
+  requireWebsite(totals.rows===totals.eligible+totals.excluded&&decisions.size===totals.rows,'SYNC2_ELIGIBILITY_COUNT_MISMATCH');
+  return decisions;
+}
+
+export async function readFactoryForWebsite(config:DatabaseConfig,plan:Parameters<typeof readHistoricalDocuments>[1],
+  inventory:Parameters<typeof readHistoricalDocuments>[2],plans:WebsiteStationPlan[]):ReturnType<typeof readCentralForWebsite>{
+  const read=await readHistoricalDocuments(config,plan,inventory,true);
+  const tables=new Map<string,Map<number,SourceEntry>>();
+  const stations=plans.map(coverage);
+  const report={status:read.status,stage:read.failedStep,activeStation:null as string|null,error:read.error??null,
+    identityVerified:read.identityVerified,snapshot:read.snapshot??null,rollback:read.rollback,close:read.close,
+    elapsedMs:read.elapsedMs,workingBytesEstimated:read.workingBytesEstimated,stations};
+  if(read.status!=='COMPLETE')return {report,tables};
+  try{
+    for(const [i,destination] of plans.entries()){
+      const source=plan.find(item=>item.station===destination.station)!;
+      const progress=read.stations.find(item=>item.station===destination.station);
+      const totals=stations[i];
+      requireWebsite(progress?.endOfStream&&read.coverage.filter(form=>form.station===source.station).every(form=>form.endOfStream),
+        'DIRECT_FACTORY_SOURCE_INCOMPLETE');
+      const indices=new Map(source.columns.map((column,index)=>[column.name,index]));
+      const lineage=new Map<number,Document[]>();
+      const originals=read.older.get(source.station)!;
+      for(const raw of [...read.winners.get(source.station)!,...originals.values()]){
+        const row=destination.columns.map(column=>raw[indices.get(column.name)!]);
+        requireWebsite(row.every(value=>value===null||typeof value==='string'),'DIRECT_FACTORY_ROW_SHAPE');
+        const id=websiteRowKey(row[0]);
+        const [form,original,deleted,editStatus]=websiteProvenance.map(name=>raw[indices.get(name)!]);
+        const origin=original===null||original==='0'?id:websiteRowKey(original);
+        const versions=lineage.get(origin)??[];
+        versions.push({id,original:origin,row,form:websiteRowKey(form),registered:row[destination.registered],
+          updated:row[destination.updated],deleted,editStatus});
+        lineage.set(origin,versions);
+      }
+      requireWebsite(lineage.size===Number(progress.rowsRead),'DIRECT_FACTORY_LINEAGE_COUNT_MISMATCH');
+      totals.rows=Number(progress.rowsRead)+originals.size;
+      tables.set(destination.table,recordLineages(destination,lineage,totals,true));
+      totals.endOfStream=true;
+    }
+  }catch(error){
+    report.status='BLOCKED';
+    report.error=websiteSyncError(error);
+  }
+  return {report,tables};
 }
 
 export async function readCentralForWebsite(config:DatabaseConfig,plans:WebsiteStationPlan[],
@@ -129,7 +195,9 @@ export async function readCentralForWebsite(config:DatabaseConfig,plans:WebsiteS
       const {rows:columns}=await sql.query(columnsSql,[entry.oid]);
       const {rows:keys}=await sql.query(keySql,[entry.oid]);
       requireWebsite(keys.length===1&&isStationPrimaryKey(keys[0]),'SYNC2_CENTRAL_PRIMARY_KEY_MISMATCH');
-      const names=[...plan.columns.map(column=>column.name),...websiteProvenance];
+      const names=[...new Set([...plan.columns.map(column=>column.name),...websiteProvenance])];
+      if(plan.columns.length===plan.sourceColumns.length)
+        requireWebsite(columns.length===names.length,'SYNC2_CENTRAL_COLUMNS_MISMATCH');
       requireWebsite(names.every(name=>{
         const actual=columns.find(column=>column.name===name),expected=plan.sourceColumns.find(column=>column.name===name);
         return actual&&expected&&actual.type===expected.type&&actual.nullable===expected.nullable&&actual.hasValueRule===false;
@@ -139,7 +207,8 @@ export async function readCentralForWebsite(config:DatabaseConfig,plans:WebsiteS
       report.stage='central-full-read';
       totals.rows=await streamWebsiteSql(sql,names.map(quoteWebsite).join(', '),plan.relation,rows=>{
         for(const incoming of rows){
-          const id=websiteRowKey(incoming[0]),[form,original,deleted,editStatus]=incoming.slice(plan.columns.length);
+          const id=websiteRowKey(incoming[0]);
+          const [form,original,deleted,editStatus]=websiteProvenance.map(name=>incoming[names.indexOf(name)]);
           const row=incoming.slice(0,plan.columns.length);
           report.workingBytesEstimated+=128+incoming.reduce((n,value)=>n+16+2*(value?.length??0),0);
           requireWebsite(report.workingBytesEstimated<=memoryBudgetBytes,'SYNC2_MEMORY_BUDGET');
@@ -152,26 +221,7 @@ export async function readCentralForWebsite(config:DatabaseConfig,plans:WebsiteS
       },names);
       requireWebsite(expected?.count===String(totals.rows),'SYNC2_CENTRAL_COUNT_MISMATCH');
       totals.endOfStream=true;
-      const decisions=new Map<number,SourceEntry>();
-      for(const docs of lineages.values()){
-        for(const doc of selectWebsiteLineage(plan,docs)){
-          const {selection}=doc;
-          decisions.set(doc.id,doc);
-          const key=String(doc.form??'UNAVAILABLE');
-          const form=totals.formCoverage[key]??={rows:0,eligible:0,excluded:0,reasons:{}};
-          form.rows++;
-          if(selection.eligible){totals.eligible++;form.eligible++;}
-          else{
-            totals.excluded++;form.excluded++;
-            for(const reason of selection.reasons){
-              totals.reasons[reason]=(totals.reasons[reason]??0)+1;
-              form.reasons[reason]=(form.reasons[reason]??0)+1;
-            }
-          }
-        }
-      }
-      requireWebsite(totals.rows===totals.eligible+totals.excluded&&decisions.size===totals.rows,'SYNC2_ELIGIBILITY_COUNT_MISMATCH');
-      tables.set(plan.table,decisions);
+      tables.set(plan.table,recordLineages(plan,lineages,totals));
     }
     sql.check();
     report.activeStation=null;

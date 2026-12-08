@@ -2,11 +2,9 @@ import assert from 'node:assert/strict';
 import {existsSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {setImmediate} from 'node:timers/promises';
 import test from 'node:test';
-import {classifyWebsiteChoice,classifyWebsiteRow} from '../../src/config/website-sync-contract.js';
+import {classifyWebsiteChoice,classifyWebsiteRow,fullWebsitePlan} from '../../src/config/website-sync-contract.js';
 import { syntheticWebsiteSyncPlan } from '../harness/sync-evidence-fixture.js';
-import {createWebsiteSyncScheduler,readWebsiteSyncSchedule} from '../../src/config/website-sync-scheduler.js';
 import {compareStation,stationReport,syncWebsiteStations} from '../../src/config/website-sync.js';
 import {selectWebsiteLineage,readCentralForWebsite,type WebsiteSqlClient} from '../../src/config/website-sync-source.js';
 import {columnsSql,entrySql,keySql} from '../../src/config/central-station-schema.js';
@@ -42,6 +40,39 @@ function compareLineage(plan:Plan,docs:ReturnType<typeof version>[],stored:Map<n
   const summary=stationReport(plan);
   return {changes:compareStation(plan,source,stored,summary),summary};
 }
+
+test('migration fills only added fields and stops on a differing existing value',()=>{
+  for(const selected of plans){
+    const plan=fullWebsitePlan(selected);
+    const document=version(plan,1,1,'2026-12-03 01:00:00');
+    document.row[selected.columns.length]='123';
+    const entries=new Map([...selectWebsiteLineage(plan,[document])].map(entry=>[entry.id,entry]));
+    const original=document.row.slice(0,selected.columns.length);
+    const stored=new Map([[1,original]]);
+    const summary=stationReport(plan);
+    const result=compareStation(plan,entries,stored,summary,selected.columns.length,true);
+    assert.deepEqual(result.updated,[document.row]);
+    assert.deepEqual(result.updated[0].slice(0,selected.columns.length),original);
+    original[plan.serial]='preserve this value';
+    const conflict=compareStation(plan,entries,stored,summary,selected.columns.length,true);
+    assert.equal(conflict.updated.length,0);
+    assert.equal(summary.holdReasons.MIGRATION_SHARED_VALUES_DIFFER,1);
+  }
+});
+
+test('direct reconciliation holds same-time differences and preserves a destination missing from the snapshot',()=>{
+  const plan=fullWebsitePlan(plans[0]);
+  const document=version(plan,1,1,'2026-12-03 01:00:00');
+  const entries=new Map([...selectWebsiteLineage(plan,[document],true)].map(entry=>[entry.id,entry]));
+  const differing=document.row.slice();
+  differing[plan.serial]='previous confirmed serial';
+  const stored=new Map([[1,differing],[2,version(plan,2,2,'2026-12-03 00:00:01').row]]);
+  const summary=stationReport(plan);
+  const result=compareStation(plan,entries,stored,summary,plan.columns.length,false,true);
+  assert.deepEqual(result.updated,[]);
+  assert.deepEqual(result.removed,[]);
+  assert.deepEqual(summary.holdReasons,{DESTINATION_TIME_CONFLICT:1,SOURCE_KEY_MISSING:1});
+});
 
 test('applies 14/35/22 station points to all nonblank models and accepts NG, zero, and out-of-bounds measurements',()=>{
   assert.deepEqual(plans.map(plan=>plan.columns.length),[36,79,54]);
@@ -397,49 +428,4 @@ test('commits all station replacements together, with rollback and persisted rea
       assert.equal(report.rollback,'CONFIRMED');
     }
   }
-});
-
-test('uses the 15-minute Sync 1 cadence and the approved offset',()=>{
-  assert.deepEqual(readWebsiteSyncSchedule(''),{intervalMs:900000,offsetMs:120000});
-  assert.deepEqual(readWebsiteSyncSchedule('FACTORY_SYNC_INTERVAL_MS=900000\nWEBSITE_SYNC_OFFSET_MS="120000"\n'),
-    {intervalMs:900000,offsetMs:120000});
-  assert.throws(()=>readWebsiteSyncSchedule('WEBSITE_SYNC_OFFSET_MS=0'),/SYNC2_OFFSET_INVALID/);
-  assert.throws(()=>readWebsiteSyncSchedule('WEBSITE_SYNC_OFFSET_MS=120000\nWEBSITE_SYNC_OFFSET_MS=120000'),/SYNC2_OFFSET_INVALID/);
-});
-
-test('waits for Sync 1 readiness, defers failed cycles, skips overlap, and stops safely',async()=>{
-  type Result=Awaited<ReturnType<typeof syncWebsiteStations>>;
-  let now=0,called=0,timer:{run:()=>void;due:number}|null=null;
-  let finish:(report:Result)=>void=()=>assert.fail('No active Sync 2');
-  const events:object[]=[];
-  const coordinator=createWebsiteSyncScheduler(event=>events.push(event),{readEnv:()=>'',clock:{now:()=>now,after(fn,delay){
-    timer={run:fn,due:now+delay};return ()=>{timer=null;};
-  }},run(){called++;return new Promise(resolve=>{finish=resolve;});}});
-  const event=(start:number,ok=true)=>({phase:'6B',entryPoint:'factory-sync-scheduler',event:'factory_sync_finished',
-    attemptedAt:new Date(start).toISOString(),status:ok?'COMPLETE':'FAILED',commit:ok?'CONFIRMED':'NOT_STARTED',readback:ok?'CONFIRMED':'NOT_STARTED'});
-  assert.equal(called,0);
-  now=5_000;coordinator.observeSync1(event(0));
-  assert.equal(coordinator.getStatus().nextDue,new Date(120_000).toISOString());
-  now=120_000;
-  (timer as {run:()=>void;due:number}|null)?.run();
-  await setImmediate();
-  assert.equal(called,1);
-  now=905_000;coordinator.observeSync1(event(900_000));
-  assert.ok(events.some(item=>'reason' in item&&item.reason==='SYNC2_BUSY'));
-  finish({status:'FAILED',succeededAt:null} as Result);
-  await setImmediate();
-  now=1_810_000;coordinator.observeSync1(event(1_800_000,false));
-  assert.equal(timer,null);
-  assert.ok(events.some(item=>'reason' in item&&item.reason==='SYNC1_COMMIT_NOT_READY'));
-  now=2_850_000;coordinator.observeSync1(event(2_700_000));
-  assert.equal((timer as {run:()=>void;due:number}|null)?.due,now);
-  (timer as {run:()=>void;due:number}|null)?.run();
-  await setImmediate();
-  assert.equal(called,2);
-  const stop=coordinator.stop();
-  finish({status:'COMPLETE',succeededAt:new Date(now).toISOString()} as Result);
-  await stop;
-  coordinator.observeSync1(event(3_600_000));
-  assert.equal(coordinator.getStatus().nextDue,null);
-  assert.equal(coordinator.getStatus().lastSuccess,new Date(now).toISOString());
 });

@@ -1,5 +1,7 @@
-import { databaseTargets, type DatabaseTarget } from '../../../../config/database-config.mjs';
 import { probeDatabase } from './database-probe.js';
+
+const databaseTargets=['factory','website'] as const;
+type DatabaseTarget=typeof databaseTargets[number];
 
 export const connectivityIntervalMs = 60_000;
 const freshnessMs = 120_000;
@@ -57,7 +59,7 @@ export function createSyncConnectivity(canProbe: () => boolean,
         checkedAt: sample?.observation.checkedAt ?? null, lastConfirmed: sample?.lastConfirmed ?? null, freshForMs: 0 };
     }
     return {
-      targets: { factory: target('factory'), central: target('central'), website: target('website') },
+      targets: { factory: target('factory'), website: target('website') },
       refreshAfterMs: Math.max(0, due - at),
     };
   }

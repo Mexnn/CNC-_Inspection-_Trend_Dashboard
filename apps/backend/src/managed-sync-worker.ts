@@ -10,7 +10,7 @@ export type SyncWorkerUpdate = { kind: 'snapshot'; snapshot: SyncSnapshot }
   | { kind: 'failed'; error: string };
 export type SyncWorkerRequest = { kind: 'shutdown' } | { kind: 'command'; id: string; command: SyncCommand };
 const restartDelays = [1_000, 2_000, 4_000, 8_000, 16_000];
-// Full Sync 1 has separate budgets for Central preflight, Factory read, Central write, and persisted readback.
+// Separate budgets cover Website preflight, Factory read, Website write, and persisted readback.
 const shutdownBudgetMs = 4 * sync1WorkBudgetMs + 30_000;
 const entry = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './sync-worker.ts' : './sync-worker.js', import.meta.url));
 
@@ -79,7 +79,7 @@ export function createManagedSyncWorker(options: { fingerprint: string; enabled:
     snapshot(): SyncSnapshot | null {
       if (ready && !stopping) return last;
       return last && { status: { ...last.status, effective: 'UNAVAILABLE', diagnostic: 'SYNC_WORKER_UNAVAILABLE',
-        controlsEnabled: false, canRun: false, nextDue: null, dependentDue: null, active: null }, history: last.history };
+        controlsEnabled: false, canRun: false, nextDue: null, active: null }, history: last.history };
     },
     command(command: SyncCommand): Promise<SyncCommandResult> {
       const instance = child;

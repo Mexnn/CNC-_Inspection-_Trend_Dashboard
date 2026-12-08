@@ -54,13 +54,13 @@ function Stage({ title, stage, state, interrupted }: {
   </section>;
 }
 
-function stageState(run: SyncRun | null, key: 'sync1' | 'sync2') {
+function stageState(run: SyncRun | null, key: 'direct' | 'sync1' | 'sync2') {
   if (!run) return 'NOT_STARTED';
   const stage = run[key];
   if (stage) return stage.status === 'COMPLETE' && !stage.success ? 'UNCONFIRMED' : stage.status;
   if (run.error === 'SYNC_WORKER_INTERRUPTED' || run.error === 'SYNC_RUN_RECOVERY_PENDING') return 'INTERRUPTED';
   if (run.outcome !== 'RUNNING') return 'NOT_STARTED';
-  if (key === 'sync1' && run.phase === 'SYNC1' || key === 'sync2' && run.phase === 'SYNC2') return 'RUNNING';
+  if (key.toUpperCase() === run.phase) return 'RUNNING';
   return key === 'sync2' && run.phase === 'OFFSET' ? 'WAITING' : 'NOT_STARTED';
 }
 
@@ -152,9 +152,9 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
   const run = selected ?? status?.active ?? status?.latest ?? null;
   const interrupted = run?.outcome === 'INTERRUPTED' || interruptionCodes.includes(run?.error ?? '');
   const ready = !loading && !pollError && status?.controlsEnabled && status.effective !== 'UNAVAILABLE' && !sending;
-  const hasPendingRun = Boolean(status?.active || status?.effective === 'RUNNING' || status?.effective === 'WAITING');
+  const hasPendingRun = Boolean(status?.active || status?.effective === 'RUNNING');
   const workerState = pollError || !status || status.effective==='UNAVAILABLE' ? 'UNAVAILABLE'
-    : !status.controlsEnabled ? 'DISABLED' : hasPendingRun ? status.effective === 'WAITING' ? 'WAITING' : 'RUNNING'
+    : !status.controlsEnabled ? 'DISABLED' : hasPendingRun ? 'RUNNING'
     : status.canRun ? 'IDLE' : 'UNKNOWN';
   const progress = (!selected && status?.active?.id === run?.id && run) ? duration(Math.max(0, Date.now() - Date.parse(run.startedAt)))
     : run?.endedAt ? duration(Date.parse(run.endedAt) - Date.parse(run.startedAt)) : '—';
@@ -186,12 +186,9 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
       <p role="status" aria-live="polite">{sending === 'off' ? 'กำลังปิดการซิงก์อัตโนมัติ' : sending ? 'กำลังส่งคำขอ' : feedback}</p>
       <dl className="sync-timestamps">
         <div><dt>เริ่มรอบล่าสุด</dt><dd>{time(status?.lastAttempt)}</dd></div>
-        <div><dt>Sync 1 สำเร็จล่าสุด</dt><dd>{time(status?.sync1Success)}</dd></div>
-        <div><dt>Sync 2 สำเร็จล่าสุด</dt><dd>{time(status?.sync2Success)}</dd></div>
+        <div><dt>Direct Sync สำเร็จล่าสุด</dt><dd>{time(status?.directSuccess)}</dd></div>
         <div><dt>รอบอัตโนมัติถัดไป</dt><dd>{time(status?.nextDue)}</dd></div>
       </dl>
-      {status?.dependentDue && <p className="muted">กำหนดเริ่ม Sync 2 {time(status.dependentDue)}</p>}
-      {status && <p className="muted">รอบอัตโนมัติเริ่ม Sync 2 เมื่อครบ {number.format(status.schedule.offsetMs / 60_000)} นาทีจากเริ่ม Sync 1 และยืนยันผล Sync 1 แล้ว · รอบที่สั่งเองเริ่ม Sync 2 ทันทีหลังยืนยันผล Sync 1</p>}
     </section>
     <section className="sync-panel" aria-labelledby="sync-run-title">
       <div className="sync-heading"><h2 id="sync-run-title">{selected ? 'ผลการซิงก์จากประวัติ' : 'ผลการซิงก์รอบล่าสุด'}</h2>
@@ -202,8 +199,11 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
         {' · '}{run.trigger === 'AUTO' ? 'อัตโนมัติ' : 'สั่งโดย Admin'} · {progress}</span>
         {run.error && <span>{interrupted && 'รอบซิงก์ถูกหยุด · '}<code>{run.error}</code></span>}</div>
         : <p className="muted">ยังไม่มีผลการซิงก์</p>}
-      <Stage title="Sync 1: ฐานข้อมูลโรงงาน → ฐานข้อมูลกลาง" stage={run?.sync1 ?? null} state={stageState(run, 'sync1')} interrupted={interrupted} />
-      <Stage title="Sync 2: ฐานข้อมูลกลาง → ฐานข้อมูลเว็บไซต์" stage={run?.sync2 ?? null} state={stageState(run, 'sync2')} interrupted={interrupted} />
+      {run && run.direct === undefined ? <>
+        <Stage title="Sync 1 เดิม · โรงงาน → ฐานกลาง" stage={run.sync1} state={stageState(run, 'sync1')} interrupted={interrupted} />
+        <Stage title="Sync 2 เดิม · ฐานกลาง → เว็บไซต์" stage={run.sync2} state={stageState(run, 'sync2')} interrupted={interrupted} />
+      </> : <Stage title="ฐานข้อมูลโรงงาน → ฐานข้อมูลเว็บไซต์" stage={run?.direct ?? null}
+        state={stageState(run, 'direct')} interrupted={interrupted} />}
     </section>
     <section className="sync-panel">
       <div className="sync-heading"><h2>ประวัติการซิงก์</h2><span className="muted">เวลา Asia/Bangkok</span></div>

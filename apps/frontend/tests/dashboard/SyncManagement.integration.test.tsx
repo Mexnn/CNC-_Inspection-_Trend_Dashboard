@@ -9,14 +9,14 @@ import type { ConnectivitySnapshot, SyncControlStatus, SyncRun, SyncStage } from
 
 const snapshot = (revision='initial', automatic=false): SyncControlStatus => ({
   revision, automatic, controlsEnabled: true, canRun: !automatic, effective: automatic ? 'RUNNING' : 'OFF',
-  active: null, latest: null, lastAttempt: null, sync1Success: null, sync2Success: null, nextDue: null, dependentDue: null,
-  diagnostic: null, schedule: { intervalMs: 900000, offsetMs: 120000 },
+  active: null, latest: null, lastAttempt: null, sync1Success: null, sync2Success: null, nextDue: null, directSuccess: null,
+  diagnostic: null, schedule: { intervalMs: 900000 },
 });
 const connected = (): ConnectivitySnapshot => {
   const checkedAt = '2026-12-07T06:00:56.123Z';
   const target = { status: 'CONNECTED', reason: null, checkedAt, freshForMs: 120_000,
     lastConfirmed: { status: 'CONNECTED', checkedAt } } as const;
-  return { targets: { factory: target, central: target, website: target }, refreshAfterMs: 60_000 };
+  return { targets: { factory: target, website: target }, refreshAfterMs: 60_000 };
 };
 const history = async () => ({ items: [], page: 1, pageSize: 20, total: 0, audit: [] });
 beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
@@ -30,8 +30,8 @@ test('limits the navigation to Admin and opening the page only reads status, his
   const root = createRoot(host);
   const status: SyncControlStatus = {
     revision: '0e19f499-3e00-4eb4-8b54-bab04dad13bf', automatic: false, controlsEnabled: true, canRun: true, effective: 'OFF',
-    active: null, latest: null, lastAttempt: null, sync1Success: null, sync2Success: null, nextDue: null, dependentDue: null,
-    diagnostic: null, schedule: { intervalMs: 900000, offsetMs: 120000 },
+    active: null, latest: null, lastAttempt: null, sync1Success: null, sync2Success: null, nextDue: null, directSuccess: null,
+    diagnostic: null, schedule: { intervalMs: 900000 },
   };
   const service = {
     connectivity: vi.fn(async () => connected()),
@@ -85,25 +85,24 @@ test('shows current and historical stage results and keeps internal counters and
   const stage:SyncStage={status:'COMPLETE',attempt:at,success:at,elapsedMs:1450,error:null,stations:[{
     station:'BOOM',scanned:12,persisted:9,insert:3,update:1,skip:5,excluded:3,deleteIneligible:1,held:1,reasons:{MODEL_MISSING:3},
   }]};
-  const active:SyncRun={id:'active',trigger:'AUTO',actor:null,phase:'OFFSET',outcome:'RUNNING',startedAt:at,
-    endedAt:null,error:null,sync1:{...stage,stations:stage.stations.map(row=>({...row,excluded:null}))},sync2:null};
-  const partial:SyncRun={...active,id:'partial',phase:'DONE',outcome:'PARTIAL',endedAt:at,
+  const active:SyncRun={id:'active',trigger:'AUTO',actor:null,phase:'DIRECT',outcome:'RUNNING',startedAt:at,
+    endedAt:null,error:null,sync1:null,sync2:null,direct:null};
+  const partial:SyncRun={...active,id:'partial',phase:'DONE',outcome:'PARTIAL',endedAt:at,direct:undefined,sync1:stage,
     sync2:{...stage,status:'FAILED',success:null,error:'SYNC_FIXTURE_FAILED'}};
   const unconfirmed:SyncRun={...partial,id:'unconfirmed',outcome:'FAILED',sync2:{...stage,status:'UNCONFIRMED',success:null}};
   const service={
-    status:vi.fn().mockResolvedValue({...snapshot(),active,effective:'WAITING',canRun:false}),
+    status:vi.fn().mockResolvedValue({...snapshot(),active,effective:'RUNNING',canRun:false}),
     history:vi.fn().mockResolvedValue({items:[partial,unconfirmed],total:2,page:1,pageSize:20,audit:[]}),
     change:vi.fn(),
   };
   const page=await mountOffControl(service);
   try {
     expect(page.host.querySelector('[data-state="OFF"][data-tone="neutral"]')).not.toBeNull();
-    expect(page.host.querySelector('.sync-stage [data-state="WAITING"][data-tone="progress"]')).not.toBeNull();
-    expect(page.host.querySelector('.sync-stage [data-state="COMPLETE"][data-tone="success"]')).not.toBeNull();
+    expect(page.host.querySelector('.sync-stage [data-state="RUNNING"][data-tone="progress"]')).not.toBeNull();
+    expect(page.host.querySelectorAll('.sync-stage')).toHaveLength(1);
     expect(page.host.textContent).toContain('รอบที่รับไว้ยังดำเนินต่อ');
     expect(page.host.textContent).toContain('ทุก 15 นาที');
     expect(page.host.textContent).not.toContain('ไม่ผ่านเงื่อนไข');
-    expect(page.host.textContent).toContain('ระงับการเปลี่ยนแปลงรายการที่เกี่ยวข้อง');
     expect(page.host.textContent).not.toMatch(/ลบตามเงื่อนไข|พักไว้|MODEL_MISSING/);
     const items=page.host.querySelectorAll<HTMLButtonElement>('.sync-history button');
     await act(async()=>items[0].click());

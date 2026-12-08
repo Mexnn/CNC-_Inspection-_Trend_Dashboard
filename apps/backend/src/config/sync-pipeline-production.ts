@@ -1,15 +1,16 @@
 import { statSync } from 'node:fs';
 import { loadDatabaseConfig } from '../../../../config/database-config.mjs';
 import { createReadOnlyClient, probeSql, verifyProbe } from './database-probe.js';
-import { factorySyncPendingFile, openSyncCommitJournal, websiteSyncPendingFile } from './latest-sync-commit.js';
-import { syncFullFactoryStations } from './latest-station-transfer.js';
+import { openSyncCommitJournal, websiteSyncPendingFile } from './latest-sync-commit.js';
+import { readLatestSyncInterval } from './sync-schedule.js';
 import { acquireSyncPipelineLease } from './sync-pipeline-lock.js';
 import { maskedSyncError } from './sync-pipeline.js';
 import type { SyncStage } from './sync-pipeline-state.js';
 import { selectPostgresTransport } from './postgres-connection.js';
 import { websiteVerificationIdentitySQL } from './website-connection-verification.js';
-import { readWebsiteSyncSchedule } from './website-sync-scheduler.js';
-import { loadSyncEvidence } from './sync-evidence.js';
+import { loadDirectSyncEvidence } from './sync-evidence.js';
+import { fullWebsitePlan } from './website-sync-contract.js';
+import { readFactoryForWebsite } from './website-sync-source.js';
 import { canonicalIdentity, syncWebsiteStations } from './website-sync.js';
 
 function stageStatus(report: { status: string; commit: string; readback: string; succeededAt: string | null }): SyncStage['status'] {
@@ -43,48 +44,46 @@ function recordWebsiteSyncStage(report: WebsiteStageReport): SyncStage {
   }) ?? [] };
 }
 
-async function recoverPending(target: 'central' | 'website', path: string) {
+async function recoverPending(path: string) {
   try { statSync(path); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
     throw Error('SYNC_PENDING_UNAVAILABLE', { cause: error });
   }
-  const config = loadDatabaseConfig(target);
-  const reference = target === 'website' ? canonicalIdentity(config) : null;
-  const transport = selectPostgresTransport(target, config.host);
+  const config = loadDatabaseConfig('website');
+  const reference = canonicalIdentity(config);
+  const transport = selectPostgresTransport('website', config.host);
   const db = createReadOnlyClient(config, transport);
   try {
     await db.connect();
     if (verifyProbe(await db.query(probeSql), config, transport) !== 'OK') throw Error('SYNC_PENDING_TARGET_INVALID');
-    if (reference) {
-      const { rows: [identity] } = await db.query(websiteVerificationIdentitySQL);
-      if (identity?.owner !== reference.expectedDatabaseOwner || identity.marker !== reference.expectedDatabaseMarker ||
-        identity.database !== config.database || identity.sessionLogin !== config.login || identity.currentRole !== config.login)
-        throw Error('SYNC_PENDING_TARGET_INVALID');
-    }
+    const { rows: [identity] } = await db.query(websiteVerificationIdentitySQL);
+    if (identity?.owner !== reference.expectedDatabaseOwner || identity.marker !== reference.expectedDatabaseMarker ||
+      identity.database !== config.database || identity.sessionLogin !== config.login || identity.currentRole !== config.login)
+      throw Error('SYNC_PENDING_TARGET_INVALID');
     await openSyncCommitJournal(config, path).reconcile(db.query.bind(db));
   } finally { await db.end(); }
 }
 
-export function prepareProductionSync() {
-  const { factory, central, history, plans } = loadSyncEvidence();
+type SourceRead = Awaited<ReturnType<typeof readFactoryForWebsite>>;
 
-  return { acquire: acquireSyncPipelineLease, schedule: readWebsiteSyncSchedule(),
+export function prepareProductionSync(observeSource?: (read: SourceRead) => void) {
+  const { source, history, plans } = loadDirectSyncEvidence();
+  const factory = loadDatabaseConfig('factory');
+  const website = loadDatabaseConfig('website');
+  if(factory.host===website.host&&factory.port===website.port&&factory.database===website.database)
+    throw Error('DIRECT_TARGETS_NOT_DISTINCT');
+  return { acquire: acquireSyncPipelineLease, schedule: {intervalMs:readLatestSyncInterval()},
     async recover() {
-      await recoverPending('central', factorySyncPendingFile);
-      await recoverPending('website', websiteSyncPendingFile);
+      await recoverPending(websiteSyncPendingFile);
     },
-    async sync1(): Promise<SyncStage> {
-      const report = await syncFullFactoryStations(factory, central, history, { entryPoint: 'factory-sync-scheduler' });
-      return { ...stageMetadata(report), stations: report.stations.map(row => ({
-        station: row.station, scanned: Number(row.sourceRowsRead), persisted: row.persistedRows,
-        insert: row.persistedActions?.inserted ?? 0, update: row.persistedActions?.updated ?? 0,
-        skip: row.persistedActions?.skipped ?? 0, excluded: null, deleteIneligible: 0,
-        held: row.conflicts ?? 0, reasons: {},
-      })) };
-    },
-    async sync2(): Promise<SyncStage> {
-      const report = await syncWebsiteStations({ entryPoint: 'website-sync-scheduler', requireExisting: true, plans });
+    async direct(runId: string): Promise<SyncStage> {
+      const report = await syncWebsiteStations({ runId, entryPoint: 'direct-sync', requireExisting: true, plans:plans.map(fullWebsitePlan),
+        readSource:async selected=>{
+          const read = await readFactoryForWebsite(factory,source,history,selected);
+          observeSource?.(read);
+          return read;
+        } });
       return recordWebsiteSyncStage(report);
     },
   };

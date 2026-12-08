@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { verifyFullSyncInventory } from './historical-backfill-readiness.js';
-import { validateTransferEvidence } from './latest-station-transfer.js';
+import { buildCentralStationPlan } from './central-station-schema.js';
 import { compileWebsiteSyncPlan } from './website-sync-contract.js';
 
 const codeRoot = realpathSync.native(fileURLToPath(new URL('../../../../', import.meta.url)));
@@ -15,13 +15,13 @@ const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const targetName = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/);
 const manifestSchema = z.strictObject({
-  version: z.literal(1),
+  version: z.union([z.literal(1),z.literal(2)]),
   target: targetName,
-  entries: z.array(z.strictObject({ role: z.enum(roles), sha256: digest })).length(roles.length),
+  entries: z.array(z.strictObject({ role: z.enum(roles), sha256: digest })).min(roles.length-1).max(roles.length),
 });
 
 type Enrollment = { directory?: string; manifestSha256?: string; target?: string };
-type EvidencePins = { factory?: string; central?: string; inventory?: string; mapping: string; columns: string };
+type EvidencePins = { factory?: string; inventory?: string; mapping: string; columns: string };
 const approvedPins: EvidencePins = {
   mapping: 'e66c0fc6694f28bc4bc115482f1f0d0aea2d380d6ae04ce9ccdccdc321c8fbe1',
   columns: '6ca99735ceb6e05605886c5e1b9997615bb7a102f6d7a637f1441fd7a8099c24',
@@ -66,7 +66,7 @@ function readEvidenceFile(path: string, limit: number) {
   }
 }
 
-export function compileSyncEvidence(enrollment: Enrollment, pins: EvidencePins = approvedPins) {
+function readSyncEvidence(enrollment: Enrollment, pins: EvidencePins) {
   const { directory, manifestSha256, target } = enrollment;
   requireEvidence(directory && isAbsolute(directory) && digest.safeParse(manifestSha256).success &&
     targetName.safeParse(target).success, 'CONFIG_REQUIRED');
@@ -81,28 +81,37 @@ export function compileSyncEvidence(enrollment: Enrollment, pins: EvidencePins =
   const parsed = manifestSchema.safeParse(json);
   requireEvidence(parsed.success && parsed.data.target === target, 'MANIFEST_INVALID');
   const entries = new Map(parsed.data.entries.map(({ role, sha256 }) => [role, sha256]));
-  requireEvidence(entries.size === roles.length, 'MANIFEST_INVALID');
+  const manifestRoles=parsed.data.version===1?roles:roles.filter(role=>role!=='central-schema');
+  requireEvidence(entries.size===parsed.data.entries.length&&entries.size===manifestRoles.length&&
+    manifestRoles.every(role=>entries.has(role)), 'MANIFEST_INVALID');
 
-  const artifacts = new Map(roles.map(role => {
+  const artifacts = new Map(manifestRoles.filter(role=>role!=='central-schema').map(role => {
     const bytes = readEvidenceFile(join(root, role + '.json'), 8 * 1024 * 1024);
     requireEvidence(sha256(bytes) === entries.get(role), 'ARTIFACT_DIGEST');
     return [role, bytes];
   }));
   const bytes = (role: typeof roles[number]) => artifacts.get(role)!;
   const factory = bytes('factory-latest');
-  const central = bytes('central-schema');
   const history = verifyFullSyncInventory(bytes('factory-inventory'), bytes('discovery-verification'), pins.inventory);
-  validateTransferEvidence(factory, central, pins);
   const mapping = bytes('check-sheet-mapping'), columns = bytes('latest-columns');
   requireEvidence(sha256(mapping) === pins.mapping && sha256(columns) === pins.columns, 'MAPPING_DRIFT');
   const plans = compileWebsiteSyncPlan(factory, mapping, columns, pins.factory);
-  return { factory, central, history, plans };
+  return { factory, history, plans };
 }
 
-export function loadSyncEvidence() {
-  return compileSyncEvidence({
+function environmentEnrollment() {
+  return {
     directory: process.env.CNC_SYNC_EVIDENCE_DIR,
     manifestSha256: process.env.CNC_SYNC_EVIDENCE_MANIFEST_SHA256,
     target: process.env.CNC_SYNC_EVIDENCE_TARGET,
-  });
+  };
+}
+
+export function compileDirectSyncEvidence(enrollment: Enrollment,pins:EvidencePins=approvedPins){
+  const {factory,history,plans}=readSyncEvidence(enrollment,pins);
+  return {source:buildCentralStationPlan(factory,pins.factory),history,plans};
+}
+
+export function loadDirectSyncEvidence(){
+  return compileDirectSyncEvidence(environmentEnrollment());
 }

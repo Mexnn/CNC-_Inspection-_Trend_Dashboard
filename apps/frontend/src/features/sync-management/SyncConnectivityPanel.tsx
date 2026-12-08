@@ -1,14 +1,13 @@
-import { ArrowRight, Database, Factory, Globe } from 'lucide-react';
+import { ArrowRight, Factory, Globe } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ApiError } from '../../lib/account-service';
 import type { ConnectivitySnapshot, syncManagementService } from './sync-management-service';
 import { formatSyncTime } from './sync-management-time';
 
 const intervalMs = 60_000;
-const names = { factory: 'ฐานโรงงาน', central: 'ฐานกลาง', website: 'ฐานเว็บไซต์' };
-const targets = ['factory', 'central', 'website'] as const;
-const pairs = [['factory', 'central'], ['central', 'website']] as const;
-const icons = { factory: Factory, central: Database, website: Globe };
+const names = { factory: 'ฐานโรงงาน', website: 'ฐานเว็บไซต์' };
+const targets = ['factory', 'website'] as const;
+const icons = { factory: Factory, website: Globe };
 const reasons = {
   CONNECTION_FAILED: 'เปิดการเชื่อมต่อไม่สำเร็จ', ACCESS_DENIED: 'ฐานข้อมูลปฏิเสธสิทธิ์',
   VERIFICATION_FAILED: 'ตรวจสอบการเชื่อมต่อไม่ผ่าน', TIMEOUT: 'ตรวจสอบเกินเวลาที่กำหนด',
@@ -43,7 +42,7 @@ export function SyncConnectivityPanel({ load, onExpired }: {
           return { ...target, status: 'UNKNOWN', reason: 'STALE', freshForMs: 0 };
         return target;
       }
-      setView({ targets: source ? { factory: current(source.factory), central: current(source.central), website: current(source.website) } : null,
+      setView({ targets: source ? { factory: current(source.factory), website: current(source.website) } : null,
         checking: request !== null, unavailable });
       if (source && !unavailable && visible()) {
         const remaining = targets.map(name => source[name].freshForMs - age).filter(ms => ms > 0);
@@ -121,28 +120,25 @@ export function SyncConnectivityPanel({ load, onExpired }: {
       })}
     </div>
     <div className="sync-connectivity-links" role="status" aria-atomic="true">
-      {pairs.map(([left, right]) => {
-        const endpoints = [left, right];
-        const failure = endpoints.some(name => view.targets?.[name].status === 'DISCONNECTED');
-        const connected = endpoints.every(name => view.targets?.[name].status === 'CONNECTED');
+      {targets.map(name => {
+        const result = view.targets?.[name];
+        const previous = result?.status === 'UNKNOWN' ? result.lastConfirmed : null;
+        const failure = result?.status === 'DISCONNECTED';
+        const connected = result?.status === 'CONNECTED';
         const checking = view.checking && !failure && !connected;
         const label = failure ? 'เชื่อมต่อไม่ได้' : connected ? 'เชื่อมต่อได้' : checking ? 'กำลังตรวจสอบ' : 'ยังยืนยันไม่ได้';
         const tone = failure ? 'failure' : connected ? 'success' : checking ? 'progress' : 'warning';
-        return <div className="sync-connectivity-link" key={left}>
-          <div className="sync-heading"><h3>{names[left]} ↔ {names[right]}</h3>
+        return <div className="sync-connectivity-link" key={name}>
+          <div className="sync-heading"><h3>{names[name]}</h3>
             <span className="status-badge sync-badge" data-tone={tone}>{label}</span></div>
-          <ul>{endpoints.map(name => {
-            const result = view.targets?.[name];
-            const previous = result?.status === 'UNKNOWN' ? result.lastConfirmed : null;
-            return <li key={name}>
-              {names[name]} · ตรวจสอบล่าสุด {formatSyncTime(result?.checkedAt)}
+          <ul><li>
+              ตรวจสอบล่าสุด {formatSyncTime(result?.checkedAt)}
               {result?.reason && <> · {reasons[result.reason]}</>}
               {!result && view.unavailable && <> · {reasons.UNAVAILABLE}</>}
               {previous && <span className="sync-connectivity-previous">
                 ผลที่ยืนยันก่อนหน้า {previous.status === 'CONNECTED' ? 'เชื่อมต่อได้' : 'เชื่อมต่อไม่ได้'} · {formatSyncTime(previous.checkedAt)}
               </span>}
-            </li>;
-          })}</ul>
+            </li></ul>
         </div>;
       })}
     </div>

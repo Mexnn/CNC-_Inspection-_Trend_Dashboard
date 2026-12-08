@@ -18,12 +18,7 @@
     "db:probe": "tsx src/commands/probe-database.ts",
     "db:factory-latest": "tsx src/commands/read-factory-latest.ts",
     "db:factory-history": "tsx src/commands/inventory-factory-history.ts",
-    "db:central-schema": "tsx src/commands/create-central-schema.ts",
-    "db:transfer-latest": "tsx src/commands/transfer-latest-stations.ts",
-    "db:sync-latest": "tsx src/commands/sync-latest-stations.ts",
-    "db:sync-full": "tsx src/commands/sync-full-factory.ts",
-    "db:backfill-history": "tsx src/commands/backfill-factory-history.ts",
-    "db:sync-website": "tsx src/commands/sync-website.ts"
+    "db:sync-direct": "tsx src/commands/sync-direct.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",

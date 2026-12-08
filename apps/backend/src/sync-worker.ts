@@ -4,7 +4,7 @@ import { prepareProductionSync } from './config/sync-pipeline-production.js';
 import { acquireSyncWorkerOwnership } from './config/sync-pipeline-lock.js';
 import { openSyncSettings, syncActorValid } from './config/sync-pipeline-state.js';
 import { maskedSyncError } from './config/sync-pipeline.js';
-import { startCoordinatedSyncSchedulers } from './config/website-sync-scheduler.js';
+import { startCoordinatedSyncSchedulers } from './config/sync-pipeline.js';
 import type { SyncWorkerRequest, SyncWorkerUpdate } from './managed-sync-worker.js';
 
 function send(message: SyncWorkerUpdate) {

@@ -16,7 +16,7 @@ npm run build
 npm run config:local -- init
 ```
 
-Use `init` for a checkout without a private `.env`. Fill the canonical file with the DBA-approved connection settings. Configure the Website target for Website startup, and supply the complete Factory READ ONLY and Central connections for Sync. Keep `FACTORY_SYNC_ENABLED=false` in the file. The separately managed Admin control governs automatic Sync and starts OFF on a fresh installation. Use the approved ingress and TLS policy for the machine.
+Use `init` for a checkout without a private `.env`. Fill the canonical file with the DBA-approved connection settings. Configure the Website target for Website startup, and supply the complete Factory READ ONLY connection for Direct Sync. Keep `FACTORY_SYNC_ENABLED=false` in the file. The separately managed Admin control governs automatic Sync and starts OFF on a fresh installation. Use the approved ingress and TLS policy for the machine.
 
 Before the first Website start, obtain the approved database owner and marker independently of the connection and provision the protected shared login password file. With the application identity, enroll the Website target using an absolute path to that file:
 
@@ -25,11 +25,11 @@ npm run config:local -- enroll --owner "<approved owner>" --marker "<approved ma
 npm run check:website --workspace=apps/backend
 ```
 
-Enrollment writes the private authentication and target state under `Code/.secrets/`. The check validates configuration and reports admission HOLD. Install or restore the approved PostgreSQL databases, schemas, roles and grants separately. Sync 1 needs the approved Central station tables. The managed and manual Sync 2 paths require the Website station tables to already match the runtime contract. Use the DBA-approved procedure for that target. The repository's historical SQL is kept for release and checksum reference.
+Enrollment writes the private authentication and target state under `Code/.secrets/`. The check validates configuration and reports admission HOLD. Install or restore the approved Website PostgreSQL database, roles and full `public.center`, `public.arm`, and `public.boom` schemas separately using the DBA-approved procedure. They must match the verified latest-aligned station schema. For existing two-stage installations see the [upgrade procedure](apps/backend/README.md#upgrade-an-existing-two-stage-installation).
 
 First-time enrollment supports the literal-loopback Website route. The runtime also accepts a previously approved DNS/TLS target with `sslmode=verify-full` in its enrolled state. The current `enroll` CLI does not set the TLS query option for a fresh remote target. For a fresh DNS/TLS installation, use a reviewed provisioning path that records the approved verify-full policy. Keep the normal connection checks and preserve an existing approved state through the documented migration path.
 
-Provision the [private Sync evidence](#private-sync-evidence) for both Sync directions before starting the Website. After the approved database, private state, build and ingress are ready, start the tracked launcher from the same installation environment with `npm run start:website`. The `system_Launcher` Windows wrappers are optional site conveniences supplied by the installer. Have the Windows administrator provision the PostgreSQL prerequisite and any site service or startup task separately.
+Provision the [private Sync evidence](#private-sync-evidence) for Direct Sync before starting the Website. After the approved database, private state, build and ingress are ready, start the tracked launcher from the same installation environment with `npm run start:website`. The `system_Launcher` Windows wrappers are optional site conveniences supplied by the installer. Have the Windows administrator provision the PostgreSQL prerequisite and any site service or startup task separately.
 
 ## Normal Website startup (no development mode)
 
@@ -41,7 +41,7 @@ On the current Windows installation, the existing Windows Startup shortcut runs 
 
 ## Private Sync evidence
 
-Supply the following values in the trusted installation process environment used by the managed Sync worker and the manual Website Sync command. Source the expected SHA-256 and target from installation settings approved independently of the evidence directory.
+Supply the following values in the trusted installation process environment used by the managed Sync worker and the offline Direct Sync command. Source the expected SHA-256 and target from installation settings approved independently of the evidence directory.
 
 | Setting | Value |
 | --- | --- |
@@ -49,22 +49,16 @@ Supply the following values in the trusted installation process environment used
 | `CNC_SYNC_EVIDENCE_MANIFEST_SHA256` | Approved lowercase SHA-256 of the exact `manifest.json` file bytes |
 | `CNC_SYNC_EVIDENCE_TARGET` | Approved installation identifier that matches the manifest target |
 
-In format version 1, `manifest.json` contains `version: 1`, `target`, and `entries` with one `{ role, sha256 }` entry for each of `factory-latest`, `central-schema`, `factory-inventory`, `discovery-verification`, `check-sheet-mapping`, and `latest-columns`. The filename for each entry is `<role>.json`. Retain the exact approved receipt and mapping bytes. The loader accepts regular files at canonical paths, with a 16 KiB limit for the manifest and 8 MiB per artifact.
+In format version 2, `manifest.json` contains `version: 2`, `target`, and one `{ role, sha256 }` entry for each of `factory-latest`, `factory-inventory`, `discovery-verification`, `check-sheet-mapping`, and `latest-columns`. Put the approved exact bytes in `<role>.json`. Version 1 manifests remain compatible with existing enrollment. Their historical `central-schema` entry is no longer used for Direct Sync. The canonical regular-file limits are 16 KiB for the manifest and 8 MiB per artifact.
 
-Give the worker read access and restrict writes to the approved installers. Keep the bundle and trusted enrollment values in their respective private locations. The managed worker and the manual Website Sync command verify the bundle before acquiring an ownership or database lease. The worker retains the validated evidence for its lifetime. Install updates into a separate versioned directory, approve the new enrollment together, and restart the worker only in its authorized window.
-
-### Provision evidence for an installation
-
-Obtain the six approved artifacts through the owner's controlled evidence channel. The first four preserve the approved Factory read, Central schema, inventory and verification inputs for Sync 1. The final two preserve the approved mapping and latest columns for Sync 2. Put them in the private directory under their role filenames and use the manifest with the approved installation target. Maintain the original bytes so the release pins and receipt relationships still validate. Approve the expected manifest SHA-256 and target through installation settings kept separate from the bundle.
-
-The repository includes the manifest loader and validation. The approved installer supplies the bundle and its trusted values per machine. Put those values in the process environment of the launcher, service or manual command so the managed child inherits them. Keep the bundle outside the checkout, outside Project HUB and outside any served directory. Use a versioned directory and compare its manifest to the independently supplied SHA-256 before starting. The managed worker and manual Sync 2 command stop on absent or invalid evidence. For the separate manual Sync 1 and historical backfill commands, pass the four private artifact paths as described in the [Backend guide](apps/backend/README.md).
+Give the worker read access and restrict writes to the approved installer. Supply the expected manifest SHA-256 and target independently in the process environment of the launcher, service or offline command. Keep the evidence outside the checkout, Project HUB and served directories. The worker validates it before taking a lease and uses it for its lifetime.
 
 ## Initialize or migrate local configuration
 
 Run these commands from `Code/` with the account that will run the application.
 
 - For an existing installation with `DATABASE_URL` and approved owner/marker settings, run `npm run config:local -- migrate`. It keeps the existing username, password, connection options, JWT/CSRF keys, issuer, audience, login password file and network settings. It stores the original environment in a protected rollback file before replacing `.env`.
-- Use `.env.example` as the layout for the three approved Factory READ ONLY, Central and Website connections. Enter database passwords as their raw values. Use quotes for whitespace or `#`, or a JSON string for mixed punctuation and escaped quotes in an enrolled file. The schedule defaults are 15 minutes between automatic runs and two minutes before dependent Sync 2.
+- Use `.env.example` as the layout for the Factory READ ONLY and Website connections. Enter database passwords as their raw values. Use quotes for whitespace or `#`, or a JSON string for mixed punctuation and escaped quotes in an enrolled file. The schedule defaults are 15 minutes between automatic runs.
 - Get the expected owner and nonempty database marker from the authorized database administrator, independently of the application connection. Provide an existing absolute path to the protected shared login password file. Run `npm run config:local -- enroll --owner "<approved owner>" --marker "<approved marker>" --login-file "<absolute private password file>"`. This records the approved Website endpoint/database/user and generates the authentication keys once. Backend and Worker check the actual database identity at startup. To change the Website endpoint, database or login, stop the services, enter the approved values in `.env`, then run `npm run config:local -- approve-target --owner "<approved owner>" --marker "<approved marker>"`. This keeps the existing auth state and backs up the previous pin. Add `--login-file "<new absolute path>"` when the existing password file has been copied to a different location and both copies are available for verification.
 - Keep `.env`, `.secrets/<env filename>.phase00.json`, the private shared password file and the migration backup out of Git. Back them up privately and preserve their permissions when moving machines. Restore the original state if it is missing or unreadable. Do not clear it to retry startup. Stop the local services before rollback and restore the protected `.secrets/<env filename>.phase00.json.legacy.env` to `.env` without weakening its access permissions. Retain the state and backup until the rollback is verified. No database rollback is needed for these file changes.
 - Normal Website startup accepts only canonical Code/.env. Explicit alternative files are restricted to separate reviewed administration/test tooling, never a normal runtime fallback.
@@ -105,7 +99,7 @@ The three-station Website and Sync acceptance records and current gates are in
 Website schema, runtime evidence and launch settings before go-live. The
 Center draft below is retained as historical design evidence.
 
-1. Follow the separately approved Factory, Central, and Website phases in the
+1. Follow the separately approved Factory and Website phases in the
    current HUB before any data integration or migration. Factory remains read
    only and Website checks the approved target and session identity.
 2. `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`,

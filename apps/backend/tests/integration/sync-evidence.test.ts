@@ -4,27 +4,27 @@ import { unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { compileSyncEvidence } from '../../src/config/sync-evidence.js';
+import { compileDirectSyncEvidence } from '../../src/config/sync-evidence.js';
 import { makeSyncEvidenceFixture } from '../harness/sync-evidence-fixture.js';
 
 test('compiles synthetic evidence for all stations with separately supplied fixture pins', t => {
   const fixture = makeSyncEvidenceFixture();
   t.after(fixture.close);
   const { enrollment, pins } = fixture.write();
-  const { plans } = compileSyncEvidence(enrollment, pins);
+  const { plans } = compileDirectSyncEvidence(enrollment, pins);
   assert.deepEqual(plans.map(plan => [plan.station, plan.columns.length, plan.points.length]),
     [['CENTER', 36, 14], ['ARM', 79, 35], ['BOOM', 54, 22]]);
-  assert.throws(() => compileSyncEvidence(enrollment), /INVENTORY_EVIDENCE_MISMATCH/);
+  assert.throws(() => compileDirectSyncEvidence(enrollment), /INVENTORY_EVIDENCE_MISMATCH/);
 });
 
 test('requires externally supplied trust and refuses a different target, version or manifest digest', t => {
   const fixture = makeSyncEvidenceFixture();
   t.after(fixture.close);
   const { enrollment, pins } = fixture.write();
-  assert.throws(() => compileSyncEvidence({ directory: fixture.directory }, pins), /CONFIG_REQUIRED/);
-  assert.throws(() => compileSyncEvidence({ ...enrollment, target: 'different-instance' }, pins), /MANIFEST_INVALID/);
-  assert.throws(() => compileSyncEvidence({ ...enrollment, manifestSha256: 'f'.repeat(64) }, pins), /MANIFEST_DIGEST/);
-  assert.throws(() => compileSyncEvidence(fixture.write(2).enrollment, pins), /MANIFEST_INVALID/);
+  assert.throws(() => compileDirectSyncEvidence({ directory: fixture.directory }, pins), /CONFIG_REQUIRED/);
+  assert.throws(() => compileDirectSyncEvidence({ ...enrollment, target: 'different-instance' }, pins), /MANIFEST_INVALID/);
+  assert.throws(() => compileDirectSyncEvidence({ ...enrollment, manifestSha256: 'f'.repeat(64) }, pins), /MANIFEST_DIGEST/);
+  assert.throws(() => compileDirectSyncEvidence(fixture.write(2).enrollment, pins), /MANIFEST_INVALID/);
 });
 
 test('refuses changed or missing artifacts even with a trusted manifest', t => {
@@ -32,9 +32,9 @@ test('refuses changed or missing artifacts even with a trusted manifest', t => {
   t.after(fixture.close);
   const { enrollment, pins } = fixture.write();
   writeFileSync(join(fixture.directory, 'latest-columns.json'), '{}');
-  assert.throws(() => compileSyncEvidence(enrollment, pins), /ARTIFACT_DIGEST/);
+  assert.throws(() => compileDirectSyncEvidence(enrollment, pins), /ARTIFACT_DIGEST/);
   unlinkSync(join(fixture.directory, 'latest-columns.json'));
-  assert.throws(() => compileSyncEvidence(enrollment, pins), /FILE_REFUSED/);
+  assert.throws(() => compileDirectSyncEvidence(enrollment, pins), /FILE_REFUSED/);
 });
 
 test('refuses a bundle in the checkout and an unexpected release mapping digest', t => {
@@ -42,8 +42,8 @@ test('refuses a bundle in the checkout and an unexpected release mapping digest'
   t.after(fixture.close);
   const { enrollment, pins } = fixture.write();
   const directory = fileURLToPath(new URL('../../../../', import.meta.url));
-  assert.throws(() => compileSyncEvidence({ ...enrollment, directory }, pins), /DIRECTORY_REFUSED/);
-  assert.throws(() => compileSyncEvidence(enrollment, { ...pins, mapping: 'f'.repeat(64) }), /MAPPING_DRIFT/);
+  assert.throws(() => compileDirectSyncEvidence({ ...enrollment, directory }, pins), /DIRECTORY_REFUSED/);
+  assert.throws(() => compileDirectSyncEvidence(enrollment, { ...pins, mapping: 'f'.repeat(64) }), /MAPPING_DRIFT/);
 });
 
 test('checks the linked receipts and point bindings even when each artifact digest matches', t => {
@@ -51,13 +51,11 @@ test('checks the linked receipts and point bindings even when each artifact dige
   t.after(fixture.close);
   const assertRefusal = (code: RegExp) => {
     const { enrollment, pins } = fixture.write();
-    assert.throws(() => compileSyncEvidence(enrollment, pins), code);
+    assert.throws(() => compileDirectSyncEvidence(enrollment, pins), code);
   };
-  const central = fixture.input['central-schema'];
-  const originalCentralDigest = central.sourceReceiptSha256;
-  central.sourceReceiptSha256 = 'f'.repeat(64);
-  assertRefusal(/SEC533_RECEIPT_INVALID/);
-  central.sourceReceiptSha256 = originalCentralDigest;
+  const {enrollment,pins}=fixture.write();
+  unlinkSync(join(fixture.directory,'central-schema.json'));
+  assert.equal(compileDirectSyncEvidence(enrollment,pins).plans.length,3);
   const discovery = fixture.input['discovery-verification'];
   const originalInventoryDigest = discovery.receiptSha256;
   discovery.receiptSha256 = 'f'.repeat(64);
@@ -92,7 +90,7 @@ test('the manual entrypoint rejects missing and bad evidence before configuratio
       CNC_SYNC_EVIDENCE_MANIFEST_SHA256: 'f'.repeat(64) }, 'WEBSITE_SYNC_EVIDENCE_MANIFEST_DIGEST'],
   ];
   for (const [env, error] of cases) {
-    const result = spawnSync(process.execPath, [...nodeArgs, 'src/commands/sync-website.ts', '--sync-approved-website'],
+    const result = spawnSync(process.execPath, [...nodeArgs, 'src/commands/sync-direct.ts', '--sync-approved-direct'],
       { cwd: backend, env: childEnv(env), encoding: 'utf8', timeout: 12_000 });
     assert.ifError(result.error);
     assert.equal(result.status, 1);
