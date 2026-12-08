@@ -34,7 +34,8 @@ export function createWebsiteDashboardReadiness(database:ReadDatabase){
     `,[]);
     for(const [station,profile] of Object.entries(registry)){
       const columns=rows.filter(row=>row.station===station);
-      if(columns.length!==profile.columns.length||profile.columns.some(name=>{
+      // Station tables carry the full mapped data. The dashboard only needs its own projection.
+      if(profile.columns.some(name=>{
         const type=name==='rep_top_id'?'integer':name.endsWith('_t')?'text':
           name.endsWith('_n')?'numeric(19,10)':'timestamp without time zone';
         return !columns.some(column=>column.name===name&&column.type===type&&column.readable);

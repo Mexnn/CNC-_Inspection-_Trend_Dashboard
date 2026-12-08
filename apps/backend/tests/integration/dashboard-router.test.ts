@@ -5,6 +5,21 @@ import type {AddressInfo} from 'node:net';
 import {createApp} from '../../src/app.js';
 import {dashboardRouter} from '../../src/modules/dashboard/router.js';
 import {createAccessToken} from '../../src/modules/auth/security.js';
+import {createWebsiteDashboardReadiness} from '../../src/config/website-dashboard-read-only.js';
+import {registry} from '../../src/modules/dashboard/point-registry.js';
+
+it('accepts full station tables while enforcing types and access for the dashboard projection',async()=>{
+ const columns=Object.entries(registry).flatMap(([station,profile])=>profile.columns.map(name=>({
+  station,name,readable:true,type:name==='rep_top_id'?'integer':name.endsWith('_t')?'text':
+   name.endsWith('_n')?'numeric(19,10)':'timestamp without time zone',
+ })));
+ columns.push(...Object.keys(registry).map(station=>({station,name:'def_top_id',type:'integer',readable:false})));
+ const readiness=()=>createWebsiteDashboardReadiness({async query<T extends object>(){return columns as unknown as T[];}});
+ await readiness()();
+ columns[0].readable=false;
+ await assert.rejects(readiness(),/DASHBOARD_WEBSITE_SCHEMA_UNAVAILABLE/);
+});
+
 it('protects dashboard routes and validates section/calendar/point boundaries',async()=>{
  const config={accessSecret:'a'.repeat(64),issuer:'test',audience:'test'};
  let active=true,fail=false;
