@@ -1,99 +1,121 @@
-import { useId } from 'react';
-import { analyzeDistribution, verifiedCenterNominal, VISUAL_SD_FLOOR_RATIO } from './distribution-math';
-import type { MeasurementSample, DistributionPlot } from './distribution-math';
+import { analyzeDistribution } from './distribution-math';
+import type { DistributionAnalysis } from './distribution-math';
+import type { DistributionVehicle, MeasurementSample } from './distribution-types';
 
-const format=(value:number)=>value.toFixed(4);
-const W=470,H=274,L=28,R=442,B=216,TOP=72,MID=(L+R)/2;
-const curveColor='#2563a6';
+const width = 470;
+const height = 208;
+const left = 34;
+const right = 436;
+const top = 18;
+const baseline = 168;
+const numberFormat = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 15, useGrouping: false });
+const percentFormat = new Intl.NumberFormat('th-TH', { style: 'percent', maximumFractionDigits: 1 });
+const sourceValue = (value: string) => value.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
 
-function ReferenceCurve({analysis,label}:{analysis:DistributionPlot;label:string}){
- const id=useId().replace(/:/g,'');
- const {domain:[lo,hi],visualCurve,min,max,mean,visualSd,n,belowMin,aboveMax,unit}=analysis;
- // Shared honest linear scale; labels can move independently to prevent collisions.
- const px=(value:number)=>L+(value-lo)/(hi-lo)*(R-L);
- const minX=px(min),maxX=px(max),meanX=px(mean);
- const meanVisible=mean>=min&&mean<=max;
- const peak=1/(visualSd*Math.sqrt(2*Math.PI));
- const py=(density:number)=>B-density/peak*136;
- const line=visualCurve.map(({x,y},i)=>`${i?'L':'M'}${px(x).toFixed(2)} ${py(y).toFixed(2)}`).join(' ');
- const area=line?`${line} L ${maxX} ${B} L ${minX} ${B} Z`:'';
- const meanLabelX=Math.max(minX+22,Math.min(maxX-22,meanX));
- const markers=[
-  {key:'MIN',value:min,x:minX,color:'#926b0c',bg:'#fff8e6'},
-  {key:'MAX',value:max,x:maxX,color:'#b91c1c',bg:'#fff1f2'},
- ] as const;
- return <>
-  <svg className="curve" data-chart-mode="linear-spec-midpoint"
-   data-x-start={lo} data-x-end={hi} data-clip-min={min} data-clip-max={max}
-   data-visual-sd={visualSd} data-sample-sd={analysis.sd}
-   data-actual-count={n} data-below-min={belowMin} data-above-max={aboveMax}
-   viewBox={`0 0 ${W} ${H}`} role="img"
-   aria-label={`ภาพแนวโน้มการกระจาย ${label}, MIN ${format(min)}, MAX ${format(max)}, Mean ${format(mean)}${unit?' '+unit:''}, N ${n}`}>
-   <defs><clipPath id={id}><rect x={minX} y={TOP} width={maxX-minX} height={B-TOP}/></clipPath></defs>
-   <line x1={minX} x2={maxX} y1={B} y2={B} stroke="#94a3b8" strokeWidth="1"/>
-   <g className="pc-ref-lines">
-    {markers.map(m=><g key={m.key}>
-     <line className="pc-spec-line" data-ref={m.key} data-value={m.value}
-      x1={m.x} x2={m.x} data-guide-mode="linear" y1={TOP} y2={B}
-      stroke={m.color} strokeOpacity=".45" strokeWidth="1" strokeDasharray="4 5"/>
-     <rect x={m.x-28} y={5} width={56} height={25} rx={7}
-      fill={m.bg}/>
-     <text x={m.x} y={22} textAnchor="middle" fill={m.color}
-      fontSize="11.5" fontWeight="700">{m.key}</text>
-     <text x={m.x} y={B+27} textAnchor="middle" className="pc-ref-number">{format(m.value)}</text>
-    </g>)}
-   </g>
-   <g clipPath={`url(#${id})`}>
-    {line&&<><path d={area} fill={curveColor} fillOpacity=".12"/>
-     <path className="pc-fitted-curve" d={line}
-      stroke={curveColor} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" fill="none"/>
-    </>}
-   </g>
-   <g className="pc-mean-reference">
-    <line className="pc-mean-line" data-mean-value={mean} data-mean-x={meanX}
-     x1={meanX} x2={meanX} y1={TOP} y2={B}
-     stroke="#8b5cf6" strokeWidth="1.6" strokeDasharray="5 4" clipPath={`url(#${id})`}/>
-    <rect x={meanLabelX-62} y={39} width={124} height={24} rx={7} fill="#f3efff"/>
-    <text x={meanLabelX} y={55} textAnchor="middle" fill="#6d28d9" fontSize="11" fontWeight="700">
-     {!meanVisible?(mean<min?'← ':'→ '):''}Mean {format(mean)}
-    </text>
-   </g>
-   <text x={MID} y={H-7} textAnchor="middle" fontSize="11" fill="#64748b">ค่าการวัด{unit?` (${unit})`:''}</text>
-  </svg>
-  {!meanVisible&&<p className="pc-mean-outside" role="status">Mean {format(mean)} อยู่นอกช่วง {mean<min?'MIN':'MAX'}</p>}
- </>;
+const labels = {
+  min: 'เอนเอียงทาง MIN',
+  middle: 'กระจายอยู่ช่วงกลาง',
+  max: 'เอนเอียงทาง MAX',
+  tie: 'ไม่พบฝั่งเด่นชัด',
+};
+const issues = {
+  cohort: 'ยืนยันชุดรถกับข้อมูลจุดตรวจไม่ได้',
+  mixed: 'รถชุดนี้มี MIN/MAX หรือหน่วยต่างกัน จึงสรุปการกระจายร่วมกันไม่ได้',
+  empty: 'ไม่มีข้อมูลที่ยืนยันค่า หน่วย และผลตรวจสำหรับแบ่งช่วงได้',
+  plot: 'ความละเอียดของค่าชุดนี้เกินช่วงที่กราฟรองรับ',
+};
+const categories = [
+  ['minSide', 'ช่วงใกล้ MIN'],
+  ['middle', 'ช่วงกลาง'],
+  ['maxSide', 'ช่วงใกล้ MAX'],
+  ['belowMin', 'ต่ำกว่า MIN (NG)'],
+  ['aboveMax', 'สูงกว่า MAX (NG)'],
+] as const;
+
+function DensityPlot({ plot, label, count }: {
+  plot: NonNullable<DistributionAnalysis['plot']>;
+  label: string;
+  count: number;
+}) {
+  const [start, end] = plot.domain;
+  const px = (offset: number) => left + (offset - start) / (end - start) * (right - left);
+  const guides = [
+    { key: 'MIN', position: 0, value: plot.min },
+    { key: 'MAX', position: plot.width, value: plot.max },
+  ] as const;
+  const ticks = [start, start + (end - start) / 2, end];
+  const points = plot.kind === 'density' ? plot.points : [];
+  const peak = Math.max(...points.map(({ y }) => y));
+  const path = points.map(({ x, y }, i) =>
+    `${i ? 'L' : 'M'}${px(x).toFixed(4)} ${(baseline - y / peak * (baseline - top - 5)).toFixed(4)}`,
+  ).join(' ');
+  const description = plot.kind === 'density' ? 'ความหนาแน่นเชิงพรรณนา' : `ค่าที่วัดได้ ${plot.value}`;
+
+  return <figure className="pc-density-figure">
+    <figcaption>
+      <span>{plot.kind === 'density' ? 'ความหนาแน่นเชิงพรรณนา' :
+        `ค่าที่วัดได้ ${plot.value} mm${count > 1 ? ' เท่ากันทุกคัน' : ''}`}</span>
+      <span className="pc-guide-key">
+        {guides.map(({ key, value }) => <span key={key} data-ref={key}>{key} {sourceValue(value)} mm</span>)}
+      </span>
+    </figcaption>
+    <svg className="curve pc-density" viewBox={`0 0 ${width} ${height}`} role="img"
+      aria-label={`${description} ${label}, MIN ${plot.min}, MAX ${plot.max} mm, N ${count}`}
+      data-chart-mode={plot.kind} data-actual-count={count}>
+      <line className="pc-axis-line" x1={left} x2={right} y1={baseline} y2={baseline}/>
+      {guides.map(({ key, position, value }) => <line key={key} className="pc-spec-line" data-ref={key}
+        data-value={value} x1={px(position)} x2={px(position)} y1={top} y2={baseline}/>)}
+      {ticks.map((tick, i) => <g key={i} className="pc-axis-tick">
+        <line x1={px(tick)} x2={px(tick)} y1={baseline} y2={baseline + 5}/>
+        <text x={px(tick)} y={baseline + 23} textAnchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}>
+          {numberFormat.format(plot.origin + tick)}{i === 2 ? ' mm' : ''}
+        </text>
+      </g>)}
+      {plot.kind === 'point'
+        ? <circle className="pc-density-point" cx={px(plot.x)} cy={baseline} r={4}/>
+        : <path className="pc-density-path" d={path}/>}
+    </svg>
+  </figure>;
 }
 
-export function DistributionCurve({label,samples,cohort,section}:{label:string;samples:MeasurementSample[];cohort:string[];section?:'center'|'arm'|'boom'}){
- const analysis=analyzeDistribution(samples,cohort,section);
- const firstSample=samples[0];
- const firstInterpretationVerified=section==='center'&&firstSample&&firstSample.min!==null&&firstSample.max!==null&&
-  verifiedCenterNominal(firstSample,Number(firstSample.min),Number(firstSample.max))!==null;
- const calculable=analysis.status==='ready'||analysis.status==='zero_sd';
- return <article className="chart-card" data-axis={label}>
-  <div className="chart-header"><div><h3>กราฟการกระจาย — {label}</h3>
-   <p>ใช้ข้อมูลที่ยืนยันได้ {analysis.n} จาก {cohort.length} คันล่าสุด</p></div></div>
-  {calculable?<ReferenceCurve label={label} analysis={analysis}/>:
-   <div className="invalid" role="status"><strong>ไม่แสดงกราฟ</strong>{analysis.reason}</div>}
-  {analysis.status==='zero_sd'&&<p className="pc-zero-spread" role="status">ข้อมูลไม่มีการกระจาย · Sample SD = 0</p>}
-  <div className="stats">
-   <div className="stat"><span>Mean</span><strong>{calculable?format(analysis.mean):'-'}</strong></div>
-   <div className="stat"><span>Sample SD</span><strong>{calculable?format(analysis.sd):'-'}</strong></div>
-   <div className="stat"><span>N</span><strong>{analysis.n}</strong></div>
-  </div>
-  {calculable&&<details className="pc-render-details">
-   <summary>รายละเอียดภาพแนวโน้มการกระจาย</summary>
-   <p>Mean และ Sample SD คำนวณจากค่า Actual ของรถชุดนี้</p>
-   <p>Visual SD = max(Sample SD, ช่วงสเปก × {VISUAL_SD_FLOOR_RATIO})
-    {analysis.visualSd>analysis.sd&&analysis.sd>0?' · ขยายความกว้างเฉพาะภาพ จึงไม่ใช่ Normal PDF ตาม Sample SD จริงทุกประการ':''}
-    ขอบภาพจำกัดเฉพาะ MIN–MAX ไม่ได้พิสูจน์ว่าข้อมูลจริงไม่สามารถหลุดสเปก</p>
-   <div className="pc-spec-counts" data-count-below={analysis.belowMin} data-count-within={analysis.withinSpec} data-count-above={analysis.aboveMax}>
-    <span>ต่ำกว่า MIN <strong>{analysis.belowMin}</strong> คัน</span>
-    <span>ในช่วงสเปก <strong>{analysis.withinSpec}</strong> คัน</span>
-    <span>สูงกว่า MAX <strong>{analysis.aboveMax}</strong> คัน</span>
-   </div>
-   <small className="pc-std-source">STD ดิบจาก Check Sheet: {samples[0]?.std}</small>
-   {firstInterpretationVerified&&firstSample?.stdInterpretation&&<small className="pc-std-derived">STD ตีความตาม Sec273: {firstSample.stdInterpretation.derived} · Nominal {firstSample.stdInterpretation.nominal} · หลักฐาน: {firstSample.stdInterpretation.evidence}</small>}
-  </details>}
- </article>;
+export function DistributionCurve({ label, samples, cohort }: {
+  label: string;
+  samples: readonly MeasurementSample[];
+  cohort: readonly DistributionVehicle[];
+}) {
+  const analysis = analyzeDistribution(samples, cohort);
+  const { counts, quality, valid, selected, complete, direction, issue, contradictions, unverifiedUnits, plot } = analysis;
+  return <article className="chart-card" data-axis={label} data-direction={complete ? direction?.leader : undefined}>
+    <div className="chart-header"><div>
+      <h3>กราฟการกระจาย — {label}</h3>
+      <p>
+        รถที่เลือก {selected}/30 คัน · ใช้วิเคราะห์ {valid}/30 คัน
+        {!complete && ' · ข้อมูลไม่ครบ'}
+      </p>
+    </div></div>
+    {direction && <p className="pc-direction">
+      <strong>{complete ? '' : 'ผลเบื้องต้น · '}{labels[direction.leader]}</strong>
+      <span>MIN {direction.min}/{valid} · กลาง {direction.middle}/{valid} · MAX {direction.max}/{valid} คัน</span>
+    </p>}
+    {issue && <p className="pc-analysis-note" role="status">{issues[issue]}</p>}
+    {unverifiedUnits > 0 && <p className="pc-analysis-note">ยืนยันหน่วยวัดจากต้นทางไม่ได้ {unverifiedUnits} คัน</p>}
+    {plot && <DensityPlot label={label} count={valid} plot={plot}/>}
+    {valid > 0 && <>
+      <p className="pc-count-caption">สัดส่วนจากรถที่ใช้วิเคราะห์ {valid} คัน</p>
+      <dl className="pc-zone-counts">
+        {categories.map(([key, name]) => <div key={key} data-category={key}>
+          <dt>{name}</dt>
+          <dd data-count={counts[key]}>{counts[key]} คัน <span>({percentFormat.format(counts[key] / valid)})</span></dd>
+        </div>)}
+      </dl>
+    </>}
+    <p className="pc-quality">
+      ผลตรวจจาก SQL · OK {quality.ok} · NG {quality.ng}
+      {quality.unknown > 0 && ` · ยืนยันผลตรวจไม่ได้ ${quality.unknown}`}
+      {counts.unavailable > 0 && ` · ใช้วิเคราะห์ไม่ได้ ${counts.unavailable} คัน`}
+    </p>
+    {contradictions > 0 && <p className="pc-analysis-note" role="status">
+      Actual เทียบ MIN/MAX ขัดกับผลตรวจจาก SQL {contradictions} คัน
+    </p>}
+  </article>;
 }

@@ -1,224 +1,199 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe,it,expect } from 'vitest';
-import { analyzeDistribution,fixedSpecificationDomain,standardNominal,type MeasurementSample } from '../../src/features/process-capability/distribution-math';
+import { describe, expect, it } from 'vitest';
+import { analyzeDistribution } from '../../src/features/process-capability/distribution-math';
+import type { MeasurementSample } from '../../src/features/process-capability/distribution-types';
 import { DistributionCurve } from '../../src/features/process-capability/DistributionCurve';
 import { DistributionPage } from '../../src/features/process-capability/DistributionPage';
 
-const ids=Array.from({length:30},(_,i)=>String(100+i));
-function rows(values:number[],min:number,nominal:string,max:number):MeasurementSample[]{
- return values.map((actual,i)=>({reportId:ids[i],actual:String(actual),min:String(min),std:nominal,max:String(max)}));
-}
-const seq=(n:number,fn:(i:number)=>number)=>Array.from({length:n},(_,i)=>fn(i));
-const render=(values:number[],min:number,nominal:string,max:number)=>
- renderToStaticMarkup(<DistributionCurve label="X" samples={rows(values,min,nominal,max)} cohort={ids.slice(0,values.length)}/>);
-const refs=(html:string)=>[...html.matchAll(/class="pc-spec-line" data-ref="(MIN|MAX)" data-value="([^"]+)" x1="([^"]+)"/g)]
- .map(m=>({key:m[1],value:Number(m[2]),x:Number(Number(m[3]).toFixed(7))}));
-
-describe('Process Capability — CENTER + ARM cohort direction visualization',()=>{
- it('renders rolling scope without a date filter',()=>{
-  const html=renderToStaticMarkup(<DistributionPage onSessionExpired={()=>{}}/>);
-  expect(html).toContain('แนวโน้มจากรถสูงสุด 30 คันล่าสุด');
-  expect(html).not.toContain('วันก่อนหน้า');
-  expect(html).toContain('<option value="center">CENTER</option>');
-  expect(html).toContain('<option value="arm">ARM</option>');
- });
- it('does not render the removed information strip',()=>{
-  const html=renderToStaticMarkup(<DistributionPage onSessionExpired={()=>{}}/>);
-  expect(html).not.toContain('info-strip');
-  expect(html).not.toContain('เวลาลงทะเบียนจาก Source');
-  expect(html).not.toContain('อัปเดต Snapshot');
-  expect(html).not.toContain('จำนวนรถที่ใช้วิเคราะห์');
-  expect(html).not.toContain('ทุกแกนของจุดตรวจนี้ใช้รถและเอกสารชุดเดียวกัน');
-  expect(html).toContain('aria-label="Section"');
-  expect(html).toContain('aria-label="Model"');
-  expect(html).toContain('aria-label="จุดตรวจ Measurement"');
- });
- it('computes N30 Mean, unbiased sample SD and finite statistical PDF points inside the source bounds',()=>{
-  const v=seq(30,i=>i+1),fit=analyzeDistribution(rows(v,0,'12',40),ids);
-  expect(fit.status).toBe('ready');
-  if(fit.status!=='ready')return;
-  expect(fit.mean).toBe(15.5);
-  expect(fit.sd).toBeCloseTo(Math.sqrt(77.5),11);
-  expect(fit.n).toBe(30);
-  expect(fit.belowMin).toBe(0);expect(fit.withinSpec).toBe(30);expect(fit.aboveMax).toBe(0);
-  expect(fit.curve.length).toBeGreaterThanOrEqual(321);
-  expect(fit.curve.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.y>=0)).toBe(true);
-  expect(fit.curve[0].x).toBeCloseTo(fit.min,12);
-  expect(fit.curve[fit.curve.length-1].x).toBeCloseTo(fit.max,12);
- });
- it('places MIN/MAX at exact stable linear coordinates; STD=MIN is not overwritten',()=>{
-  const a=seq(30,i=>270+.033+i*.0004);
-  const b=seq(30,i=>270+.054+i*.0005);
-  const first=render(a,270,'270 (0,+0.081)',270.081);
-  const second=render(b,270,'270 (0,+0.081)',270.081);
-  const r=refs(first);
-  expect(r.map(x=>x.key)).toEqual(['MIN','MAX']);
-  expect(r.map(x=>x.value)).toEqual([270,270.081]);
-  expect(r.map(x=>x.x)).toEqual([66,404]);
-  expect(refs(second)).toEqual(r);
-  expect(first).toContain('data-chart-mode="linear-spec-midpoint"');
-  expect(first).toContain('270 (0,+0.081)');
-  expect(first).toContain('STD ดิบจาก Check Sheet');
-  expect(first).not.toContain('class="pc-actual-tick"');
-  const meanX=(html:string)=>Number(html.match(/data-mean-x="([^"]+)"/)?.[1]);
-  expect(meanX(second)).toBeGreaterThan(meanX(first));
-  const domain=fixedSpecificationDomain(270,270,270.081);
-  expect(domain?.[0]).toBeLessThan(270);expect(domain?.[1]).toBeGreaterThan(270.081);
- });
- it('keeps real ARM asymmetric nominal separate from the midpoint, accepts original tolerances',()=>{
-  const cases:[string,number,number,number][]=[
-   ['85 (0.1,+0.2 )',85.1,85.2,85],['Ø 95 (-0,+0.035 )',95,95.035,95],
-   ['Ø 60 (+0.1,+0.2 )',60.1,60.2,60],['238mm. (+0,-0.2 )',237.8,238,238],
-   ['5mm. (+0.5,-0 )',5,5.5,5]];
-  for(const [raw,min,max,nominal] of cases){
-   expect(standardNominal(raw,min,max)).toBe(nominal);
-   const values=seq(30,i=>min+(max-min)*(.26+.5*i/29));
-   const fit=analyzeDistribution(rows(values,min,raw,max),ids);
-   expect(fit.status).toBe('ready');
-   if(fit.status!=='ready')continue;
-   expect(fit.std).toBe(nominal);
-   const r=refs(render(values,min,raw,max));
-   expect(r.map(x=>x.x)).toEqual([66,404]);
-  }
-  expect(standardNominal('270 (0,+0.081)',270,270.08)).toBeNull();
- });
- it('uses only an evidence-backed, bounds-consistent CENTER Sec273 interpretation and keeps raw STD visible',()=>{
-  const data=rows(seq(30,i=>66.6+i*.01),66.5,'67 (-5,+0)',67).map(row=>({...row,
-   stdInterpretation:{derived:'67 (-0.5,+0)',nominal:'67',discrepancy:true,evidence:'Sec273 confirmed nominal and source MIN/MAX'},
+const vehicles = Array.from({ length: 30 }, (_, i) => ({
+  reportId: String(100 + i), serial: `SERIAL-${i}`, registeredAt: `2026-12-07T00:00:${String(i).padStart(2, '0')}`,
+}));
+const repeat = (n: number, value: number) => Array<number>(n).fill(value);
+function rows(values: (number | string)[], min = '0', max = '9'): MeasurementSample[] {
+  return values.map((actual, i) => ({
+    reportId: vehicles[i].reportId, actual: String(actual), min, max, std: null, unit: 'mm',
+    outcome: Number(actual) < Number(min) ? -1 : Number(actual) > Number(max) ? 1 : 0,
   }));
-  expect(analyzeDistribution(data,ids,'center').status).toBe('ready');
-  const html=renderToStaticMarkup(<DistributionCurve label="6.2 Thickness" samples={data} cohort={ids} section="center"/>);
-  expect(html).toContain('STD ดิบจาก Check Sheet: 67 (-5,+0)');
-  expect(html).toContain('STD ตีความตาม Sec273: 67 (-0.5,+0)');
-  expect(analyzeDistribution(data,ids,'arm').status).toBe('invalid_spec');
-  expect(analyzeDistribution(data.map(row=>({...row,stdInterpretation:undefined})),ids,'center').status).toBe('invalid_spec');
-  expect(analyzeDistribution(data.map((row,i)=>i===0?{...row,stdInterpretation:{...row.stdInterpretation!,derived:'67 (-1,+0)'}}:row),ids,'center').n).toBe(29);
-  expect(analyzeDistribution(data.map((row,i)=>i===0?{...row,stdInterpretation:{...row.stdInterpretation!,evidence:' '}}:row),ids,'center').n).toBe(29);
- });
- it('counts strict Actual failures independently of the fitted Mean and standard deviation',()=>{
-  const v=seq(30,i=>270+.021+i*.001);
-  v[0]=269.999;v[29]=270.082;
-  const fit=analyzeDistribution(rows(v,270,'270 (0,+0.081)',270.081),ids);
-  expect(fit.status).toBe('ready');
-  if(fit.status!=='ready')return;
-  expect([fit.belowMin,fit.withinSpec,fit.aboveMax]).toEqual([1,28,1]);
-  const html=render(v,270,'270 (0,+0.081)',270.081);
-  expect(html).toContain('data-count-below="1"');
-  expect(html).toContain('data-count-within="28"');
-  expect(html).toContain('data-count-above="1"');
- });
- it('preserves Mean and exactly one above-MAX Actual',()=>{
-  const values=[49.21,...seq(29,()=>(49.1039*30-49.21)/29)];
-  const fit=analyzeDistribution(rows(values,49,'49.1',49.2),ids);
-  expect(fit.status).toBe('ready');if(fit.status!=='ready')return;
-  expect(fit.mean).toBeCloseTo(49.1039,10);expect(fit.aboveMax).toBe(1);
-  expect(fit.belowMin).toBe(0);
-  const html=render(values,49,'49.1',49.2);
-  expect(html).toContain('data-count-above="1"');
- });
- it('keeps the selected X and Y statistical samples separate',()=>{
-  const x=analyzeDistribution(rows(seq(30,i=>1+i*.01),0,'5',10),ids);
-  const y=analyzeDistribution(rows(seq(30,i=>8+i*.01),0,'5',10),ids);
-  expect(x.n).toBe(30);expect(y.n).toBe(30);
-  if(x.status!=='ready'||y.status!=='ready')throw Error('Expected two valid separate axes');
-  expect(x.mean).toBeCloseTo(1.145,12);expect(y.mean).toBeCloseTo(8.145,12);
- });
- it('renders center/left/right distribution movement from 30 matched vehicles without changing geometry',()=>{
-  for(const fraction of [.5,.1,.9]){
-   const v=seq(30,i=>270+.081*(fraction+(i-14.5)*.002));
-   const html=render(v,270,'270 (0,+0.081)',270.081);
-   expect(refs(html).map(x=>x.x)).toEqual([66,404]);
-   expect(html).toContain('data-actual-count="30"');
-   expect(html).toContain('data-count-within="30"');
-   expect(html).toContain('class="pc-fitted-curve"');
-   expect(html).not.toContain('pc-actual-rug');
-  }
- });
- it('guards source identity, 2..30 cohort, invalid/mixed specs and zero sample SD',()=>{
-  const v=seq(30,i=>10+i*.05),data=rows(v,0,'12',40);
-  for(const n of [2,9,21,29,30])expect(analyzeDistribution(data.slice(0,n),ids.slice(0,n)).status).toBe('ready');
-  expect(analyzeDistribution(data.slice(0,1),ids.slice(0,1)).status).toBe('insufficient_data');
-  expect(analyzeDistribution(data,ids.slice(0,29)).status).toBe('unavailable');
-  expect(analyzeDistribution(data,[...ids.slice(0,29),ids[0]]).status).toBe('unavailable');
-  expect(analyzeDistribution([...data,{...data[0],reportId:'extra'}],[...ids,'extra']).status).toBe('insufficient_data');
-  expect(analyzeDistribution(rows(seq(30,()=>5),0,'12',40),ids).status).toBe('zero_sd');
-  expect(analyzeDistribution(data.map((r,i)=>i===4?{...r,actual:null}:r),ids).n).toBe(29);
-  expect(analyzeDistribution(data.map((r,i)=>i===4?{...r,max:'41'}:r),ids).status).toBe('invalid_spec');
-  expect(analyzeDistribution(data.map((r,i)=>i===4?{...r,std:'DIA'}:r),ids).n).toBe(29);
-  expect(fixedSpecificationDomain(100,100,100)).toBeNull();
- });
- it('suppresses only an axis with mixed MIN, nominal or MAX and preserves its cohort',()=>{
-  const data=rows(seq(30,i=>2+i*.01),0,'5',10);
-  for(const change of [{min:'1'},{std:'6'},{max:'11'}]){
-   const mixed=data.map((row,i)=>i===12?{...row,...change}:row);
-   const result=analyzeDistribution(mixed,ids);
-   expect(result.status).toBe('invalid_spec');
-   const html=renderToStaticMarkup(<DistributionCurve label="X" samples={mixed} cohort={ids}/>);
-   expect(html).toContain('Specification');expect(html).not.toContain('pc-fitted-curve');
-   expect(mixed.map(row=>row.reportId)).toEqual(ids);
-  }
-  expect(analyzeDistribution(data,ids).status).toBe('ready');
-  expect(analyzeDistribution(data.map((r,i)=>i===0?{...r,min:'NaN'}:r),ids).n).toBe(29);
- });
- it('does not invent quality cause, SPC, vehicle data or alternative chart type',()=>{
-  const html=render(seq(30,i=>3+i*.03),0,'12',40);
-  expect(html).not.toContain('Tool Wear Suspected');
-  expect(html).not.toContain('Process Stable / Good Capability');
-  expect(html).toContain('Sample SD');
-  expect(html).not.toMatch(/\btarget\b|Direction Ratio|แนวโน้มอาจทำให้เกิด/i);
-  expect(html).not.toContain('pc-actual-tick');
- });
- it('keeps true sample SD and PDF separate from the broadened, clipped visual curve',()=>{
-  const values=seq(30,i=>270.0105+(i-14.5)*.00001);
-  const fit=analyzeDistribution(rows(values,270,'270 (0,+0.081)',270.081),ids);
-  expect(fit.status).toBe('ready');if(fit.status!=='ready')return;
-  expect(fit.mean).toBeCloseTo(270.0105,10);
-  expect(fit.sd).toBeCloseTo(Math.sqrt(77.5)*.00001,12);
-  expect(fit.visualSd).toBeCloseTo(.081*.12,12);
-  expect(fit.visualCurve.every(p=>p.x>=fit.min&&p.x<=fit.max&&Number.isFinite(p.y))).toBe(true);
-  expect(fit.visualCurve.some(p=>p.x===fit.mean)).toBe(true);
-  expect(fit.curve.find(p=>p.x===fit.mean)?.y).toBeCloseTo(1/(fit.sd*Math.sqrt(2*Math.PI)),8);
-  const html=render(values,270,'270 (0,+0.081)',270.081);
-  expect(html).toContain('data-clip-min="270"');
-  expect(html).toContain('data-clip-max="270.081"');
-  expect(html).toContain('ภาพแนวโน้มการกระจาย');
-  expect(html).not.toContain('แนวโน้มอาจทำให้เกิด: -');
-  expect(html).not.toContain('pc-fixed-scale-warning');
- });
- it('uses observed SD above the visual floor and handles tiny specifications',()=>{
-  for(const [min,max,values] of [[0,10,seq(30,i=>i/3)],[1,1.000000001,seq(30,i=>1+i*1e-12)]] as [number,number,number[]][]){
-   const fit=analyzeDistribution(rows(values,min,String(min),max),ids);
-   expect(fit.status).toBe('ready');if(fit.status!=='ready')continue;
-   expect(fit.visualSd).toBe(Math.max(fit.sd,(max-min)*.12));
-   expect(fit.visualCurve.every(p=>Number.isFinite(p.y))).toBe(true);
-  }
- });
- it('shows zero spread as a Mean reference without inventing a bell curve',()=>{
-  const html=render(seq(30,()=>5),0,'5',10);
-  expect(html).toContain('ข้อมูลไม่มีการกระจาย');
-  expect(html).toContain('class="pc-mean-line"');
-  expect(html).not.toContain('class="pc-fitted-curve"');
- });
- it('preserves out-of-range Mean without a false in-range peak',()=>{
-  for(const values of [seq(30,i=>-5+i*.001),seq(30,i=>15+i*.001)]){
-   const html=render(values,0,'5',10);
-   expect(html).toContain('อยู่นอกช่วง');
-   const fit=analyzeDistribution(rows(values,0,'5',10),ids);
-   expect(fit.status).toBe('ready');if(fit.status!=='ready')continue;
-   expect(fit.visualCurve.every(p=>p.x>=0&&p.x<=10)).toBe(true);
-   expect(fit.visualCurve.some(p=>p.x===fit.mean)).toBe(false);
-  }
- });
- it('rejects empty, non-finite Actual and reversed bounds without a green fallback',()=>{
-  expect(analyzeDistribution([],[]).status).toBe('insufficient_data');
-  for(const actual of ['NaN','Infinity','-Infinity','oops','',null]){
-   const data=rows([4,5],0,'5',10);data[0].actual=actual;
-   const fit=analyzeDistribution(data,ids.slice(0,2));
-   expect(fit.status).toBe('insufficient_data');
-   const html=renderToStaticMarkup(<DistributionCurve label="X" samples={data} cohort={ids.slice(0,2)}/>);
-   expect(html).not.toContain('pc-tone-indicator');
-  }
-  expect(analyzeDistribution(rows([4,5],10,'5',0),ids.slice(0,2)).status).toBe('invalid_spec');
- });
+}
+const analyze = (samples: MeasurementSample[]) => analyzeDistribution(samples, vehicles.slice(0, samples.length));
+const render = (samples: MeasurementSample[]) => renderToStaticMarkup(
+  <DistributionCurve label="X" samples={samples} cohort={vehicles.slice(0, samples.length)}/>,
+);
 
+describe('Process Capability — rolling cohort and three equal zones', () => {
+  it('keeps the three labeled station selectors and rolling scope', () => {
+    const html = renderToStaticMarkup(<DistributionPage onSessionExpired={() => {}}/>);
+    expect(html).toContain('รถสูงสุด 30 คันล่าสุดตามเวลาลงทะเบียน');
+    expect(html).not.toMatch(/วันก่อนหน้า|info-strip|STD Nominal|Mean|Normal PDF/);
+    for (const station of ['CENTER', 'ARM', 'BOOM']) expect(html).toContain(`>${station}</option>`);
+    for (const field of ['Section', 'Model', 'จุดตรวจ Measurement']) expect(html).toContain(`aria-label="${field}"`);
+  });
+
+  it('classifies exact edges, negative and zero inputs independently of STD', () => {
+    const data = rows(['-3.0000000001', -3, '-1.0000000001', -1, 0, '0.9999999999', 1, 3, '3.0000000001'], '-3', '3');
+    data[2].std = 'uninterpretable check-sheet nominal';
+    data[3].std = '271 (0,1)';
+    const result = analyze(data);
+    expect(result.counts).toEqual({ belowMin: 1, minSide: 2, middle: 3, maxSide: 2, aboveMax: 1, unavailable: 0 });
+    expect(result.quality).toEqual({ ok: 7, ng: 2, unknown: 0 });
+    expect(result.contradictions).toBe(0);
+  });
+
+  it('compares recurring thirds before rounding and accepts equivalent decimal representations', () => {
+    const data = rows(['0.333333333333333333333', '0.333333333333333333334',
+      '0.666666666666666666666', '0.666666666666666666667'], '0', '1');
+    data[1].min = '-0.000';
+    data[2].max = '1.00000';
+    data[3].max = '1e0';
+    expect(analyze(data).counts).toMatchObject({ minSide: 1, middle: 2, maxSide: 1, unavailable: 0 });
+    const large = rows(['100000000.0000000001', '100000000.0000000002'], '100000000', '100000000.0000000003');
+    expect(analyze(large).counts).toMatchObject({ minSide: 0, middle: 1, maxSide: 1 });
+    expect(analyze(large).plot?.kind).toBe('density');
+  });
+
+  it('counts each of thirty distinct vehicles and publishes a unique leader below sixteen', () => {
+    const data = rows([...repeat(12, 1), ...repeat(10, 4), ...repeat(8, 8)]);
+    const result = analyzeDistribution([...data].reverse(), vehicles);
+    expect(result.selected).toBe(30);
+    expect(result.valid).toBe(30);
+    expect(result.complete).toBe(true);
+    expect(result.direction).toEqual({ min: 12, middle: 10, max: 8, leader: 'min' });
+    expect(render(data)).toContain('เอนเอียงทาง MIN');
+    expect(render(data)).toContain('MIN 12/30 · กลาง 10/30 · MAX 8/30 คัน');
+  });
+
+  it.each([[12, 12, 6], [15, 0, 15], [10, 10, 10]])('keeps largest-count ties neutral (%i/%i/%i)', (low, middle, high) => {
+    const data = rows([...repeat(low, 0), ...repeat(middle, 4), ...repeat(high, 9)]);
+    expect(analyze(data).direction?.leader).toBe('tie');
+    expect(render(data)).toContain('ไม่พบฝั่งเด่นชัด');
+  });
+
+  it.each([
+    [4, 'middle', 'กระจายอยู่ช่วงกลาง'],
+    [8, 'max', 'เอนเอียงทาง MAX'],
+  ] as const)('labels the unique leader for repeated Actual %i', (value, leader, label) => {
+    const data = rows(repeat(30, value));
+    expect(analyze(data).direction?.leader).toBe(leader);
+    expect(render(data)).toContain(label);
+  });
+
+  it.each([
+    [-3, { belowMin: 2, min: 11, max: 9, aboveMax: 0 }],
+    [12, { belowMin: 0, min: 9, max: 11, aboveMax: 2 }],
+  ] as const)('includes directional NG on one side for Actual %i, preserving SQL quality', (outside, expected) => {
+    const result = analyze(rows([...repeat(9, 1), ...repeat(10, 4), ...repeat(9, 8), outside, outside]));
+    expect(result.direction).toMatchObject({ min: expected.min, middle: 10, max: expected.max });
+    expect(result.counts).toMatchObject({ belowMin: expected.belowMin, aboveMax: expected.aboveMax, minSide: 9, maxSide: 9 });
+    expect(result.quality).toEqual({ ok: 28, ng: 2, unknown: 0 });
+    expect(Object.values(result.counts).reduce((total, count) => total + count, 0)).toBe(30);
+  });
+
+  it('puts both real outliers on the linear domain beyond MIN/MAX and keeps them out of in-spec counts', () => {
+    const data = rows([...repeat(14, 1), ...repeat(14, 8), -15, 20]);
+    const result = analyze(data);
+    const plot = result.plot;
+    expect(result.direction).toEqual({ min: 15, middle: 0, max: 15, leader: 'tie' });
+    expect(result.quality).toEqual({ ok: 28, ng: 2, unknown: 0 });
+    expect(plot?.kind).toBe('density');
+    if (plot?.kind !== 'density') throw Error('Expected a density curve');
+    expect(plot.domain[0]).toBeLessThan(-15);
+    expect(plot.domain[1]).toBeGreaterThan(20);
+    for (const x of [-15, 20]) expect(plot.points.some(p => p.x === x && p.y > 0)).toBe(true);
+    expect(render(data)).toContain('ต่ำกว่า MIN (NG)');
+    expect(render(data)).toContain('สูงกว่า MAX (NG)');
+  });
+
+  const invalidInputs = [{ actual: null }, { actual: 'NaN' }, { actual: 'Infinity' }, { actual: 'oops' }, { actual: '' },
+    { min: 'Infinity' }, { min: null }, { max: '0' }, { max: '-1' }, { unit: null }, { outcome: null }];
+  it.each(invalidInputs)('shows a provisional coherent subset for unavailable input %j', change => {
+    const data = rows(repeat(30, 0));
+    Object.assign(data[0], change);
+    const result = analyze(data);
+    expect(result.valid).toBe(29);
+    expect(result.counts.unavailable).toBe(1);
+    expect(result.complete).toBe(false);
+    const html = render(data);
+    expect(html).toContain('รถที่เลือก 30/30 คัน · ใช้วิเคราะห์ 29/30 คัน · ข้อมูลไม่ครบ');
+    expect(html).toContain('ผลเบื้องต้น');
+    expect(html).not.toContain('data-direction="min"');
+  });
+
+  it('marks missing, duplicate and wrong-cohort rows without using substitute vehicles', () => {
+    const data = rows(repeat(30, 0));
+    const partial = analyzeDistribution([...data.slice(2), data[4]], vehicles);
+    expect(partial.counts).toMatchObject({ minSide: 27, unavailable: 3 });
+    const duplicates = analyzeDistribution(data, [...vehicles.slice(0, 29), { ...vehicles[29], serial: ' SERIAL-0 ' }]);
+    expect(duplicates).toMatchObject({ issue: 'cohort', selected: 29, counts: { unavailable: 29 }, plot: null });
+    const wrong = analyzeDistribution([{ ...data[0], reportId: 'foreign-report' }], vehicles);
+    expect(wrong).toMatchObject({ issue: 'cohort', selected: 30, counts: { unavailable: 30 }, plot: null });
+    expect(analyzeDistribution(data, [...vehicles, { ...vehicles[0], reportId: 'another', serial: 'new' }]).issue).toBe('cohort');
+  });
+
+  it('does not pool different bounds or units, including an incompatible spec on a missing actual', () => {
+    for (const change of [{ min: '0.0000000001' }, { max: '10' }, { unit: 'cm' }, { min: '1', actual: null, outcome: null }]) {
+      const data = rows(repeat(30, 1));
+      Object.assign(data[2], change);
+      expect(analyze(data)).toMatchObject({ issue: 'mixed', counts: { unavailable: 30 }, plot: null, direction: null });
+      expect(render(data)).toContain('MIN/MAX หรือหน่วยต่างกัน');
+    }
+  });
+
+  it('explains a source cohort lacking documented units without changing its SQL quality', () => {
+    const data = rows(repeat(30, 3)).map(sample => ({ ...sample, unit: null }));
+    expect(analyze(data)).toMatchObject({ valid: 0, unverifiedUnits: 30, quality: { ok: 30, ng: 0, unknown: 0 } });
+    expect(render(data)).toContain('ยืนยันหน่วยวัดจากต้นทางไม่ได้ 30 คัน');
+  });
+
+  it('retains SQL quality on conflicts and equal bounds without inventing a zone', () => {
+    const data = rows([1, -1, 0, 2, 3]);
+    data[0].outcome = 1;
+    data[1].outcome = 0;
+    data[2].max = '0';
+    const result = analyze(data);
+    expect(result.contradictions).toBe(2);
+    expect(result.quality).toEqual({ ok: 4, ng: 1, unknown: 0 });
+    expect(result.counts).toMatchObject({ minSide: 1, middle: 1, unavailable: 3 });
+    expect(render(data)).toContain('Actual เทียบ MIN/MAX ขัดกับผลตรวจจาก SQL 2 คัน');
+  });
+
+  it('shows a single or constant measurement as a point, and empty data as unavailable', () => {
+    for (const n of [1, 9, 30]) {
+      const data = rows(repeat(n, 5));
+      expect(analyze(data).plot).toMatchObject({ kind: 'point', value: '5' });
+      expect(render(data)).toContain('class="pc-density-point"');
+      expect(render(data)).not.toContain('class="pc-density-path"');
+    }
+    expect(analyze([])).toMatchObject({ issue: 'empty', selected: 0, complete: false });
+    expect(render(rows([5]))).toContain('รถที่เลือก 1/30 คัน · ใช้วิเคราะห์ 1/30 คัน · ข้อมูลไม่ครบ');
+  });
+
+  it('preserves narrow peaks on the base spec domain with no artificial floor', () => {
+    const narrow = analyze(rows(['1', '1.00001', '1.00002'])).plot;
+    expect(narrow?.domain).toEqual([-9 * 19 / 169, 9 + 9 * 19 / 169]);
+    if (narrow?.kind !== 'density') throw Error('Expected a density curve');
+    const visible = narrow.points.filter(point => point.y > .02);
+    expect(visible.length).toBeGreaterThan(5);
+    expect(visible.at(-1)!.x - visible[0].x).toBeLessThan(.00015);
+  });
+
+  it('renders a deterministic multimodal estimate with a valley between equal groups', () => {
+    const data = rows([...repeat(15, 2), ...repeat(15, 8)], '0', '10');
+    const plot = analyze(data).plot;
+    if (plot?.kind !== 'density') throw Error('Expected a density curve');
+    const nearest = (position: number) => plot.points.reduce((best, point) =>
+      Math.abs(point.x - position) < Math.abs(best.x - position) ? point : best).y;
+    expect(nearest(2)).toBeGreaterThan(nearest(5));
+    expect(nearest(8)).toBeGreaterThan(nearest(5));
+    expect(analyze([...data].reverse()).plot).toEqual(plot);
+    expect(plot.points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true);
+  });
+
+  it('shows only two spec guides, an accessible density curve and compact zone values', () => {
+    const html = render(rows([...repeat(12, 1), ...repeat(10, 4), ...repeat(7, 8), 9.1]));
+    expect(html).toMatch(/role="img" aria-label="ความหนาแน่นเชิงพรรณนา X, MIN 0, MAX 9 mm, N 30"/);
+    expect([...html.matchAll(/class="pc-spec-line" data-ref="([^"]+)"/g)].map(m => m[1])).toEqual(['MIN', 'MAX']);
+    expect(html).toContain('class="pc-density-path"');
+    expect(html).toContain('12 คัน <span>(40%)</span>');
+    expect(html).not.toMatch(/<rect|clipPath|mean|target|normal fit|histogram|แนะนำ/i);
+  });
 });

@@ -97,7 +97,7 @@ it('keeps the same BOOM cohort when switching between mixed and matching axes', 
     vehicles:ids.map(reportId=>({reportId,serial:'QA-'+reportId,registeredAt:'2026-01-01T08:00:00'})),
     groups:[{...group,components:group.components.map(({id,label},axis)=>({
       id,label,samples:ids.map((reportId,index)=>({
-        reportId,actual:'10',min:'9',std:'10',max:axis===0&&index===1?'12':'11',
+        reportId,actual:'10',min:'9',std:'10 mm',max:axis===0&&index===1?'12':'11',unit:'mm',outcome:0,
       })),
     }))}],
   });
@@ -106,12 +106,15 @@ it('keeps the same BOOM cohort when switching between mixed and matching axes', 
   await act(async () => choose('#pc-section','boom'));
   await act(async () => choose('#pc-model','20T'));
   await act(async () => choose('#pc-point','b1'));
-  expect(host.textContent).toContain('Specification (MIN / STD / MAX)');
+  expect(host.textContent).toContain('MIN/MAX หรือหน่วยต่างกัน');
+  expect(host.querySelector('.pc-density')).toBeNull();
   expect(host.textContent).toContain('QA-1');
   expect(host.textContent).toContain('ยังยืนยันข้อมูลรุ่นล่าสุดไม่ได้');
   const axis = [...host.querySelectorAll('button')].find(button=>button.textContent==='LH · Y')!;
   await act(async () => axis.click());
-  expect(host.textContent).not.toContain('Specification (MIN / STD / MAX)');
+  expect(host.textContent).not.toContain('MIN/MAX หรือหน่วยต่างกัน');
+  expect(host.querySelector('.pc-density-point')).not.toBeNull();
+  expect(host.textContent).toContain('ใช้วิเคราะห์ 2/30 คัน');
   expect(host.textContent).toContain('QA-1');
   expect(host.textContent).toContain('QA-2');
   expect(api).toHaveBeenCalledTimes(1);

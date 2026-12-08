@@ -49,19 +49,18 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
  const activeComponent=axis?selected?.components.find(component=>component.id===axis):selected?.components[0];
  const axisGone=Boolean(axis&&selected&&!activeComponent);
  const chosen=Boolean(section&&model&&point);
- const cohort=snapshot?.vehicles.map(vehicle=>vehicle.reportId)??[];
 
  return <main className="content dashboard pc-ref">
   <div className="container">
    <header className="top">
     <div>
      <h1>Process Capability Analysis</h1>
-     <p>แนวโน้มจากรถสูงสุด 30 คันล่าสุด</p>
+     <p>การกระจายค่าตรวจวัดจากรถสูงสุด 30 คันล่าสุดตามเวลาลงทะเบียน</p>
     </div>
     <FreshnessNotice {...freshness} refreshing={Boolean(snapshot&&loading&&!optionsError)} stale={Boolean(snapshot&&(error||optionsError))}/>
    </header>
    <section className="panel filters" aria-labelledby="pc-filters-title">
-    <h2 id="pc-filters-title" className="section-title">⌕ &nbsp; เลือกข้อมูลที่ต้องการวิเคราะห์</h2>
+    <h2 id="pc-filters-title" className="section-title">เลือกข้อมูลที่ต้องการวิเคราะห์</h2>
     <div className="filter-grid">
      <div className="filter-field">
       <label htmlFor="pc-section">Section</label>
@@ -102,9 +101,8 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
     <div className="point-hd">
      <div>
       <h2>{selected?.label??'จุดตรวจ Measurement'}</h2>
-      <p>1 จุดตรวจ • แต่ละแกนหรือด้านใช้ Actual, MIN, STD Nominal และ MAX จากรถชุดเดียวกัน</p>
+      <p>ทุกแกนของจุดตรวจใช้รถชุดเดียวกัน</p>
      </div>
-     <span className="pill">{selected?`1 จุดตรวจ / ${selected.components.length} แกน`:'เลือกจุดตรวจ'}</span>
     </div>
     {error&&selected&&<button type="button" onClick={()=>setRetry(x=>x+1)}>ลองอีกครั้ง</button>}
     {error&&!selected?<div className="pc-empty" role="alert">{error}
@@ -112,13 +110,8 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
     </div>:section&&!loading&&models.length===0?<div className="pc-empty" role="status">ไม่พบ Model สำหรับ Section นี้</div>:
     !chosen?<div className="pc-empty" role="status">เลือก Section → Model → จุดตรวจ Measurement เพื่อดูกราฟ</div>:
      loading&&!selected?<div className="pc-empty" role="status">กำลังอ่านข้อมูลการตรวจสอบ...</div>:
-     snapshot?.count===0?<div className="pc-empty" role="status">ไม่พบรถที่ผ่านเงื่อนไขสำหรับ Model นี้</div>:
+     snapshot?.count===0?<div className="pc-empty" role="status">ไม่พบรถที่ผ่านเงื่อนไขสำหรับ Model นี้ · 0/30 คัน</div>:
      snapshot&&selected?<div>
-      {snapshot.count<30&&<p className="pc-alert" role="status">
-       ใช้ข้อมูลรถจริง {snapshot.count} คัน จากสูงสุด 30 คัน · {snapshot.count>=2?
-        'คำนวณ Mean และ Sample SD ตามจำนวนรถที่มีจริง':
-        'มีรถน้อยกว่า 2 คัน จึงยังคำนวณ Sample SD ไม่ได้'} · ไม่มีการเติมรถจาก Model อื่น
-      </p>}
       <div className="scenario pc-axis-choice">
        <span className="name">เลือกแกนที่ต้องการดู</span>
        <div className="tabs" role="group" aria-label="เลือกแกน Measurement">
@@ -126,18 +119,16 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
          aria-pressed={activeComponent?.id===component.id}
          onClick={()=>setAxis(component.id)}>{component.label}</button>)}
        </div>
-       <span className="badge-small">แต่ละแกนคำนวณแยกกัน · แสดงทีละหนึ่งกราฟ</span>
       </div>
       <div className="chart-grid">
        {activeComponent&&<div className="pc-one-chart">
         <DistributionCurve key={activeComponent.id} label={activeComponent.label}
-         samples={activeComponent.samples} cohort={cohort} section={snapshot.section}/>
+         samples={activeComponent.samples} cohort={snapshot.vehicles}/>
        </div>}
       </div>
       <details className="cohort">
        <summary>ดูรายชื่อรถ {snapshot.count} คันที่ใช้ร่วมกันทุกกราฟ</summary>
-       <p>รถและ Report ID มาจาก PostgreSQL แบบ Read-only ภายใต้ Section และ Model ที่เลือก เรียงจากเก่าไปใหม่
-        เปลี่ยนแกนแล้วไม่เปลี่ยนชุดรถ และไม่ดึงรถคันอื่นมาแทน</p>
+       <p>เรียงตามเวลาลงทะเบียนจากเก่าไปใหม่</p>
        <div className="identities">
         {snapshot.vehicles.map((vehicle,index)=><div className="id-chip" key={vehicle.reportId}
          title={`Report ID: ${vehicle.reportId} · ${vehicle.registeredAt}`}>
@@ -147,17 +138,6 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
       </details>
      </div>:<div className="pc-empty" role="status">ยังไม่มีผลการคำนวณ</div>}
    </section>
-   <details className="panel help" aria-label="สูตรคำนวณและข้อจำกัด">
-    <summary>สูตรคำนวณและข้อจำกัด</summary>
-    <p>หนึ่งแกนใช้ Actual ของรถชุดเดียวกันสูงสุด 30 คัน คำนวณแยกจากแกนอื่น</p>
-    <div className="f">Mean = (ผลรวม Actual ทั้ง N ค่า) / N</div>
-    <div className="f">Sample SD = √[ Σ(Actual − Mean)² / (N − 1) ]</div>
-    <p>MIN, MAX และ STD Nominal อ้างอิงจาก Check Sheet</p>
-    <p>Normal PDF ทางสถิติ: <code>f(x) = exp(−0.5 × ((x−Mean)/SampleSD)²) / (SampleSD × √(2π))</code></p>
-    <p>รายละเอียดใต้กราฟระบุกรณีที่ขยายความกว้างของเส้นโค้งเพื่อให้อ่านได้ง่าย</p>
-    <p className="notice">PostgreSQL Read-only · ภาพแนวโน้มไม่ใช่หลักฐานว่ากระบวนการ Stable หรือ Capable</p>
-   </details>
-   <div className="footer-note">Source-backed Process Capability · Data from authorized rolling inspection cohort · No DEMO measurement data</div>
   </div>
  </main>;
 }
