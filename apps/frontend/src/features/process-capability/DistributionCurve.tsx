@@ -84,7 +84,7 @@ export function DistributionCurve({ label, samples, cohort }: {
   cohort: readonly DistributionVehicle[];
 }) {
   const analysis = analyzeDistribution(samples, cohort);
-  const { counts, quality, valid, selected, complete, direction, issue, contradictions, unverifiedUnits, plot } = analysis;
+  const { counts, quality, valid, selected, complete, direction, issue, contradictions, plot } = analysis;
   return <article className="chart-card" data-axis={label} data-direction={complete ? direction?.leader : undefined}>
     <div className="chart-header"><div>
       <h3>กราฟการกระจาย — {label}</h3>
@@ -98,7 +98,6 @@ export function DistributionCurve({ label, samples, cohort }: {
       <span>MIN {direction.min}/{valid} · กลาง {direction.middle}/{valid} · MAX {direction.max}/{valid} คัน</span>
     </p>}
     {issue && <p className="pc-analysis-note" role="status">{issues[issue]}</p>}
-    {unverifiedUnits > 0 && <p className="pc-analysis-note">ยืนยันหน่วยวัดจากต้นทางไม่ได้ {unverifiedUnits} คัน</p>}
     {plot && <DensityPlot label={label} count={valid} plot={plot}/>}
     {valid > 0 && <>
       <p className="pc-count-caption">สัดส่วนจากรถที่ใช้วิเคราะห์ {valid} คัน</p>

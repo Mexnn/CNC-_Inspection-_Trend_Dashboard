@@ -18,7 +18,6 @@ export type DistributionAnalysis = {
   valid: number;
   counts: Record<Category, number> & { unavailable: number };
   quality: { ok: number; ng: number; unknown: number };
-  unverifiedUnits: number;
   contradictions: number;
   direction: { min: number; middle: number; max: number; leader: Direction } | null;
   complete: boolean;
@@ -127,7 +126,6 @@ export function analyzeDistribution(
     valid: 0,
     counts: { belowMin: 0, minSide: 0, middle: 0, maxSide: 0, aboveMax: 0, unavailable: selected },
     quality: { ok: 0, ng: 0, unknown: selected },
-    unverifiedUnits: 0,
     contradictions: 0,
     direction: null,
     complete: false,
@@ -154,10 +152,12 @@ export function analyzeDistribution(
     const matches = byId.get(reportId);
     if (matches?.length !== 1) continue;
     const { actual, min, max, unit, outcome } = matches[0];
+    // All mapped PCA measurements are in millimeters. Some source sheets
+    // omit the unit, which the Website API represents as an explicit null.
+    const measurementUnit = unit === null ? 'mm' : unit;
     if (outcome === 0) result.quality.ok++;
     if (outcome === -1 || outcome === 1) result.quality.ng++;
-    if (unit) units.add(unit);
-    if (unit !== 'mm') result.unverifiedUnits++;
+    if (measurementUnit) units.add(measurementUnit);
     const lower = decimal(min);
     const upper = decimal(max);
     const value = decimal(actual);
@@ -180,7 +180,7 @@ export function analyzeDistribution(
       }
     }
     if (width === 0n) continue;
-    if (!value || unit !== 'mm' || (outcome !== -1 && outcome !== 0 && outcome !== 1)) continue;
+    if (!value || measurementUnit !== 'mm' || (outcome !== -1 && outcome !== 0 && outcome !== 1)) continue;
     valid.push({ actual: value, category: classify(value, { min: lower, max: upper }) });
   }
 

@@ -104,7 +104,7 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
   });
 
   const invalidInputs = [{ actual: null }, { actual: 'NaN' }, { actual: 'Infinity' }, { actual: 'oops' }, { actual: '' },
-    { min: 'Infinity' }, { min: null }, { max: '0' }, { max: '-1' }, { unit: null }, { outcome: null }];
+    { min: 'Infinity' }, { min: null }, { max: '0' }, { max: '-1' }, { unit: undefined }, { outcome: null }];
   it.each(invalidInputs)('shows a provisional coherent subset for unavailable input %j', change => {
     const data = rows(repeat(30, 0));
     Object.assign(data[0], change);
@@ -138,10 +138,28 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     }
   });
 
-  it('explains a source cohort lacking documented units without changing its SQL quality', () => {
-    const data = rows(repeat(30, 3)).map(sample => ({ ...sample, unit: null }));
-    expect(analyze(data)).toMatchObject({ valid: 0, unverifiedUnits: 30, quality: { ok: 30, ng: 0, unknown: 0 } });
-    expect(render(data)).toContain('ยืนยันหน่วยวัดจากต้นทางไม่ได้ 30 คัน');
+  it('plots millimeter measurements when the check sheet omits the unit for all vehicles', () => {
+    const data = rows([...repeat(12, 1), ...repeat(10, 4), ...repeat(8, 8)])
+      .map(sample => ({ ...sample, unit: null }));
+    expect(analyze(data)).toMatchObject({
+      valid: 30, complete: true, quality: { ok: 30, ng: 0, unknown: 0 }, plot: { kind: 'density' },
+      direction: { min: 12, middle: 10, max: 8, leader: 'min' },
+    });
+    const html = render(data);
+    expect(html).toContain('ใช้วิเคราะห์ 30/30 คัน');
+    expect(html).toContain('MAX 9 mm');
+    expect(html).toContain('class="pc-density-path"');
+    expect(html).not.toContain('ยืนยันหน่วยวัดจากต้นทางไม่ได้');
+  });
+
+  it('combines explicit and omitted millimeters without changing counts or raw inputs', () => {
+    const data = rows([-1, 0, 4, 9, 10]);
+    const mixedNotation = data.map((sample, index) => index % 2 === 0 ? { ...sample, unit: null } : sample);
+    expect(analyze(mixedNotation)).toEqual(analyze(data));
+    expect(mixedNotation[0].unit).toBeNull();
+    expect(analyze(mixedNotation.map(sample => ({ ...sample, unit: 'cm' })))).toMatchObject({
+      valid: 0, plot: null, counts: { unavailable: 5 }, quality: { ok: 3, ng: 2, unknown: 0 },
+    });
   });
 
   it('retains SQL quality on conflicts and equal bounds without inventing a zone', () => {
