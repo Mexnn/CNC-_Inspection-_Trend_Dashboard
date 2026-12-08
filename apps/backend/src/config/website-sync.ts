@@ -25,7 +25,8 @@ const websiteLock=[0x49525054,2];
 type Config=ReturnType<typeof loadDatabaseConfig>;
 type Identity={expectedDatabaseOwner:string;expectedDatabaseMarker:string};
 export type WebsiteSyncOptions={load?:typeof loadDatabaseConfig;identity?:(config:Config)=>Identity;
-  journalPath?:string;checkpointPath?:string;createWebsiteClient?:typeof createReadOnlyClient;requireExisting?:boolean;
+  journalPath?:string;checkpointPath?:string;createWebsiteClient?:typeof createReadOnlyClient;
+  createCentralClient?:typeof createReadOnlyClient;requireExisting?:boolean;
   entryPoint?:'db:sync-website'|'website-sync-scheduler';plans?:WebsiteStationPlan[]};
 
 export function canonicalIdentity(config:Config):Identity{
@@ -56,6 +57,22 @@ function authority(plan:WebsiteStationPlan,source:LosslessRow,destination:Lossle
   return null;
 }
 
+function replacementConflict(plan:WebsiteStationPlan,document:SourceEntry,prior:LosslessRow,
+  source:Map<number,SourceEntry>,stored:Map<number,LosslessRow>){
+  const latest=document.replacementId===undefined?undefined:source.get(document.replacementId);
+  if(!latest?.authoritative||!latest.selection.eligible)return 'INELIGIBILITY_UNCERTAIN';
+  if(!same(document.row,prior))return 'SUPERSEDED_DESTINATION_MISMATCH';
+  const existing=stored.get(latest.id);
+  if(!existing||same(latest.row,existing))return null;
+  const conflict=authority(plan,latest.row,existing);
+  if(conflict)return conflict;
+  const sourceTime=historicalTimestampKey(latest.row[plan.updated]);
+  const destTime=historicalTimestampKey(existing[plan.updated]);
+  if(latest.row[plan.model]!==existing[plan.model]||latest.row[plan.serial]!==existing[plan.serial]||
+    latest.row[plan.registered]!==existing[plan.registered])return 'DESTINATION_IDENTITY_UNCERTAIN';
+  return sourceTime&&destTime&&sourceTime>destTime?null:'DESTINATION_TIME_CONFLICT';
+}
+
 export function compareStation(plan:WebsiteStationPlan,source:Map<number,SourceEntry>,stored:Map<number,LosslessRow>,
   summary:ReturnType<typeof stationReport>){
   const inserted:LosslessRow[]=[],updated:LosslessRow[]=[],removed:number[]=[];
@@ -73,7 +90,7 @@ export function compareStation(plan:WebsiteStationPlan,source:Map<number,SourceE
         else updated.push(row);
       }
     }else if(prior){
-      const conflict=selection.removable?authority(plan,row,prior):'INELIGIBILITY_UNCERTAIN';
+      const conflict=selection.removable?authority(plan,row,prior):replacementConflict(plan,document,prior,source,stored);
       if(conflict){summary.held++;tally(summary.holdReasons,conflict);}
       else{
         removed.push(id);
@@ -167,7 +184,7 @@ export async function syncWebsiteStations(options:WebsiteSyncOptions={}){
 
     report.stage='central-snapshot';
     report.activeStation=null;
-    const source=await readCentralForWebsite(central,plans);
+    const source=await readCentralForWebsite(central,plans,options.createCentralClient);
     report.source=source.report;
     requireWebsite(source.report.status==='COMPLETE'&&source.report.snapshot&&source.report.stations.every(item=>item.endOfStream),
       source.report.error??'SYNC2_CENTRAL_SOURCE_INCOMPLETE');

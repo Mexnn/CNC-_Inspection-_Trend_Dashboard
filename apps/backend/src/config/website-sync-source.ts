@@ -3,10 +3,10 @@ import {performance} from 'node:perf_hooks';
 import type {DatabaseConfig} from '../../../../config/database-config.mjs';
 import {columnsSql,entrySql,isStationPrimaryKey,keySql} from './central-station-schema.js';
 import {createReadOnlyClient,probeSql,verifyProbe} from './database-probe.js';
-import {selectHistoricalWinner} from './factory-historical-read.js';
+import {historicalTimestampKey,selectHistoricalWinner} from './factory-historical-read.js';
 import {losslessTextTypes,type LosslessRow} from './factory-latest-read.js';
 import {selectPostgresTransport} from './postgres-connection.js';
-import {classifyWebsiteRow,quoteWebsite,requireWebsite,websiteProvenance,WebsiteSyncError,
+import {classifyWebsiteRow,hasKnownWebsiteStatus,quoteWebsite,requireWebsite,websiteProvenance,WebsiteSyncError,
   type Selection,type WebsiteStationPlan} from './website-sync-contract.js';
 
 export const websiteBatchSize=100;
@@ -67,16 +67,24 @@ export async function streamWebsiteSql(sql:WebsiteSql,projection:string,relation
 
 type Document={id:number;original:number;registered:string|null;updated:string|null;row:LosslessRow;form:number|null;
   deleted:string|null;editStatus:string|null};
-export type SourceEntry={id:number;row:LosslessRow;form:number|null;authoritative:boolean;selection:Selection};
+export type SourceEntry={id:number;row:LosslessRow;form:number|null;authoritative:boolean;selection:Selection;
+  replacementId?:number};
 export function* selectWebsiteLineage(plan:WebsiteStationPlan,docs:Document[]){
   let winner:number|null=null;
   try{winner=selectHistoricalWinner(docs);}catch{/* Ambiguous lineages can never authorize deletion. */}
+  const latest=docs.find(doc=>doc.id===winner);
+  const latestSelection=latest&&classifyWebsiteRow(plan,latest.row,latest.deleted,latest.editStatus);
+  const replacementId=latest&&latestSelection?.eligible&&docs.length>1&&historicalTimestampKey(latest.registered)&&
+    docs.every(doc=>doc.row[plan.model]===latest.row[plan.model]&&doc.row[plan.serial]===latest.row[plan.serial]&&
+      hasKnownWebsiteStatus(doc.deleted,doc.editStatus))?latest.id:undefined;
   for(const doc of docs){
     const authoritative=winner===doc.id;
     const code=winner===null?'SOURCE_IDENTITY_OR_TIME_UNRESOLVED':'SUPERSEDED_SOURCE_VERSION';
-    const selection=authoritative?classifyWebsiteRow(plan,doc.row,doc.deleted,doc.editStatus):
+    const selection=authoritative&&latestSelection?latestSelection:
       {eligible:false,removable:false,reasons:[code]};
-    yield {id:doc.id,row:doc.row,form:doc.form,authoritative,selection} satisfies SourceEntry;
+    const entry:SourceEntry={id:doc.id,row:doc.row,form:doc.form,authoritative,selection};
+    if(replacementId!==undefined&&!authoritative)entry.replacementId=replacementId;
+    yield entry;
   }
 }
 function coverage(plan:WebsiteStationPlan){

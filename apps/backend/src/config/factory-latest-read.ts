@@ -35,6 +35,7 @@ const keysSql=`SELECT idx.relname AS name, i.indisprimary AS primary, i.indisuni
 const batchSize=100;
 // Keep one snapshot short in addition to the shared per-statement and idle limits.
 export const factoryReadBudgetMs=30_000;
+export const sync1WorkBudgetMs=60_000;
 const cursor='i_reporter_latest';
 const quote=(name:string)=>'"'+name.replaceAll('"','""')+'"';
 export const losslessTextTypes={getTypeParser:()=>(value:string)=>value};
@@ -107,7 +108,7 @@ export async function readFactoryLatestTables(
     client=(deps.createClient??createClient)(config,selectPostgresTransport('factory',config.host));
     const session=client;
     const query:FactoryLatestClient['query']=(sql,input)=>{
-      expect(performance.now()-start<factoryReadBudgetMs,'WORK_BUDGET');
+      expect(performance.now()-start<sync1WorkBudgetMs,'WORK_BUDGET');
       return session.query(sql,input);
     };
     stage='connect';
@@ -194,5 +195,5 @@ export async function readFactoryLatestTables(
   if(!error&&close!=='CONFIRMED'){error='CLOSE_UNCONFIRMED';stage='cleanup';}
   const status=!error?'COMPLETE':stations.some(s=>s.status==='COMPLETE'||s.status==='EMPTY'||s.status==='PARTIAL')?'PARTIAL':'BLOCKED';
   return {phase:'3A',target:'factory',status,error,failedStep:error?stage:undefined,identityVerified,snapshot,
-    limits:{batchSize,workBudgetMs:factoryReadBudgetMs},stations,rollback,close,sourceWrites:0,elapsedMs:Math.round(performance.now()-start)};
+    limits:{batchSize,workBudgetMs:sync1WorkBudgetMs},stations,rollback,close,sourceWrites:0,elapsedMs:Math.round(performance.now()-start)};
 }

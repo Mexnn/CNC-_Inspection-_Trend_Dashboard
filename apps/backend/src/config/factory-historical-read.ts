@@ -5,7 +5,7 @@ import {buildCentralStationPlan} from './central-station-schema.js';
 import {createReadOnlyClient,probeSql,verifyProbe} from './database-probe.js';
 import {compareHistoricalColumns,historicalColumnsSql,historicalKeysSql,historicalRelationsSql,isHistoricalFamilyName,
   summarizeHistoricalError} from './factory-historical-inventory.js';
-import {factoryLatestTargets,factoryReadBudgetMs,losslessTextTypes,type LosslessRow} from './factory-latest-read.js';
+import {factoryLatestTargets,factoryReadBudgetMs,losslessTextTypes,sync1WorkBudgetMs,type LosslessRow} from './factory-latest-read.js';
 import {type verifyHistoricalInventory} from './historical-backfill-readiness.js';
 import {selectPostgresTransport} from './postgres-connection.js';
 
@@ -140,7 +140,8 @@ export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,in
     winners,older};
   let client:Session|undefined;
   let began=false,retainedBytes=0;
-  const budget=()=>requireRead(performance.now()-start<factoryReadBudgetMs,'WORK_BUDGET');
+  const workBudgetMs=discover?sync1WorkBudgetMs:factoryReadBudgetMs;
+  const budget=()=>requireRead(performance.now()-start<workBudgetMs,'WORK_BUDGET');
   const addRow=(row:LosslessRow)=>{
     retainedBytes+=64+row.reduce((size,value)=>size+16+2*(value?.length??0),0);
     requireRead(retainedBytes<=retainedMemoryBudget,'HISTORICAL_MEMORY_BUDGET');

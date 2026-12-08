@@ -4,13 +4,12 @@ import {loadDatabaseConfig} from '../../../../config/database-config.mjs';
 import {buildCentralStationPlan,columnsSql,entrySql,isStationPrimaryKey,keySql} from './central-station-schema.js';
 import {createReadOnlyClient,probeSql,verifyProbe} from './database-probe.js';
 import {historicalTimestampKey,readHistoricalDocuments} from './factory-historical-read.js';
-import {factoryReadBudgetMs,losslessTextTypes,readFactoryLatestTables,type FactoryTransferReader,type LosslessRow} from './factory-latest-read.js';
+import {factoryReadBudgetMs,losslessTextTypes,readFactoryLatestTables,sync1WorkBudgetMs,type FactoryTransferReader,type LosslessRow} from './factory-latest-read.js';
 import type {verifyHistoricalInventory} from './historical-backfill-readiness.js';
 import {openSyncCommitJournal} from './latest-sync-commit.js';
 import {selectPostgresTransport} from './postgres-connection.js';
 
 const centralReceiptHash='92440557536473f6cedc4817c3339fff2349b7f86f3d4b3feb069a30f5cdbaee';
-const budgetMs=30_000;
 const keyColumn='rep_top_id';
 const updatedColumn='sys_update_time';
 // The two-int PostgreSQL advisory key is reserved for latest- and full-scope Sync 1.
@@ -102,8 +101,8 @@ function rowKey(row:LosslessRow,position:number){
   return key;
 }
 
-function boundedQuery(session:Client,start:number){
-  const checkBudget=()=>requireTransfer(performance.now()-start<budgetMs,'WORK_BUDGET');
+function boundedQuery(session:Client,start:number,workBudgetMs:number){
+  const checkBudget=()=>requireTransfer(performance.now()-start<workBudgetMs,'WORK_BUDGET');
   const query:Query=(sql,values)=>{checkBudget();return session.query(sql,values);};
   const readRows=(sql:string,values?:unknown[])=>{
     checkBudget();
@@ -192,6 +191,7 @@ export function syncFullFactoryStations(factoryReceipt:Buffer,centralReceipt:Buf
 async function runLatestStations(factoryReceipt:Buffer,centralReceipt:Buffer,load:typeof loadDatabaseConfig,
   sync:(SyncOptions&{entryPoint:SyncEntryPoint|'db:backfill-history'|'db:sync-full';history?:HistoricalScope;fullSync?:boolean})|undefined){
   const started=performance.now();
+  const workBudgetMs=sync?.history&&!sync.fullSync?factoryReadBudgetMs:sync1WorkBudgetMs;
   const report={
     phase:sync?.fullSync?'6B':sync?.history?'5B':sync?'6A':'5A',entryPoint:sync?.entryPoint??'db:transfer-latest',runId:randomUUID(),
     attemptedAt:new Date().toISOString(),succeededAt:null as string|null,
@@ -207,7 +207,7 @@ async function runLatestStations(factoryReceipt:Buffer,centralReceipt:Buffer,loa
     ...(sync&&{lock:'NOT_STARTED',lockRelease:'NOT_STARTED',previousCommit:null as string|null}),
     ...(sync?.history&&{historicalCoverage:[] as HistoricalRead['coverage']}),
     ...(sync?.fullSync&&{scopeChanges:[] as HistoricalRead['scopeChanges'],scopeIssue:null as HistoricalRead['scopeIssue'],
-      factoryWorkBudgetMs:factoryReadBudgetMs,centralWorkBudgetMs:budgetMs,centralBoundaryVerified:false,
+      factoryWorkBudgetMs:sync1WorkBudgetMs,centralWorkBudgetMs:sync1WorkBudgetMs,centralBoundaryVerified:false,
       factoryBatchSize:0,logicalCellsRead:0,workingBytesEstimated:0}),
   };
   let client:Client|undefined;
@@ -245,7 +245,7 @@ async function runLatestStations(factoryReceipt:Buffer,centralReceipt:Buffer,loa
     requireTransfer(factoryConfig.database!==centralConfig.database,'TARGETS_NOT_DISTINCT');
     const transport=selectPostgresTransport('central',centralConfig.host);
     const session=client=(sync?.createCentralClient??createReadOnlyClient)(centralConfig,transport);
-    let activeQueries=boundedQuery(session,started);
+    let activeQueries=boundedQuery(session,started,workBudgetMs);
     const query:Query=(sql,values)=>activeQueries.query(sql,values);
     const readRows:ReturnType<typeof boundedQuery>['readRows']=(sql,values)=>activeQueries.readRows(sql,values);
     const checkBudget=()=>activeQueries.checkBudget();
@@ -305,7 +305,7 @@ async function runLatestStations(factoryReceipt:Buffer,centralReceipt:Buffer,loa
         report.workingBytesEstimated=historical.workingBytesEstimated;
       }
       requireTransfer(status==='COMPLETE',error??'FACTORY_HISTORICAL_READ_FAILED');
-      activeQueries=boundedQuery(session,performance.now());
+      activeQueries=boundedQuery(session,performance.now(),workBudgetMs);
       report.stage='central-write-begin';
       transaction='write';
       requireTransfer((await query('BEGIN ISOLATION LEVEL READ COMMITTED READ WRITE')).command==='BEGIN','BEGIN_FAILED');
@@ -535,7 +535,7 @@ async function runLatestStations(factoryReceipt:Buffer,centralReceipt:Buffer,loa
 
     report.stage='central-readback';
     report.readback='UNCONFIRMED';
-    const readback=boundedQuery(session,performance.now());
+    const readback=boundedQuery(session,performance.now(),workBudgetMs);
     transaction='readback';
     requireTransfer((await readback.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')).command==='BEGIN','BEGIN_FAILED');
     await configureSession(readback.query,true);

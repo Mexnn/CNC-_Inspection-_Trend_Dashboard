@@ -105,9 +105,13 @@ export function compileWebsiteSyncPlan(sourceReceipt:Buffer, mapping:Buffer, lat
   });
 }
 
+export function hasKnownWebsiteStatus(deleted:string|null,editStatus:string|null){
+  return deleted==='0'&&editStatus!==null&&/^[0-4]$/.test(editStatus);
+}
+
 export function classifyWebsiteRow(plan:WebsiteStationPlan,row:LosslessRow,deleted:string|null,editStatus:string|null):Selection{
   const reasons=new Set<string>();
-  const validStatus=deleted==='0'&&editStatus!==null&&/^[0-4]$/.test(editStatus);
+  const validStatus=hasKnownWebsiteStatus(deleted,editStatus);
   if(!validStatus) reasons.add('SOURCE_STATUS_UNCERTAIN');
   if(!row[plan.model]?.trim()) reasons.add('MODEL_MISSING');
   if(!row[plan.serial]?.trim()) reasons.add('SERIAL_MISSING');

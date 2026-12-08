@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict';
+import {existsSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {setImmediate} from 'node:timers/promises';
 import test from 'node:test';
 import {classifyWebsiteChoice,classifyWebsiteRow} from '../../src/config/website-sync-contract.js';
 import { syntheticWebsiteSyncPlan } from '../harness/sync-evidence-fixture.js';
 import {createWebsiteSyncScheduler,readWebsiteSyncSchedule} from '../../src/config/website-sync-scheduler.js';
-import {compareStation,stationReport,type syncWebsiteStations} from '../../src/config/website-sync.js';
+import {compareStation,stationReport,syncWebsiteStations} from '../../src/config/website-sync.js';
 import {selectWebsiteLineage,readCentralForWebsite,type WebsiteSqlClient} from '../../src/config/website-sync-source.js';
 import {columnsSql,entrySql,keySql} from '../../src/config/central-station-schema.js';
 import {probeSql} from '../../src/config/database-probe.js';
+import {websiteVerificationIdentitySQL} from '../../src/config/website-connection-verification.js';
 import {websiteProvenance} from '../../src/config/website-sync-contract.js';
 import type {LosslessRow} from '../../src/config/factory-latest-read.js';
 
 const plans=syntheticWebsiteSyncPlan();
+type Plan=(typeof plans)[number];
 function completeRow(plan:(typeof plans)[number]){
   const row:LosslessRow=plan.columns.map(()=>null);
   row[plan.model]='Unlisted spelling 20 tonne – fixture';
@@ -22,6 +27,20 @@ function completeRow(plan:(typeof plans)[number]){
     if(point.kind==='measurement'){row[point.std]='1–2';row[point.min]='1.0000000000';row[point.max]='2.0000000000';}
   }
   return row;
+}
+
+function version(plan:Plan,id:number,original:number,updated:string|null,registered='2026-12-03 00:00:00'){
+  const row=completeRow(plan);
+  row[0]=String(id);
+  row[plan.registered]=registered;
+  row[plan.updated]=updated;
+  return {id,original,registered,updated,row,form:100,deleted:'0',editStatus:'4'};
+}
+
+function compareLineage(plan:Plan,docs:ReturnType<typeof version>[],stored:Map<number,LosslessRow>){
+  const source=new Map([...selectWebsiteLineage(plan,docs)].map(entry=>[entry.id,entry]));
+  const summary=stationReport(plan);
+  return {changes:compareStation(plan,source,stored,summary),summary};
 }
 
 test('applies 14/35/22 station points to all nonblank models and accepts NG, zero, and out-of-bounds measurements',()=>{
@@ -131,32 +150,124 @@ test('uses each actual source ID once, keeps lineage reasons separate, and prese
   assert.deepEqual(tied.flatMap(item=>item.selection.reasons),['SOURCE_IDENTITY_OR_TIME_UNRESOLVED','SOURCE_IDENTITY_OR_TIME_UNRESOLVED']);
 });
 
+for(const plan of plans){
+  test(plan.station+' replaces verified older keys with the unique latest version, including an NG inspection',()=>{
+    const root=version(plan,20,20,'2026-12-03 00:00:00');
+    const old=version(plan,30,20,'2026-12-03 00:01:00');
+    const latest=version(plan,10,20,'2026-12-03 00:01:00.000001');
+    latest.row[plan.points.find(point=>point.kind==='choice')!.actual]='-2.0000000000';
+    const docs=[latest,root,old];
+    const prior=new Map([[root.id,root.row.slice()],[old.id,old.row.slice()]]);
+    const first=compareLineage(plan,docs,prior);
+    assert.deepEqual(first.changes,{
+      inserted:[latest.row],updated:[],removed:[20,30],expected:new Map([[10,latest.row]]),
+    });
+    assert.equal(first.summary.held,0);
+    assert.deepEqual(first.summary.removedReasons,{SUPERSEDED_SOURCE_VERSION:2});
+    const alreadyPresent=compareLineage(plan,docs,new Map([...prior,[10,latest.row.slice()]]));
+    assert.deepEqual(alreadyPresent.changes.removed,[20,30]);
+    assert.deepEqual(alreadyPresent.changes.inserted,[]);
+    assert.equal(alreadyPresent.summary.skip,1);
+    const laggingWinner=latest.row.slice();
+    laggingWinner[plan.updated]=old.updated;
+    const update=compareLineage(plan,docs,new Map([...prior,[10,laggingWinner]]));
+    assert.deepEqual(update.changes.updated,[latest.row]);
+    assert.deepEqual(update.changes.removed,[20,30]);
+    const rerun=compareLineage(plan,docs,first.changes.expected);
+    assert.deepEqual(rerun.changes,{inserted:[],updated:[],removed:[],expected:first.changes.expected});
+    assert.equal(rerun.summary.skip,1);
+  });
+}
+
+test('keeps the old Website row when snapshot lineage, eligibility or destination evidence is uncertain',()=>{
+  const plan=plans[1];
+  const create=()=>[
+    version(plan,1,1,'2026-12-03 00:00:00'),
+    version(plan,2,1,'2026-12-03 00:10:00'),
+  ] as const;
+  const cases:Array<[string,(old:ReturnType<typeof version>,latest:ReturnType<typeof version>)=>void]>=[
+    ['missing origin',(old,latest)=>{old.original=latest.original=999;}],
+    ['different registration',(_,latest)=>{latest.row[plan.registered]=latest.registered='2026-12-02 00:00:00';}],
+    ['invalid registration',(old,latest)=>{for(const doc of [old,latest])doc.row[plan.registered]=doc.registered='infinity';}],
+    ['different model',(_,latest)=>{latest.row[plan.model]='another model';}],
+    ['blank serial',(old,latest)=>{old.row[plan.serial]=latest.row[plan.serial]=' ';}],
+    ['different serial',(_,latest)=>{latest.row[plan.serial]='another serial';}],
+    ['tied update',(old,latest)=>{latest.row[plan.updated]=latest.updated=old.updated;}],
+    ['invalid update',(old)=>{old.row[plan.updated]=old.updated='infinity';}],
+    ['unknown old status',(old)=>{old.editStatus='9';}],
+    ['unknown latest status',(_,latest)=>{latest.deleted='1';}],
+    ['missing latest data',(_,latest)=>{latest.row[plan.points[0].actual]=null;}],
+  ];
+  for(const [label,mutate] of cases){
+    const [old,latest]=create();
+    mutate(old,latest);
+    const {changes,summary}=compareLineage(plan,[old,latest],new Map([[old.id,old.row.slice()]]));
+    assert.deepEqual(changes.removed,[],label);
+    assert.equal(summary.held,1,label);
+    assert.equal(changes.expected.has(old.id),false,label);
+  }
+  const [old,latest]=create();
+  const separate=[...selectWebsiteLineage(plan,[old]),...selectWebsiteLineage(plan,[{...latest,original:latest.id}])];
+  const separateSummary=stationReport(plan);
+  const unrelated=compareStation(plan,new Map(separate.map(entry=>[entry.id,entry])),new Map([[old.id,old.row]]),separateSummary);
+  assert.deepEqual(unrelated.removed,[]);
+  assert.deepEqual(unrelated.inserted,[latest.row]);
+  assert.equal(separateSummary.skip,1);
+  const absent=compareLineage(plan,[latest],new Map([[old.id,old.row]]));
+  assert.deepEqual(absent.changes.removed,[]);
+  assert.deepEqual(absent.summary.holdReasons,{SOURCE_KEY_MISSING:1});
+  for(const raw of ['2026-12-02 00:00:00','2026-12-04 00:00:00']){
+    const altered=old.row.slice();
+    altered[plan.updated]=raw;
+    const {changes,summary}=compareLineage(plan,[old,latest],new Map([[old.id,altered]]));
+    assert.deepEqual(changes.removed,[]);
+    assert.deepEqual(summary.holdReasons,{SUPERSEDED_DESTINATION_MISMATCH:1});
+  }
+  for(const raw of [latest.updated,'2026-12-03 00:11:00',null]){
+    const conflicting=latest.row.slice();
+    conflicting[plan.updated]=raw;
+    conflicting[plan.points[0].actual]='2';
+    const {changes,summary}=compareLineage(plan,[old,latest],new Map([[old.id,old.row],[latest.id,conflicting]]));
+    assert.deepEqual(changes.removed,[]);
+    assert.ok(summary.held>0);
+  }
+});
+
+const centralConfig={target:'central' as const,database:'data_center',host:'127.0.0.1',port:1,login:'fixture',password:'unused'};
+const primaryKey={primary:true,unique:true,valid:true,partial:false,expression:false,columns:['rep_top_id']};
+const result=(command:string,rows:unknown[]=[],names:string[]=[],rowCount=rows.length)=>
+  ({command,rows,fields:names.map(name=>({name})),rowCount});
+function centralFixture(sourceRows:(plan:Plan,index:number)=>LosslessRow[],fail=false){
+  const calls:string[]=[];
+  let index=-1,fetches=0;
+  const sql={async connect(){},async end(){},async query(input:string|{text:string}){
+    const text=typeof input==='string'?input:input.text;
+    calls.push(text);
+    if(text===probeSql)return result('SELECT',[{ok:1,database:centralConfig.database,port:centralConfig.port,address:centralConfig.host,
+      login:centralConfig.login,role:centralConfig.login,readOnly:true,tls:false}]);
+    if(text.startsWith('SELECT transaction_timestamp()'))return result('SELECT',[{startedAt:'2026-12-07 07:00:00',snapshot:'1:1:',isolation:'repeatable read'}]);
+    if(text===entrySql){index++;return result('SELECT',[{compatible:true,oid:index+1}]);}
+    const plan=plans[index];
+    if(text===columnsSql)return result('SELECT',plan.sourceColumns.map(column=>({...column,hasValueRule:false})));
+    if(text===keySql)return result('SELECT',[primaryKey]);
+    if(text.startsWith('SELECT count('))return result('SELECT',[{count:String(sourceRows(plan,index).length+Number(fail&&index===1))}]);
+    if(text.startsWith('DECLARE'))fetches=0;
+    if(text.startsWith('FETCH')){
+      return result('FETCH',fetches++===0?sourceRows(plan,index):[],[...plan.columns.map(column=>column.name),...websiteProvenance]);
+    }
+    return result(text.split(' ')[0]);
+  }};
+  return {calls,createClient:()=>sql as unknown as WebsiteSqlClient};
+}
+
 test('keeps the read-only snapshot SQL and aggregate source counts across all stations',async()=>{
-  const config={target:'central' as const,database:'data_center',host:'127.0.0.1',port:1,login:'fixture',password:'unused'};
   async function read(fail=false){
-    const calls:string[]=[];
-    let index=-1,fetches=0;
-    const sql={async connect(){},async end(){},async query(input:string|{text:string}){
-      const text=typeof input==='string'?input:input.text;
-      calls.push(text);
-      const result=(command:string,rows:unknown[]=[],names:string[]=[])=>({command,rows,fields:names.map(name=>({name}))});
-      if(text===probeSql)return result('SELECT',[{ok:1,database:config.database,port:config.port,address:config.host,
-        login:config.login,role:config.login,readOnly:true,tls:false}]);
-      if(text.startsWith('SELECT transaction_timestamp()'))return result('SELECT',[{startedAt:'2026-12-07 07:00:00',snapshot:'1:1:',isolation:'repeatable read'}]);
-      if(text===entrySql){index++;return result('SELECT',[{compatible:true,oid:index+1}]);}
-      const plan=plans[index];
-      if(text===columnsSql)return result('SELECT',plan.sourceColumns.map(column=>({...column,hasValueRule:false})));
-      if(text===keySql)return result('SELECT',[{primary:true,unique:true,valid:true,partial:false,expression:false,columns:['rep_top_id']}]);
-      if(text.startsWith('SELECT count('))return result('SELECT',[{count:fail&&index===1?'2':'1'}]);
-      if(text.startsWith('DECLARE'))fetches=0;
-      if(text.startsWith('FETCH')){
-        const row=completeRow(plan);
-        row[0]=String(1230+index);row[plan.points[0].actual]=null;
-        return result('FETCH',fetches++===0?[[...row,'100','0','0','0']]:[],[...plan.columns.map(column=>column.name),...websiteProvenance]);
-      }
-      return result(text.split(' ')[0]);
-    }};
-    const {report}=await readCentralForWebsite(config,plans,()=>sql as unknown as WebsiteSqlClient);
+    const {calls,createClient}=centralFixture((plan,index)=>{
+      const row=completeRow(plan);
+      row[0]=String(1230+index);row[plan.points[0].actual]=null;
+      return [[...row,'100','0','0','0']];
+    },fail);
+    const {report}=await readCentralForWebsite(centralConfig,plans,createClient);
     return {report,calls};
   }
   const {report,calls}=await read();
@@ -176,6 +287,116 @@ test('keeps the read-only snapshot SQL and aggregate source counts across all st
   const partial=await read(true);
   assert.equal(partial.report.status,'BLOCKED');
   assert.equal(partial.report.error,'SYNC2_CENTRAL_COUNT_MISMATCH');
+});
+
+test('commits all station replacements together, with rollback and persisted readback verification',async t=>{
+  const websiteConfig={...centralConfig,target:'website' as const,database:'fixture_website',port:2};
+  const identity={expectedDatabaseOwner:'fixture',expectedDatabaseMarker:'fixture'};
+  const cases=[
+    {fault:'none',error:null},
+    {fault:'incomplete source',error:'SYNC2_CENTRAL_COUNT_MISMATCH'},
+    {fault:'held old version',error:'SYNC2_UNRESOLVED_DESTINATION_ROWS'},
+    {fault:'mismatch at delete',error:'SYNC2_TARGETED_DELETE_MISMATCH'},
+    {fault:'commit rollback',error:'SYNC2_COMMIT_UNCONFIRMED'},
+    {fault:'commit lost',error:'SYNC2_FAILED'},
+    {fault:'persisted parity',error:'SYNC2_WEBSITE_PERSISTED_PARITY_MISMATCH'},
+    {fault:'protected parity',error:'SYNC2_PROTECTED_READBACK_MISMATCH'},
+  ];
+  for(const {fault,error} of cases){
+    const dir=mkdtempSync(join(tmpdir(),'website-sync-fixture-'));
+    t.after(()=>rmSync(dir,{recursive:true,force:true}));
+    const checkpointPath=join(dir,'checkpoint.json'),journalPath=join(dir,'journal.json');
+    const old=plans.map(plan=>version(plan,10,10,'2026-12-03 00:00:00'));
+    const latest=plans.map(plan=>version(plan,20,10,'2026-12-03 00:10:00'));
+    const initial=old.map(doc=>[doc.row.slice()]);
+    if(fault==='held old version')initial[1][0][plans[1].updated]='2026-12-03 00:11:00';
+    let persisted=structuredClone(initial),rows=persisted,readOnly=true,committed=false,index=0,fetches=0;
+    const deletes:number[]=[],inserts:number[]=[];
+    const source=centralFixture((_,i)=>[[...old[i].row,'100','0','0','4'],[...latest[i].row,'100','10','0','4']],
+      fault==='incomplete source');
+    const website={async connect(){},async end(){},async query(input:string|{text:string},params:LosslessRow=[]){
+      const text=typeof input==='string'?input:input.text;
+      const command=text.split(' ')[0];
+      if(command==='BEGIN'){
+        readOnly=text.endsWith('READ ONLY');
+        rows=structuredClone(persisted);
+      }
+      if(text===probeSql)return result('SELECT',[{ok:1,database:websiteConfig.database,port:websiteConfig.port,
+        address:websiteConfig.host,login:websiteConfig.login,role:websiteConfig.login,readOnly,tls:false}]);
+      if(text===websiteVerificationIdentitySQL)return result('SELECT',[{owner:'fixture',marker:'fixture',
+        database:websiteConfig.database,sessionLogin:websiteConfig.login,currentRole:websiteConfig.login}]);
+      if(text.includes('pg_try_advisory_lock'))return result('SELECT',[{held:true}]);
+      if(text.includes('pg_advisory_unlock'))return result('SELECT',[{released:true}]);
+      if(text===entrySql){
+        index=plans.findIndex(plan=>plan.table===params[0]);
+        assert.ok(index>=0);
+        return result('SELECT',[{compatible:true,oid:String(index+1)}]);
+      }
+      const plan=plans[index];
+      if(text.startsWith('SELECT (c.relowner='))return result('SELECT',[{owner:true,guard:true}]);
+      if(text===columnsSql)return result('SELECT',plan.columns.map(column=>({...column,hasValueRule:false})));
+      if(text===keySql)return result('SELECT',[primaryKey]);
+      if(text.startsWith('SELECT i.indisprimary'))return result('SELECT',[primaryKey,...plan.indexColumns.map(name=>
+        ({primary:false,unique:false,valid:true,columns:[name]}))]);
+      if(text.startsWith('SELECT c.oid::text'))return result('SELECT',[{relkind:'r',schema:params[0]}]);
+      if(command==='DECLARE')fetches=0;
+      if(text.startsWith('FETCH')&&text.endsWith('_protected')){
+        const hash=committed&&fault==='protected parity'?'2':'1';
+        return result('FETCH',fetches++===0?[{hash:hash.repeat(64)}]:[]);
+      }
+      if(command==='FETCH'){
+        const visible=committed&&fault==='persisted parity'&&index===1?[]:rows[index];
+        return result('FETCH',fetches++===0?visible:[],plan.columns.map(column=>column.name));
+      }
+      if(command==='INSERT'){
+        index=plans.findIndex(item=>text.startsWith('INSERT INTO '+item.relation+' '));
+        assert.ok(index>=0);
+        assert.equal(readOnly,false);
+        assert.deepEqual(params,latest[index].row);
+        rows[index].push(params);
+        inserts.push(index);
+        return result('INSERT',[],[],1);
+      }
+      if(command==='DELETE'){
+        assert.equal(readOnly,false);
+        assert.equal(text,`DELETE FROM ONLY ${plan.relation} WHERE "rep_top_id"=$1::integer RETURNING "rep_top_id"`);
+        assert.deepEqual(params,[10]);
+        assert.ok(rows[index].some(row=>row[0]==='20'));
+        if(fault==='mismatch at delete'&&index===1)return result('DELETE');
+        rows[index]=rows[index].filter(row=>row[0]!=='10');
+        deletes.push(index);
+        return result('DELETE',[{rep_top_id:10}]);
+      }
+      if(text.startsWith('SELECT pg_catalog.txid_current()'))return result('SELECT',[{id:'100'}]);
+      if(command==='COMMIT'){
+        if(fault==='commit rollback')return result('ROLLBACK');
+        if(fault==='commit lost')throw Error('fixture lost connection');
+        committed=true;
+        persisted=rows;
+      }
+      return result(command);
+    }};
+    const report=await syncWebsiteStations({plans,checkpointPath,journalPath,requireExisting:true,identity:()=>identity,
+      load:target=>target==='central'?centralConfig:websiteConfig,createCentralClient:source.createClient,
+      createWebsiteClient:()=>website as unknown as WebsiteSqlClient});
+    assert.equal(report.error,error,`${fault} at ${report.stage}`);
+    assert.equal(report.protectedTables,11,fault);
+    assert.equal(report.factoryWrites+report.centralWrites,0,fault);
+    assert.equal(existsSync(checkpointPath),fault==='none',fault);
+    assert.equal(existsSync(journalPath),['commit rollback','commit lost','persisted parity','protected parity'].includes(fault),fault);
+    assert.deepEqual(persisted,committed?latest.map(doc=>[doc.row]):initial,fault);
+    if(fault==='none'){
+      assert.equal(report.status,'COMPLETE');
+      assert.deepEqual(deletes,[0,1,2]);
+      assert.equal(report.protectedParity,true);
+      assert.ok(report.stations.every(station=>station.deleteIneligible===1&&station.removedReadback===1&&station.persistedParity));
+    }
+    if(fault==='incomplete source'||fault==='held old version')assert.deepEqual(inserts,[]);
+    if(fault==='mismatch at delete'){
+      assert.deepEqual(deletes,[0]);
+      assert.equal(report.rollback,'CONFIRMED');
+    }
+  }
 });
 
 test('uses the 15-minute Sync 1 cadence and the approved offset',()=>{
