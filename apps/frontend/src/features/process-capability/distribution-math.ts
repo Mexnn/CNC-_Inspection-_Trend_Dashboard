@@ -39,6 +39,20 @@ function decimal(raw: string | null): Decimal | null {
   return { coefficient: BigInt(match[1] + significant), scale, text: value };
 }
 
+/** Round the display label to millimeters with three decimal places. */
+export function formatMeasurement(value: string | number): string {
+  const parsed = decimal(String(value));
+  if (!parsed) return '—';
+  const { coefficient, scale } = parsed;
+  const negative = coefficient < 0n;
+  const magnitude = negative ? -coefficient : coefficient;
+  const shift = scale - 3;
+  const factor = 10n ** BigInt(Math.abs(shift));
+  const thousandths = shift > 0 ? (magnitude + factor / 2n) / factor : magnitude * factor;
+  const sign = negative && thousandths !== 0n ? '-' : '';
+  return `${sign}${thousandths / 1000n}.${String(thousandths % 1000n).padStart(3, '0')}`;
+}
+
 function exactDifference(left: Decimal, right: Decimal) {
   const scale = Math.max(left.scale, right.scale);
   const coefficient = left.coefficient * 10n ** BigInt(scale - left.scale)

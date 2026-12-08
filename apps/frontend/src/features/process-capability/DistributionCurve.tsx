@@ -1,16 +1,14 @@
-import { analyzeDistribution } from './distribution-math';
+import { analyzeDistribution, formatMeasurement } from './distribution-math';
 import type { DistributionAnalysis } from './distribution-math';
 import type { DistributionVehicle, MeasurementSample } from './distribution-types';
 
 const width = 470;
-const height = 208;
+const height = 242;
 const left = 34;
 const right = 436;
-const top = 18;
-const baseline = 168;
-const numberFormat = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 15, useGrouping: false });
+const top = 40;
+const baseline = 182;
 const percentFormat = new Intl.NumberFormat('th-TH', { style: 'percent', maximumFractionDigits: 1 });
-const sourceValue = (value: string) => value.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
 
 const labels = {
   min: 'เอนเอียงทาง MIN',
@@ -40,41 +38,62 @@ function DensityPlot({ plot, label, count }: {
   const [start, end] = plot.domain;
   const px = (offset: number) => left + (offset - start) / (end - start) * (right - left);
   const guides = [
-    { key: 'MIN', position: 0, value: plot.min },
-    { key: 'MAX', position: plot.width, value: plot.max },
+    { key: 'MIN', position: 0, value: formatMeasurement(plot.min) },
+    { key: 'MAX', position: plot.width, value: formatMeasurement(plot.max) },
   ] as const;
-  const ticks = [start, start + (end - start) / 2, end];
+  const [firstGuide, lastGuide] = guides;
+  const staggerGuides = px(plot.width) - px(0) < 68;
+  const middle = start + (end - start) / 2;
+  const ticks = [
+    { offset: start, anchor: 'start' },
+    { offset: middle, anchor: 'middle' },
+    { offset: end, anchor: 'end' },
+  ] as const;
+  const [firstTick, middleTick, lastTick] = ticks.map(tick =>
+    ({ ...tick, value: formatMeasurement(plot.origin + tick.offset) }));
+  const axisTicks = firstTick.value === lastTick.value ? [middleTick]
+    : middleTick.value === firstTick.value || middleTick.value === lastTick.value ? [firstTick, lastTick]
+    : [firstTick, middleTick, lastTick];
+
   const points = plot.kind === 'density' ? plot.points : [];
   const peak = Math.max(...points.map(({ y }) => y));
   const path = points.map(({ x, y }, i) =>
-    `${i ? 'L' : 'M'}${px(x).toFixed(4)} ${(baseline - y / peak * (baseline - top - 5)).toFixed(4)}`,
+    `${i ? 'L' : 'M'}${px(x).toFixed(4)} ${(baseline - y / peak * (baseline - top - 8)).toFixed(4)}`,
   ).join(' ');
-  const description = plot.kind === 'density' ? 'ความหนาแน่นเชิงพรรณนา' : `ค่าที่วัดได้ ${plot.value}`;
+  const area = path ? `${path} L${px(points[points.length - 1].x)} ${baseline} H${px(points[0].x)} Z` : '';
+  const description = plot.kind === 'density' ? 'ความหนาแน่นเชิงพรรณนา' : `ค่าที่วัดได้ ${formatMeasurement(plot.value)} mm`;
 
   return <figure className="pc-density-figure">
     <figcaption>
-      <span>{plot.kind === 'density' ? 'ความหนาแน่นเชิงพรรณนา' :
-        `ค่าที่วัดได้ ${plot.value} mm${count > 1 ? ' เท่ากันทุกคัน' : ''}`}</span>
+      <span>{description}{plot.kind === 'point' && count > 1 && ' เท่ากันทุกคัน'}</span>
       <span className="pc-guide-key">
-        {guides.map(({ key, value }) => <span key={key} data-ref={key}>{key} {sourceValue(value)} mm</span>)}
+        {guides.map(({ key, value }) => <span key={key} data-ref={key}>{key} {value} mm</span>)}
       </span>
     </figcaption>
     <svg className="curve pc-density" viewBox={`0 0 ${width} ${height}`} role="img"
-      aria-label={`${description} ${label}, MIN ${plot.min}, MAX ${plot.max} mm, N ${count}`}
+      aria-label={`${description} ${label}, MIN ${firstGuide.value}, MAX ${lastGuide.value} mm, N ${count}`}
       data-chart-mode={plot.kind} data-actual-count={count}>
-      <line className="pc-axis-line" x1={left} x2={right} y1={baseline} y2={baseline}/>
-      {guides.map(({ key, position, value }) => <line key={key} className="pc-spec-line" data-ref={key}
-        data-value={value} x1={px(position)} x2={px(position)} y1={top} y2={baseline}/>)}
-      {ticks.map((tick, i) => <g key={i} className="pc-axis-tick">
-        <line x1={px(tick)} x2={px(tick)} y1={baseline} y2={baseline + 5}/>
-        <text x={px(tick)} y={baseline + 23} textAnchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}>
-          {numberFormat.format(plot.origin + tick)}{i === 2 ? ' mm' : ''}
-        </text>
+      {area && <path className="pc-density-area" d={area}/>}
+      {guides.map(({ key, position }, index) => {
+        const x = px(position);
+        const labelY = staggerGuides && index === 1 ? 42 : 21;
+        return <g key={key} className="pc-plot-guide">
+          <line className="pc-spec-line" data-ref={key} x1={x} x2={x} y1={labelY + 6} y2={baseline}/>
+          <text x={x} y={labelY} textAnchor="middle">{key}</text>
+        </g>;
+      })}
+      {plot.kind === 'density' && <path className="pc-density-path" d={path}/>}
+      <path className="pc-axis-line" d={`M${left} ${baseline} H${right + 12} m-5 -4 5 4 -5 4`}/>
+      {axisTicks.map(({ offset, anchor, value }) => <g key={anchor} className="pc-axis-tick">
+        <line x1={px(offset)} x2={px(offset)} y1={baseline} y2={baseline + 5}/>
+        <text x={px(offset)} y={baseline + 23} textAnchor={anchor}>{value}</text>
       </g>)}
-      {plot.kind === 'point'
-        ? <circle className="pc-density-point" cx={px(plot.x)} cy={baseline} r={4}/>
-        : <path className="pc-density-path" d={path}/>}
+      {plot.kind === 'point' && <circle className="pc-density-point" cx={px(plot.x)} cy={baseline} r={4.5}/>}
+      <text className="pc-axis-label" x={(left + right) / 2} y={height - 12} textAnchor="middle">ค่าตรวจวัด (mm)</text>
     </svg>
+    {firstGuide.value === lastGuide.value && <p className="pc-scale-note">
+      MIN และ MAX ปัดได้ค่าเดียวกันที่ 3 ตำแหน่ง
+    </p>}
   </figure>;
 }
 

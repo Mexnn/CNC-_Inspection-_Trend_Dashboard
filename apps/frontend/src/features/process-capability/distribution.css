@@ -15,28 +15,30 @@
 .pc-ref .pc-axis-choice .tabs button[aria-pressed="true"]{background:#e7f2fb;border-color:#6393bd;font-weight:750}
 .pc-ref .pc-axis-choice .tabs button:focus-visible{outline:3px solid #2879aa;outline-offset:2px}
 .pc-ref .pc-one-chart{max-width:800px;width:100%;margin:0 auto;min-width:0}
-.pc-ref .pc-one-chart .chart-card{padding:22px 24px;min-width:0;border:1px solid #dbe6f2;border-radius:12px;--pc-density-color:#2563a6}
-.pc-ref .chart-card[data-direction="min"]{--pc-density-color:#76570d}
-.pc-ref .chart-card[data-direction="middle"]{--pc-density-color:#2563a6}
-.pc-ref .chart-card[data-direction="max"]{--pc-density-color:#68429a}
+.pc-ref .pc-one-chart .chart-card{padding:22px 24px;min-width:0;border:1px solid #dbe6f2;border-radius:12px;--pc-density-color:#2563a6;--pc-density-fill:#d9eafa}
+.pc-ref .chart-card[data-direction="min"]{--pc-density-color:#8a6104;--pc-density-fill:#ffedab}
+.pc-ref .chart-card[data-direction="middle"]{--pc-density-color:#167646;--pc-density-fill:#ccefdc}
+.pc-ref .chart-card[data-direction="max"]{--pc-density-color:#a72939;--pc-density-fill:#f8ced3}
 .pc-ref .chart-header h3{font-size:17px;color:#1e3a55}
 .pc-ref .chart-header p,.pc-ref .pc-analysis-note{font-size:13px;line-height:1.6}
 .pc-ref .pc-analysis-note{color:#884410;margin:10px 0}
 .pc-ref .pc-direction{margin:12px 0;color:#36516c;font-size:13px;line-height:1.65}
 .pc-ref .pc-direction strong{display:block;color:var(--pc-density-color);font-size:16px}
-.pc-ref .pc-density-figure{margin:16px 0 0;min-width:0}
-.pc-ref .pc-density-figure figcaption{display:flex;justify-content:space-between;gap:4px 16px;flex-wrap:wrap;color:#435e78;font-size:12px}
-.pc-ref .pc-guide-key{display:flex;flex-wrap:wrap;gap:2px 14px;overflow-wrap:anywhere}
-.pc-ref .pc-guide-key [data-ref="MIN"]{color:#785409}
-.pc-ref .pc-guide-key [data-ref="MAX"]{color:#884474}
-.pc-ref .pc-density{display:block;width:100%;height:auto;margin-top:4px;max-height:350px}
-.pc-ref .pc-axis-line,.pc-ref .pc-axis-tick line{stroke:#798fa5;vector-effect:non-scaling-stroke}
+.pc-ref .pc-density-figure{margin:16px 0 12px;min-width:0;border:1px solid #dce7f1;border-radius:12px;background:#f8fbff}
+.pc-ref .pc-density-figure figcaption{display:flex;align-items:center;justify-content:space-between;gap:6px 16px;flex-wrap:wrap;padding:10px 14px;color:#36516c;font-size:12px;overflow-wrap:anywhere}
+.pc-ref .pc-guide-key{display:flex;flex-wrap:wrap;gap:5px 8px}
+.pc-ref .pc-guide-key [data-ref]{border:1px solid #efc9cf;border-radius:5px;background:#fff5f6;color:#932d39;padding:2px 7px;font-weight:650;font-variant-numeric:tabular-nums}
+.pc-ref .pc-density{display:block;width:100%;height:auto;max-height:380px;background:#fff;border-top:1px solid #e6eef5;border-radius:0 0 12px 12px}
+.pc-ref .pc-axis-line,.pc-ref .pc-axis-tick line{fill:none;stroke:#536c83;vector-effect:non-scaling-stroke}
+.pc-ref .pc-axis-line{stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .pc-ref .pc-axis-tick text{fill:#415c76;font-size:12px;font-variant-numeric:tabular-nums}
-.pc-ref .pc-spec-line{stroke-width:1.5;stroke-dasharray:4 4;vector-effect:non-scaling-stroke}
-.pc-ref .pc-spec-line[data-ref="MIN"]{stroke:#946a15}
-.pc-ref .pc-spec-line[data-ref="MAX"]{stroke:#a0568a}
-.pc-ref .pc-density-path{fill:none;stroke:var(--pc-density-color);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
-.pc-ref .pc-density-point{fill:var(--pc-density-color)}
+.pc-ref .pc-axis-label{fill:#36516c;font-size:12px;font-weight:650}
+.pc-ref .pc-spec-line{stroke:#b44351;stroke-width:1.5;stroke-dasharray:5 4;vector-effect:non-scaling-stroke}
+.pc-ref .pc-plot-guide text{fill:#932d39;font-size:13px;font-weight:750}
+.pc-ref .pc-density-area{fill:var(--pc-density-fill)}
+.pc-ref .pc-density-path{fill:none;stroke:var(--pc-density-color);stroke-width:2.75;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.pc-ref .pc-density-point{fill:#fff;stroke:var(--pc-density-color);stroke-width:2.5;vector-effect:non-scaling-stroke}
+.pc-ref .pc-scale-note{color:#435e78;font-size:12px;padding:0 14px 8px}
 .pc-ref .pc-count-caption,.pc-ref .pc-quality{color:#435e78;font-size:12px;line-height:1.6}
 .pc-ref .pc-count-caption{margin:4px 0 8px}
 .pc-ref .pc-zone-counts{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 12px;font-size:13px}
@@ -58,5 +60,5 @@
  .pc-ref .pc-one-chart .chart-card{padding:16px 10px 12px}
  .pc-ref .chart-header{flex-wrap:wrap}
  .pc-ref .chart-header h3{font-size:15px}
- .pc-ref .pc-axis-tick text{font-size:18px}
+ .pc-ref .pc-axis-tick text,.pc-ref .pc-axis-label,.pc-ref .pc-plot-guide text{font-size:17px}
 }

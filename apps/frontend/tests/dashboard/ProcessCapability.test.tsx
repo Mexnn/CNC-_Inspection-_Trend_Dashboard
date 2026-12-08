@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { analyzeDistribution } from '../../src/features/process-capability/distribution-math';
+import { analyzeDistribution, formatMeasurement } from '../../src/features/process-capability/distribution-math';
 import type { MeasurementSample } from '../../src/features/process-capability/distribution-types';
 import { DistributionCurve } from '../../src/features/process-capability/DistributionCurve';
 import { DistributionPage } from '../../src/features/process-capability/DistributionPage';
@@ -147,7 +147,7 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     });
     const html = render(data);
     expect(html).toContain('ใช้วิเคราะห์ 30/30 คัน');
-    expect(html).toContain('MAX 9 mm');
+    expect(html).toContain('MAX 9.000 mm');
     expect(html).toContain('class="pc-density-path"');
     expect(html).not.toContain('ยืนยันหน่วยวัดจากต้นทางไม่ได้');
   });
@@ -208,10 +208,34 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
 
   it('shows only two spec guides, an accessible density curve and compact zone values', () => {
     const html = render(rows([...repeat(12, 1), ...repeat(10, 4), ...repeat(7, 8), 9.1]));
-    expect(html).toMatch(/role="img" aria-label="ความหนาแน่นเชิงพรรณนา X, MIN 0, MAX 9 mm, N 30"/);
+    expect(html).toMatch(/role="img" aria-label="ความหนาแน่นเชิงพรรณนา X, MIN 0\.000, MAX 9\.000 mm, N 30"/);
     expect([...html.matchAll(/class="pc-spec-line" data-ref="([^"]+)"/g)].map(m => m[1])).toEqual(['MIN', 'MAX']);
     expect(html).toContain('class="pc-density-path"');
+    expect(html).toContain('class="pc-density-area"');
     expect(html).toContain('12 คัน <span>(40%)</span>');
     expect(html).not.toMatch(/<rect|clipPath|mean|target|normal fit|histogram|แนะนำ/i);
+  });
+
+  it('rounds displayed values to three places from the exact source decimals', () => {
+    expect(formatMeasurement('49.9995000000')).toBe('50.000');
+    expect(formatMeasurement('-1.2345')).toBe('-1.235');
+    expect(formatMeasurement('-4.99e-4')).toBe('0.000');
+    expect(formatMeasurement('100000000.0014999999')).toBe('100000000.001');
+    expect(formatMeasurement(5)).toBe('5.000');
+    const html = render(rows(['0.9876543'], '0.123456789', '1.987654321'));
+    expect(html).toContain('ค่าที่วัดได้ 0.988 mm');
+    expect(html).toContain('MIN 0.123 mm');
+    expect(html).toContain('MAX 1.988 mm');
+    expect(html).not.toMatch(/0\.9876543|0\.123456789|1\.987654321|pc-density-area/);
+  });
+
+  it('keeps exact zone counts when a narrow specification rounds to one display value', () => {
+    const data = rows(['1.000010', '1.000021', '1.000033', '1.000045'], '1.000010', '1.000044');
+    expect(analyze(data).counts).toMatchObject({ minSide: 2, middle: 0, maxSide: 1, aboveMax: 1 });
+    const html = render(data);
+    expect(html).toContain('MIN 1.000 mm');
+    expect(html).toContain('MAX 1.000 mm');
+    expect(html).toContain('MIN และ MAX ปัดได้ค่าเดียวกันที่ 3 ตำแหน่ง');
+    expect(html.match(/class="pc-axis-tick"/g)).toHaveLength(1);
   });
 });
