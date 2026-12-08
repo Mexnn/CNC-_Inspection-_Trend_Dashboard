@@ -6,7 +6,6 @@ import {createReadOnlyClient,probeSql,verifyProbe} from './database-probe.js';
 import {selectHistoricalWinner} from './factory-historical-read.js';
 import {losslessTextTypes,type LosslessRow} from './factory-latest-read.js';
 import {selectPostgresTransport} from './postgres-connection.js';
-import type {RejectedDocument} from './sync-rejection-contract.js';
 import {classifyWebsiteRow,quoteWebsite,requireWebsite,websiteProvenance,WebsiteSyncError,
   type Selection,type WebsiteStationPlan} from './website-sync-contract.js';
 
@@ -69,17 +68,14 @@ export async function streamWebsiteSql(sql:WebsiteSql,projection:string,relation
 type Document={id:number;original:number;registered:string|null;updated:string|null;row:LosslessRow;form:number|null;
   deleted:string|null;editStatus:string|null};
 export type SourceEntry={id:number;row:LosslessRow;form:number|null;authoritative:boolean;selection:Selection};
-export function* selectWebsiteLineage(plan:WebsiteStationPlan,docs:Document[],reject?:(item:RejectedDocument)=>void){
+export function* selectWebsiteLineage(plan:WebsiteStationPlan,docs:Document[]){
   let winner:number|null=null;
   try{winner=selectHistoricalWinner(docs);}catch{/* Ambiguous lineages can never authorize deletion. */}
   for(const doc of docs){
     const authoritative=winner===doc.id;
-    const findings:RejectedDocument['findings']|undefined=reject?[]:undefined;
     const code=winner===null?'SOURCE_IDENTITY_OR_TIME_UNRESOLVED':'SUPERSEDED_SOURCE_VERSION';
-    const selection=authoritative?classifyWebsiteRow(plan,doc.row,doc.deleted,doc.editStatus,findings):
+    const selection=authoritative?classifyWebsiteRow(plan,doc.row,doc.deleted,doc.editStatus):
       {eligible:false,removable:false,reasons:[code]};
-    if(!authoritative)findings?.push({scope:'document',code,columns:[]});
-    if(findings?.length)reject?.({station:plan.station,rep_top_id:doc.id,findings});
     yield {id:doc.id,row:doc.row,form:doc.form,authoritative,selection} satisfies SourceEntry;
   }
 }
@@ -89,7 +85,7 @@ function coverage(plan:WebsiteStationPlan){
     formCoverage:{} as Record<string,{rows:number;eligible:number;excluded:number;reasons:Record<string,number>}>};
 }
 
-export async function readCentralForWebsite(config:DatabaseConfig,plans:WebsiteStationPlan[],reject?:(item:RejectedDocument)=>void,
+export async function readCentralForWebsite(config:DatabaseConfig,plans:WebsiteStationPlan[],
   createClient=createReadOnlyClient){
   const start=performance.now();
   const report={status:'BLOCKED',stage:'central-connect',activeStation:null as string|null,error:null as string|null,
@@ -150,7 +146,7 @@ export async function readCentralForWebsite(config:DatabaseConfig,plans:WebsiteS
       totals.endOfStream=true;
       const decisions=new Map<number,SourceEntry>();
       for(const docs of lineages.values()){
-        for(const doc of selectWebsiteLineage(plan,docs,reject)){
+        for(const doc of selectWebsiteLineage(plan,docs)){
           const {selection}=doc;
           decisions.set(doc.id,doc);
           const key=String(doc.form??'UNAVAILABLE');

@@ -10,7 +10,6 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createApp } from '../../src/app.js';
 import { startCoordinatedSyncSchedulers } from '../../src/config/website-sync-scheduler.js';
 import { openSyncSettings, type SyncStage } from '../../src/config/sync-pipeline-state.js';
-import { createSyncRejectionStore } from '../../src/config/sync-rejection-store.js';
 import { createAccessToken, createCsrfToken } from '../../src/modules/auth/security.js';
 import { syncManagementRouter } from '../../src/modules/sync-management-router.js';
 import { createManagedSyncWorker } from '../../src/managed-sync-worker.js';
@@ -168,31 +167,22 @@ test('loss of worker ownership drains the active stage without advancing history
   assert.equal(control.status().sync1Success, null);
 });
 
-test('prunes rejection detail against retained history only when the owner has valid control state', async t => {
-  const file = storage(t), settings = openSyncSettings(file), clock = controlledClock();
-  const previous = Array.from({ length: 100 }, () => ({ id: randomUUID(), trigger: 'AUTO' as const,
-    actor: null, startedAt: iso(0), endedAt: iso(0), phase: 'DONE' as const,
-    outcome: 'COMPLETE' as const, error: null, sync1: null, sync2: null }));
-  settings.save({ ...settings.read(), runs: previous });
-  const pruned: string[][] = [];
-  const dependencies = { ...options, clock, settings, pruneRejections: (keep: string[]) => pruned.push(keep) };
-  const readOnly = startCoordinatedSyncSchedulers({ ...dependencies, enabled: false });
-  await readOnly.stop();
-  assert.equal(pruned.length, 0);
-  const owned = startCoordinatedSyncSchedulers(dependencies);
-  const admitted = await manual(owned);
-  await owned.stop();
-  assert.equal(admitted.status, 'OK');
-  assert.deepEqual(pruned[0], previous.map(run => run.id));
-  assert.deepEqual(pruned[1], [admitted.runId, ...previous.slice(0, 99).map(run => run.id)]);
-
-  writeFileSync(file, '{');
-  const unreadable = startCoordinatedSyncSchedulers({ ...dependencies, settings: openSyncSettings(file) });
-  await unreadable.stop();
-  assert.equal(pruned.length, 2);
+test('reads version-1 settings with the former detail marker and preserves sync history', t => {
+  const file = storage(t), state = openSyncSettings(file).read();
+  const stage = { ...outcome(iso(0)), rejections: 'AVAILABLE' };
+  const run = { id: randomUUID(), trigger: 'AUTO', actor: null, startedAt: iso(0), endedAt: iso(0),
+    phase: 'DONE', outcome: 'COMPLETE', error: null, sync1: outcome(iso(0)), sync2: stage };
+  writeFileSync(file, JSON.stringify({ ...state, automatic: true, sync2Success: iso(0), runs: [run] }));
+  const settings = openSyncSettings(file);
+  assert.equal(settings.diagnostic(), null);
+  assert.equal(settings.read().automatic, true);
+  assert.equal(settings.read().sync2Success, iso(0));
+  assert.deepEqual(settings.read().runs, [{ ...run, sync2: outcome(iso(0)) }]);
+  settings.save({ ...settings.read(), automatic: false });
+  assert.deepEqual(openSyncSettings(file).read().runs, settings.read().runs);
 });
 
-test('Admin HTTP routes enforce role, CSRF, revision and bounded no-store access to a run’s rejection details', async t => {
+test('Admin HTTP routes enforce role, CSRF, revision and retire the former detail endpoint', async t => {
   const http = createServer();
   http.listen(0, '127.0.0.1');
   await once(http, 'listening');
@@ -203,22 +193,13 @@ test('Admin HTTP routes enforce role, CSRF, revision and bounded no-store access
   const config = { accessSecret: 'a'.repeat(64), csrfSecret: 'b'.repeat(64), issuer: 'fixture', audience: 'fixture',
     origin, secure: false };
   const clock = controlledClock();
-  const file = storage(t), rejections = createSyncRejectionStore(file + '.details');
-  const control = startCoordinatedSyncSchedulers({ ...options, clock, settings: openSyncSettings(file), async sync2(id) {
-    const stage: SyncStage = { ...outcome(iso(0)), rejections: 'AVAILABLE', stations: (['CENTER', 'ARM', 'BOOM'] as const).map(station => ({
-      station, scanned: 1, persisted: 0, insert: 0, update: 0, skip: 0, excluded: station === 'CENTER' ? 1 : 0,
-      deleteIneligible: 0, held: 0, reasons: {},
-    })) };
-    assert.ok(rejections.save(id, stage, 'a'.repeat(64), [{ station: 'CENTER', rep_top_id: 9321,
-      findings: [{ scope: 'document', code: 'MODEL_MISSING', columns: ['cluster_1_0_t'] }] }]));
-    return stage;
-  } });
+  const control = startCoordinatedSyncSchedulers({ ...options, clock, settings: openSyncSettings(storage(t)) });
   t.after(() => control.stop());
   const lookup = async (userId: string) => ({ userId, employeeId: '00001', fullName: 'Fixture',
     role: userId === '1' ? 'admin' as const : 'viewer' as const, isActive: true });
   http.on('request', createApp([syncManagementRouter(config, lookup, {
     command: control.command, snapshot: () => ({ status: control.status(), history: control.history() }),
-  }, rejections)]));
+  })]));
   const base = origin + '/api/v1/admin/sync', nonce = randomBytes(32).toString('base64url');
   const cookie = (id: string) => 'access_token=' + createAccessToken(id, 'fixture-session', config) + '; csrf_nonce=' + nonce;
   const request = (body: object, auth: HeadersInit) => fetch(base + '/runs', {
@@ -240,21 +221,61 @@ test('Admin HTTP routes enforce role, CSRF, revision and bounded no-store access
   assert.equal(page.status, 200);
   assert.equal((await page.json()).data.items[0].id, data.runId);
   assert.equal((await fetch(base + '/history?page=6', { headers: auth })).status, 400);
-  const detail = base + `/history/${data.runId}/rejections`;
-  assert.equal((await fetch(detail)).status, 401);
-  assert.equal((await fetch(detail, { headers: { cookie: cookie('2') } })).status, 403);
-  assert.equal((await fetch(detail + '?page=1001', { headers: auth })).status, 400);
-  assert.equal((await fetch(detail + '?search=1&search=2', { headers: auth })).status, 400);
-  assert.equal((await fetch(base + '/history/not-a-uuid/rejections', { headers: auth })).status, 400);
-  assert.equal((await fetch(base + `/history/${randomUUID()}/rejections`, { headers: auth })).status, 404);
-  const details = await fetch(detail + '?search=321&station=CENTER', { headers: auth });
-  assert.equal(details.status, 200);
-  assert.equal(details.headers.get('cache-control'), 'no-store');
-  assert.ok(details.headers.has('ratelimit'));
-  const body = (await details.json()).data;
-  assert.equal(body.total, 1);
-  assert.equal(body.items[0].rep_top_id, 9321);
-  assert.doesNotMatch(JSON.stringify(body), /runId|snapshotHash/);
+  assert.equal(page.headers.get('cache-control'), 'no-store');
+  assert.equal((await fetch(base + '/history/' + data.runId + '/rejections', { headers: auth })).status, 404);
+});
+
+test('Admin connectivity rejects invalid and unauthorized calls, limits requests, and never commands Sync', async t => {
+  const http = createServer();
+  http.listen(0, '127.0.0.1');
+  await once(http, 'listening');
+  t.after(() => new Promise<void>(resolve => http.close(() => resolve())));
+  const address = http.address();
+  assert.ok(address && typeof address === 'object');
+  const origin = 'http://127.0.0.1:' + address.port;
+  const config = { accessSecret: 'a'.repeat(64), csrfSecret: 'b'.repeat(64), issuer: 'fixture', audience: 'fixture',
+    origin, secure: false };
+  const control = startCoordinatedSyncSchedulers({ ...options, clock: controlledClock(), settings: openSyncSettings(storage(t)) });
+  t.after(() => control.stop());
+  const lookup = async (userId: string) => ({ userId, employeeId: '00001', fullName: 'Fixture',
+    role: userId === '2' ? 'viewer' as const : 'admin' as const, isActive: true });
+  const calls: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  http.on('request', createApp([syncManagementRouter(config, lookup, {
+    command: () => assert.fail('Connectivity must not command Sync'),
+    snapshot: () => ({ status: control.status(), history: control.history() }),
+  }, async target => {
+    calls.push(target);
+    await gate;
+    return { status: 'PASS', reason: 'OK', failureCode: undefined, connectionAttempted: true,
+      close: 'CONFIRMED', rollback: 'CONFIRMED' };
+  })]));
+  const base = origin + '/api/v1/admin/sync', endpoint = base + '/connectivity';
+  const auth = (id: string) => ({ cookie: 'access_token=' + createAccessToken(id, 'fixture-session', config) });
+  assert.equal((await fetch(endpoint)).status, 401);
+  assert.equal((await fetch(endpoint, { headers: auth('2') })).status, 403);
+  assert.equal((await fetch(endpoint + '?target=factory', { headers: auth('1') })).status, 400);
+  assert.equal((await fetch(endpoint, { method: 'HEAD', headers: auth('1') })).status, 405);
+  assert.equal((await fetch(base, { headers: auth('1') })).status, 200);
+  assert.equal((await fetch(base + '/history', { headers: auth('1') })).status, 200);
+  assert.deepEqual(calls, []);
+  const first = fetch(endpoint, { headers: auth('1') });
+  const second = fetch(endpoint, { headers: auth('3') });
+  release();
+  for (const response of await Promise.all([first, second])) {
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.ok(response.headers.has('ratelimit'));
+    const { data } = await response.json();
+    assert.deepEqual(Object.keys(data.targets), ['factory', 'central', 'website']);
+    assert.deepEqual(Object.values(data.targets).map(item => (item as { status: string }).status),
+      ['CONNECTED', 'CONNECTED', 'CONNECTED']);
+  }
+  const burst = await Promise.all(Array.from({ length: 45 }, () => fetch(endpoint, { headers: auth('1') })));
+  assert.ok(burst.some(response => response.status === 429));
+  assert.deepEqual(calls, ['factory', 'central', 'website']);
+  assert.equal(control.history().runs.length, 0);
 });
 
 test('supervisor restarts a failed child, accepts IPC acknowledgments and drains on shutdown', async t => {

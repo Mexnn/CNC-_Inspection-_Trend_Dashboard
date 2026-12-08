@@ -5,18 +5,24 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { allowedPage } from '../../src/app/App';
 import { ApiError } from '../../src/lib/account-service';
 import { SyncManagementPage } from '../../src/features/sync-management/SyncManagementPage';
-import type { SyncControlStatus, SyncRun, SyncStage } from '../../src/features/sync-management/sync-management-service';
+import type { ConnectivitySnapshot, SyncControlStatus, SyncRun, SyncStage } from '../../src/features/sync-management/sync-management-service';
 
 const snapshot = (revision='initial', automatic=false): SyncControlStatus => ({
   revision, automatic, controlsEnabled: true, canRun: !automatic, effective: automatic ? 'RUNNING' : 'OFF',
   active: null, latest: null, lastAttempt: null, sync1Success: null, sync2Success: null, nextDue: null, dependentDue: null,
   diagnostic: null, schedule: { intervalMs: 900000, offsetMs: 120000 },
 });
+const connected = (): ConnectivitySnapshot => {
+  const checkedAt = '2026-12-07T06:00:56.123Z';
+  const target = { status: 'CONNECTED', reason: null, checkedAt, freshForMs: 120_000,
+    lastConfirmed: { status: 'CONNECTED', checkedAt } } as const;
+  return { targets: { factory: target, central: target, website: target }, refreshAfterMs: 60_000 };
+};
 const history = async () => ({ items: [], page: 1, pageSize: 20, total: 0, audit: [] });
 beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
 afterEach(() => vi.unstubAllGlobals());
 
-test('limits the navigation to Admin and opening the page only reads status and history', async () => {
+test('limits the navigation to Admin and opening the page only reads status, history and connectivity', async () => {
   expect(allowedPage('sync-management', 'viewer')).toBe('live');
   expect(allowedPage('sync-management', 'admin')).toBe('sync-management');
   const host = document.createElement('div');
@@ -28,7 +34,7 @@ test('limits the navigation to Admin and opening the page only reads status and 
     diagnostic: null, schedule: { intervalMs: 900000, offsetMs: 120000 },
   };
   const service = {
-    rejections: vi.fn(),
+    connectivity: vi.fn(async () => connected()),
     status: vi.fn(async () => status),
     history: vi.fn(async () => ({ items: [], page: 1, pageSize: 20, total: 0, audit: [] })),
     change: vi.fn(async () => ({ status, runId: '562fdff3-cf0a-49b3-b1b9-56a3c01c9e40' })),
@@ -38,6 +44,7 @@ test('limits the navigation to Admin and opening the page only reads status and 
     await act(async () => root.render(<SyncManagementPage service={service} onExpired={onExpired} />));
     expect(service.status).toHaveBeenCalledOnce();
     expect(service.history).toHaveBeenCalledOnce();
+    expect(service.connectivity).toHaveBeenCalledOnce();
     expect(service.change).not.toHaveBeenCalled();
     expect(host.textContent).toContain('ปิดใช้งานการซิงก์อัตโนมัติ');
     expect(host.querySelector('[data-state="IDLE"][data-tone="success"]')).not.toBeNull();
@@ -60,12 +67,12 @@ test('limits the navigation to Admin and opening the page only reads status and 
   }
 });
 
-async function mountOffControl(service: Omit<NonNullable<Parameters<typeof SyncManagementPage>[0]['service']>, 'rejections'>) {
+async function mountOffControl(service: Omit<NonNullable<Parameters<typeof SyncManagementPage>[0]['service']>, 'connectivity'>) {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
   const onExpired = vi.fn();
-  await act(async () => root.render(<SyncManagementPage service={{ rejections: vi.fn(), ...service }} onExpired={onExpired} />));
+  await act(async () => root.render(<SyncManagementPage service={{ connectivity: async () => connected(), ...service }} onExpired={onExpired} />));
   return {
     host, onExpired,
     button: host.querySelector<HTMLButtonElement>('[role="switch"]')!,
@@ -95,7 +102,7 @@ test('shows current and historical stage results and keeps internal counters and
     expect(page.host.querySelector('.sync-stage [data-state="COMPLETE"][data-tone="success"]')).not.toBeNull();
     expect(page.host.textContent).toContain('รอบที่รับไว้ยังดำเนินต่อ');
     expect(page.host.textContent).toContain('ทุก 15 นาที');
-    expect(page.host.textContent).toContain('ไม่ผ่าน');
+    expect(page.host.textContent).not.toContain('ไม่ผ่านเงื่อนไข');
     expect(page.host.textContent).toContain('ระงับการเปลี่ยนแปลงรายการที่เกี่ยวข้อง');
     expect(page.host.textContent).not.toMatch(/ลบตามเงื่อนไข|พักไว้|MODEL_MISSING/);
     const items=page.host.querySelectorAll<HTMLButtonElement>('.sync-history button');
@@ -103,6 +110,7 @@ test('shows current and historical stage results and keeps internal counters and
     expect(page.host.textContent).toContain('ผลการซิงก์จากประวัติ');
     expect(page.host.querySelector('[data-state="PARTIAL"][data-tone="warning"]')).not.toBeNull();
     expect(page.host.querySelector('.sync-stage [data-state="FAILED"][data-tone="failure"]')).not.toBeNull();
+    expect(page.host.querySelectorAll('.sync-connectivity [data-tone="success"]')).toHaveLength(2);
     await act(async()=>items[1].click());
     expect(page.host.querySelector('.sync-stage [data-state="UNCONFIRMED"][data-tone="warning"]')).not.toBeNull();
     expect(service.change).not.toHaveBeenCalled();

@@ -1,7 +1,6 @@
 import {buildCentralStationPlan} from './central-station-schema.js';
 import {historicalTimestampKey} from './factory-historical-read.js';
 import type {LosslessRow} from './factory-latest-read.js';
-import type {RejectionFinding} from './sync-rejection-contract.js';
 import {registry} from '../modules/dashboard/point-registry.js';
 
 const column=(id:number,suffix:string)=>`cluster_1_${id}_${suffix}`;
@@ -25,7 +24,7 @@ type Point={point:string;status:string;kind:'measurement'|'choice';actual:Field;
 type Form={station:string;formId:number;formRevision:number;status:string;
   identity:{model:Field;serial:Field};points:Point[]};
 type Evidence={mapping:{forms:Form[]}};
-type CompiledPoint={point:string;label:string}&({kind:'choice';actual:number}|{kind:'measurement';actual:number;std:number;min:number;max:number});
+type CompiledPoint={point:string}&({kind:'choice';actual:number}|{kind:'measurement';actual:number;std:number;min:number;max:number});
 export type WebsiteStationPlan={station:Station;table:string;relation:string;columns:SourceColumn[];
   sourceColumns:SourceColumn[];projection:string;model:number;serial:number;date:number;registered:number;updated:number;
   points:readonly CompiledPoint[];indexColumns:string[]};
@@ -59,7 +58,7 @@ function compilePoint(point:Point,displayPoints:typeof registry.center.points,in
   const display=displayPoints.find(item=>item.point_id===point.point);
   const actual=boundColumn(point.actual,'n');
   requireWebsite(display&&display.actual===actual&&display.kind===point.kind,'WEBSITE_POINT_DISPLAY_BINDING_MISMATCH');
-  const identity={point:point.point,label:display.label,actual:index(actual)};
+  const identity={point:point.point,actual:index(actual)};
   if(display.kind==='choice')return {...identity,kind:'choice'};
   const std=boundColumn(point.std,'t'),min=boundColumn(point.min,'n'),max=boundColumn(point.max,'n');
   requireWebsite(display.std===std&&display.min===min&&display.max===max,'WEBSITE_POINT_DISPLAY_BINDING_MISMATCH');
@@ -106,63 +105,25 @@ export function compileWebsiteSyncPlan(sourceReceipt:Buffer, mapping:Buffer, lat
   });
 }
 
-export function classifyWebsiteRow(plan:WebsiteStationPlan,row:LosslessRow,deleted:string|null,editStatus:string|null,
-  findings?:RejectionFinding[]):Selection{
+export function classifyWebsiteRow(plan:WebsiteStationPlan,row:LosslessRow,deleted:string|null,editStatus:string|null):Selection{
   const reasons=new Set<string>();
-  const validEdit=editStatus!==null&&/^[0-4]$/.test(editStatus);
-  const validStatus=deleted==='0'&&validEdit;
-  if(!validStatus){
-    reasons.add('SOURCE_STATUS_UNCERTAIN');
-    findings?.push({scope:'document',code:'SOURCE_STATUS_UNCERTAIN',columns:[
-      ...(deleted==='0'?[]:['deleted']), ...(validEdit?[]:['edit_refer_status']),
-    ]});
-  }
-  if(!row[plan.model]?.trim()){
-    reasons.add('MODEL_MISSING');
-    findings?.push({scope:'document',code:'MODEL_MISSING',columns:[plan.columns[plan.model].name]});
-  }
-  if(!row[plan.serial]?.trim()){
-    reasons.add('SERIAL_MISSING');
-    findings?.push({scope:'document',code:'SERIAL_MISSING',columns:[plan.columns[plan.serial].name]});
-  }
-  if(!historicalTimestampKey(row[plan.date])){
-    reasons.add('INSPECTION_DATE_MISSING_OR_INVALID');
-    findings?.push({scope:'document',code:row[plan.date]===null?'DATE_MISSING':'DATE_INVALID',columns:[plan.columns[plan.date].name]});
-  }
-  type PointFinding=Extract<RejectionFinding,{scope:'point'}>;
-  function flag(point:CompiledPoint,code:PointFinding['code'],field:PointFinding['fields'][number]['field'],index:number){
-    findings?.push({scope:'point',point:point.point,label:point.label,code,fields:[{field,column:plan.columns[index].name}]});
-  }
-  const numericIssue=(index:number)=>row[index]===null?'MISSING' as const:'INVALID' as const;
+  const validStatus=deleted==='0'&&editStatus!==null&&/^[0-4]$/.test(editStatus);
+  if(!validStatus) reasons.add('SOURCE_STATUS_UNCERTAIN');
+  if(!row[plan.model]?.trim()) reasons.add('MODEL_MISSING');
+  if(!row[plan.serial]?.trim()) reasons.add('SERIAL_MISSING');
+  if(!historicalTimestampKey(row[plan.date])) reasons.add('INSPECTION_DATE_MISSING_OR_INVALID');
   for(const point of plan.points){
     if(point.kind==='choice'){
       const result=classifyWebsiteChoice(row[point.actual]);
-      if(result==='MISSING'||result==='INVALID'){
-        reasons.add('RESULT_MISSING_OR_INVALID');
-        flag(point,result,'RESULT',point.actual);
-      }
+      if(result==='MISSING'||result==='INVALID') reasons.add('RESULT_MISSING_OR_INVALID');
       continue;
     }
-    if(canonicalDecimal(row[point.actual])===null){
-      reasons.add('RESULT_MISSING_OR_INVALID');
-      flag(point,numericIssue(point.actual),'ACTUAL',point.actual);
-    }
+    if(canonicalDecimal(row[point.actual])===null) reasons.add('RESULT_MISSING_OR_INVALID');
     const standard=row[point.std];
-    if(!standard?.trim()){
-      reasons.add('STANDARD_MISSING');
-      flag(point,'MISSING','STD',point.std);
-    }else if(!/[0-9]/.test(standard)){
-      reasons.add('STANDARD_INVALID');
-      flag(point,'INVALID','STD',point.std);
-    }
+    if(!standard?.trim()) reasons.add('STANDARD_MISSING');
+    else if(!/[0-9]/.test(standard)) reasons.add('STANDARD_INVALID');
     const min=canonicalDecimal(row[point.min]),max=canonicalDecimal(row[point.max]);
-    if(min===null||max===null||min>max){
-      reasons.add('BOUNDS_MISSING_OR_INVALID');
-      if(min===null)flag(point,numericIssue(point.min),'MIN',point.min);
-      if(max===null)flag(point,numericIssue(point.max),'MAX',point.max);
-      if(min!==null&&max!==null) findings?.push({scope:'point',point:point.point,label:point.label,code:'REVERSED_BOUNDS',
-        fields:[{field:'MIN',column:plan.columns[point.min].name},{field:'MAX',column:plan.columns[point.max].name}]});
-    }
+    if(min===null||max===null||min>max) reasons.add('BOUNDS_MISSING_OR_INVALID');
   }
   return {eligible:reasons.size===0,removable:reasons.size>0&&validStatus,reasons:[...reasons]};
 }

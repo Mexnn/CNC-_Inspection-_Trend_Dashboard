@@ -9,7 +9,6 @@ import {selectWebsiteLineage,readCentralForWebsite,type WebsiteSqlClient} from '
 import {columnsSql,entrySql,keySql} from '../../src/config/central-station-schema.js';
 import {probeSql} from '../../src/config/database-probe.js';
 import {websiteProvenance} from '../../src/config/website-sync-contract.js';
-import type {RejectedDocument} from '../../src/config/sync-rejection-contract.js';
 import type {LosslessRow} from '../../src/config/factory-latest-read.js';
 
 const plans=syntheticWebsiteSyncPlan();
@@ -87,38 +86,21 @@ test('reports overlapping completeness failures and holds uncertain source statu
     {eligible:false,removable:false,reasons:['SOURCE_STATUS_UNCERTAIN']});
 });
 
-test('findings identify every approved point and physical field for CENTER, ARM, and BOOM without changing decisions',()=>{
+test('retains aggregate eligibility and removal decisions for all three stations',()=>{
   for(const plan of plans){
     const row=completeRow(plan);
-    const fields=plan.points.flatMap<readonly [string,string,number]>(point=>point.kind==='choice'?[[point.point,'RESULT',point.actual]]:[
-      [point.point,'ACTUAL',point.actual],[point.point,'STD',point.std],
-      [point.point,'MIN',point.min],[point.point,'MAX',point.max]]);
-    for(const [,,index] of fields) row[index]=null;
-    const findings:RejectedDocument['findings']=[];
-    const result=classifyWebsiteRow(plan,row,'0','0',findings);
-    assert.deepEqual(result,classifyWebsiteRow(plan,row,'0','0'));
-    assert.equal(result.removable,true);
-    assert.equal(findings.length,fields.length);
-    assert.deepEqual(findings.map(item=>{
-      assert.equal(item.scope,'point');
-      assert.equal(item.code,'MISSING');
-      assert.ok(item.label.length>10);
-      return [item.point,item.fields[0].field,item.fields[0].column];
-    }),fields.map(([point,field,index])=>[point,field,plan.columns[index].name]));
-    const invalid=completeRow(plan);
-    const measurement=plan.points.find(point=>point.kind==='measurement')!;
-    invalid[measurement.min]='77';invalid[measurement.max]='2';invalid[measurement.actual]='invalid';
-    invalid[plan.model]=null;invalid[plan.serial]=' ';invalid[plan.date]='bad';
-    const detail:RejectedDocument['findings']=[];
-    assert.equal(classifyWebsiteRow(plan,invalid,'1','7',detail).removable,false);
-    assert.deepEqual(detail.filter(f=>f.scope==='document').map(f=>f.code),['SOURCE_STATUS_UNCERTAIN','MODEL_MISSING','SERIAL_MISSING','DATE_INVALID']);
-    const reversed=detail.find(f=>f.code==='REVERSED_BOUNDS');
-    assert.equal(reversed?.scope,'point');
-    assert.deepEqual(reversed.fields,[
-      {field:'MIN',column:plan.columns[measurement.min].name},{field:'MAX',column:plan.columns[measurement.max].name},
-    ]);
-    assert.ok(detail.some(f=>f.scope==='point'&&f.code==='INVALID'&&f.fields[0].field==='ACTUAL'));
-    assert.doesNotMatch(JSON.stringify(detail),/fixture|"77"|"bad"/);
+    for(const point of plan.points){
+      row[point.actual]=null;
+      if(point.kind==='measurement') row[point.std]=row[point.min]=row[point.max]=null;
+    }
+    assert.deepEqual(classifyWebsiteRow(plan,row,'0','0'),{
+      eligible:false,removable:true,reasons:['RESULT_MISSING_OR_INVALID','STANDARD_MISSING','BOUNDS_MISSING_OR_INVALID'],
+    });
+    row[plan.model]=null;row[plan.serial]=' ';row[plan.date]='bad';
+    assert.deepEqual(classifyWebsiteRow(plan,row,'1','7'),{
+      eligible:false,removable:false,reasons:['SOURCE_STATUS_UNCERTAIN','MODEL_MISSING','SERIAL_MISSING',
+        'INSPECTION_DATE_MISSING_OR_INVALID','RESULT_MISSING_OR_INVALID','STANDARD_MISSING','BOUNDS_MISSING_OR_INVALID'],
+    });
   }
 });
 
@@ -126,8 +108,6 @@ test('uses each actual source ID once, keeps lineage reasons separate, and prese
   const [plan]=plans;
   const make=(id:number,updated:string,row=completeRow(plan))=>({id,original:123,registered:'2026-12-03 00:00:00',updated,
     row,form:1649,deleted:'0',editStatus:'0'});
-  const rejected:RejectedDocument[]=[];
-  const collect=(item:RejectedDocument)=>rejected.push(item);
   const old=make(123,'2026-12-03 00:00:00');
   const current=make(987,'2026-12-03 00:30:00');
   current.row[plan.points[0].actual]=null;
@@ -136,26 +116,25 @@ test('uses each actual source ID once, keeps lineage reasons separate, and prese
     doc.row[plan.registered]=doc.registered;
     doc.row[plan.updated]=doc.updated;
   }
-  const decisions=[...selectWebsiteLineage(plan,[old,current],collect)];
-  assert.deepEqual(rejected.map(item=>[item.station,item.rep_top_id,item.findings.length]),[['CENTER',123,1],['CENTER',987,2]]);
-  assert.deepEqual(rejected[0].findings,[{scope:'document',code:'SUPERSEDED_SOURCE_VERSION',columns:[]}]);
+  const decisions=[...selectWebsiteLineage(plan,[old,current])];
+  assert.deepEqual(decisions.map(item=>[item.id,item.authoritative,item.selection.reasons]),[
+    [123,false,['SUPERSEDED_SOURCE_VERSION']],[987,true,['MODEL_MISSING','RESULT_MISSING_OR_INVALID']],
+  ]);
   const summary=stationReport(plan);
   const comparison=compareStation(plan,new Map(decisions.map(d=>[d.id,d])),new Map([[old.id,old.row],[current.id,current.row],
     [1000,completeRow(plan)]]),summary);
   assert.deepEqual(comparison.removed,[987]);
   assert.equal(summary.held,2);
   assert.deepEqual(summary.holdReasons,{INELIGIBILITY_UNCERTAIN:1,SOURCE_KEY_MISSING:1});
-  rejected.length=0;
-  const tied=[...selectWebsiteLineage(plan,[old,{...current,updated:old.updated}],collect)];
+  const tied=[...selectWebsiteLineage(plan,[old,{...current,updated:old.updated}])];
   assert.ok(tied.every(entry=>!entry.selection.eligible&&!entry.selection.removable));
-  assert.deepEqual(rejected.map(item=>item.findings[0].code),['SOURCE_IDENTITY_OR_TIME_UNRESOLVED','SOURCE_IDENTITY_OR_TIME_UNRESOLVED']);
+  assert.deepEqual(tied.flatMap(item=>item.selection.reasons),['SOURCE_IDENTITY_OR_TIME_UNRESOLVED','SOURCE_IDENTITY_OR_TIME_UNRESOLVED']);
 });
 
-test('collects findings from the original SQL snapshot with identical queries and distinguishes incomplete reads',async()=>{
+test('keeps the read-only snapshot SQL and aggregate source counts across all stations',async()=>{
   const config={target:'central' as const,database:'data_center',host:'127.0.0.1',port:1,login:'fixture',password:'unused'};
-  async function read(capture:boolean,fail=false){
+  async function read(fail=false){
     const calls:string[]=[];
-    const rejected:RejectedDocument[]=[];
     let index=-1,fetches=0;
     const sql={async connect(){},async end(){},async query(input:string|{text:string}){
       const text=typeof input==='string'?input:input.text;
@@ -177,19 +156,26 @@ test('collects findings from the original SQL snapshot with identical queries an
       }
       return result(text.split(' ')[0]);
     }};
-    const {report}=await readCentralForWebsite(config,plans,capture?item=>rejected.push(item):undefined,()=>sql as unknown as WebsiteSqlClient);
-    return {report,calls,rejected};
+    const {report}=await readCentralForWebsite(config,plans,()=>sql as unknown as WebsiteSqlClient);
+    return {report,calls};
   }
-  const before=await read(false), after=await read(true);
-  assert.deepEqual(after.calls,before.calls);
-  assert.equal(after.report.status,'COMPLETE');
-  assert.deepEqual(after.report.stations, before.report.stations);
-  assert.deepEqual(after.rejected.map(d=>[d.station,d.rep_top_id]),[['CENTER',1230],['ARM',1231],['BOOM',1232]]);
-  assert.equal(after.report.stations.reduce((total,station)=>total+station.excluded,0),after.rejected.length);
-  const partial=await read(true,true);
+  const {report,calls}=await read();
+  assert.equal(report.status,'COMPLETE');
+  assert.deepEqual(report.stations.map(item=>[item.station,item.rows,item.eligible,item.excluded,item.reasons]),
+    ['CENTER','ARM','BOOM'].map(station=>[station,1,0,1,{RESULT_MISSING_OR_INVALID:1}]));
+  assert.deepEqual(calls.slice(0,5),['BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY',probeSql,
+    'SET LOCAL search_path = pg_catalog','SET LOCAL row_security = off',"SET LOCAL DateStyle TO 'ISO, YMD'"]);
+  assert.deepEqual(calls.slice(6,-1),plans.flatMap(plan=>[
+    'LOCK TABLE ONLY '+plan.relation+' IN ACCESS SHARE MODE',entrySql,columnsSql,keySql,
+    'SELECT count(*)::text AS count FROM ONLY '+plan.relation,
+    'DECLARE i_reporter_sync2 NO SCROLL CURSOR FOR SELECT '+[...plan.columns.map(column=>column.name),...websiteProvenance]
+      .map(column=>'"'+column+'"').join(', ')+' FROM ONLY '+plan.relation+' ORDER BY "rep_top_id"',
+    'FETCH FORWARD 100 FROM i_reporter_sync2','FETCH FORWARD 100 FROM i_reporter_sync2','CLOSE i_reporter_sync2',
+  ]));
+  assert.equal(calls.at(-1),'ROLLBACK');
+  const partial=await read(true);
   assert.equal(partial.report.status,'BLOCKED');
   assert.equal(partial.report.error,'SYNC2_CENTRAL_COUNT_MISMATCH');
-  assert.equal(partial.rejected.length,1);
 });
 
 test('uses the 15-minute Sync 1 cadence and the approved offset',()=>{

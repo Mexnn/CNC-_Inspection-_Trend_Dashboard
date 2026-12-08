@@ -6,7 +6,6 @@ import { syncFullFactoryStations } from './latest-station-transfer.js';
 import { acquireSyncPipelineLease } from './sync-pipeline-lock.js';
 import { maskedSyncError } from './sync-pipeline.js';
 import type { SyncStage } from './sync-pipeline-state.js';
-import { createRejectionCollector, createSyncRejectionStore } from './sync-rejection-store.js';
 import { selectPostgresTransport } from './postgres-connection.js';
 import { websiteVerificationIdentitySQL } from './website-connection-verification.js';
 import { readWebsiteSyncSchedule } from './website-sync-scheduler.js';
@@ -30,21 +29,18 @@ function stageMetadata(report: { status: string; commit: string; readback: strin
 type WebsiteStageReport = Pick<Awaited<ReturnType<typeof syncWebsiteStations>>,
   'status' | 'commit' | 'readback' | 'attemptedAt' | 'succeededAt' | 'elapsedMs' | 'error' | 'source' | 'stations'>;
 
-export function recordWebsiteSyncStage(id: string, report: WebsiteStageReport,
-  collector: ReturnType<typeof createRejectionCollector>, store: ReturnType<typeof createSyncRejectionStore>): SyncStage {
+function recordWebsiteSyncStage(report: WebsiteStageReport): SyncStage {
   const source = report.source;
   const snapshot = source?.status === 'COMPLETE' && source.identityVerified && source.rollback === 'CONFIRMED' &&
     source.close === 'CONFIRMED' && source.stations.length === 3 && source.stations.every(item => item.endOfStream)
     ? source.snapshot : null;
-  const stage: SyncStage = { ...stageMetadata(report), stations: source?.stations.map(totals => {
+  return { ...stageMetadata(report), stations: source?.stations.map(totals => {
     const row = report.stations.find(item => item.station === totals.station)!;
     return { station: row.station, scanned: totals.rows, persisted: row.persistedRows,
       insert: row.persistedParity ? row.insert : 0, update: row.persistedParity ? row.update : 0,
       skip: row.persistedParity ? row.skip : 0, excluded: snapshot ? totals.excluded : null,
       deleteIneligible: row.persistedParity ? row.deleteIneligible : 0, held: row.held, reasons: totals.reasons };
-  }) ?? [], rejections: 'UNAVAILABLE' };
-  if (snapshot && store.save(id, stage, snapshot.sha256, collector.finish())) stage.rejections = 'AVAILABLE';
-  return stage;
+  }) ?? [] };
 }
 
 async function recoverPending(target: 'central' | 'website', path: string) {
@@ -72,10 +68,8 @@ async function recoverPending(target: 'central' | 'website', path: string) {
 
 export function prepareProductionSync() {
   const { factory, central, history, plans } = loadSyncEvidence();
-  const rejections = createSyncRejectionStore();
 
   return { acquire: acquireSyncPipelineLease, schedule: readWebsiteSyncSchedule(),
-    pruneRejections: rejections.prune,
     async recover() {
       await recoverPending('central', factorySyncPendingFile);
       await recoverPending('website', websiteSyncPendingFile);
@@ -89,10 +83,9 @@ export function prepareProductionSync() {
         held: row.conflicts ?? 0, reasons: {},
       })) };
     },
-    async sync2(id: string): Promise<SyncStage> {
-      const collector = createRejectionCollector();
-      const report = await syncWebsiteStations({ entryPoint: 'website-sync-scheduler', requireExisting: true, collectRejection: collector.add, plans });
-      return recordWebsiteSyncStage(id, report, collector, rejections);
+    async sync2(): Promise<SyncStage> {
+      const report = await syncWebsiteStations({ entryPoint: 'website-sync-scheduler', requireExisting: true, plans });
+      return recordWebsiteSyncStage(report);
     },
   };
 }

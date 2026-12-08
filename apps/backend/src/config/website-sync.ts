@@ -11,7 +11,6 @@ import type {LosslessRow} from './factory-latest-read.js';
 import {openSyncCommitJournal,websiteSyncPendingFile} from './latest-sync-commit.js';
 import {loadWebsiteRuntimeEnv} from './load-env.js';
 import {selectPostgresTransport} from './postgres-connection.js';
-import type {RejectedDocument} from './sync-rejection-contract.js';
 import {projectWebsiteConnection} from './website-connection-policy.js';
 import {websiteVerificationIdentitySQL} from './website-connection-verification.js';
 import {loadSyncEvidence} from './sync-evidence.js';
@@ -27,7 +26,6 @@ type Config=ReturnType<typeof loadDatabaseConfig>;
 type Identity={expectedDatabaseOwner:string;expectedDatabaseMarker:string};
 export type WebsiteSyncOptions={load?:typeof loadDatabaseConfig;identity?:(config:Config)=>Identity;
   journalPath?:string;checkpointPath?:string;createWebsiteClient?:typeof createReadOnlyClient;requireExisting?:boolean;
-  collectRejection?:(item:RejectedDocument)=>void;
   entryPoint?:'db:sync-website'|'website-sync-scheduler';plans?:WebsiteStationPlan[]};
 
 export function canonicalIdentity(config:Config):Identity{
@@ -169,7 +167,7 @@ export async function syncWebsiteStations(options:WebsiteSyncOptions={}){
 
     report.stage='central-snapshot';
     report.activeStation=null;
-    const source=await readCentralForWebsite(central,plans,options.collectRejection);
+    const source=await readCentralForWebsite(central,plans);
     report.source=source.report;
     requireWebsite(source.report.status==='COMPLETE'&&source.report.snapshot&&source.report.stations.every(item=>item.endOfStream),
       source.report.error??'SYNC2_CENTRAL_SOURCE_INCOMPLETE');

@@ -1,11 +1,9 @@
 import { ApiError } from '../../lib/account-service';
 import type { SyncControlStatus, SyncHistory } from '../../../../backend/src/config/sync-pipeline';
+import type { ConnectivitySnapshot } from '../../../../backend/src/config/sync-connectivity';
 import type { SyncRun, SyncStage } from '../../../../backend/src/config/sync-pipeline-state';
-import type { RejectedDocument, RejectionPage } from '../../../../backend/src/config/sync-rejection-contract';
 
-export type { SyncControlStatus, SyncRun, SyncStage };
-export type { RejectedDocument, RejectionPage };
-export type RejectionFilters = { page: number; station?: RejectedDocument['station']; search?: string };
+export type { ConnectivitySnapshot, SyncControlStatus, SyncRun, SyncStage };
 export type RunHistory = { items: SyncRun[]; page: number; pageSize: number; total: number; audit: SyncHistory['audit'] };
 const base = '/api/v1/admin/sync';
 
@@ -20,14 +18,12 @@ export const syncManagementService = {
   async status(signal: AbortSignal) {
     return (await request<{ data: SyncControlStatus | null }>(base, { signal })).data;
   },
+  async connectivity(signal: AbortSignal) {
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+    return (await request<{ data: ConnectivitySnapshot }>(base + '/connectivity', { signal: deadline })).data;
+  },
   async history(page: number, signal: AbortSignal) {
     return (await request<{ data: RunHistory }>(base + '/history?page=' + page, { signal })).data;
-  },
-  async rejections(id: string, filters: RejectionFilters, signal: AbortSignal) {
-    const params = new URLSearchParams({ page: String(filters.page) });
-    if (filters.station) params.set('station', filters.station);
-    if (filters.search) params.set('search', filters.search);
-    return (await request<{ data: RejectionPage }>(`${base}/history/${encodeURIComponent(id)}/rejections?${params}`, { signal })).data;
   },
   async change(revision: string, automatic: boolean | null, cancellation?: AbortSignal) {
     const deadline = AbortSignal.timeout(27_000);

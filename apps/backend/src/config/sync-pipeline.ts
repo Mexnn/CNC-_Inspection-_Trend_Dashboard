@@ -11,8 +11,7 @@ export type SyncCommandResult = { status: 'OK'; runId?: string }
 
 export function startCoordinatedSyncSchedulers(options: {
   enabled: boolean; schedule: { intervalMs: number; offsetMs: number }; settings: ReturnType<typeof openSyncSettings>;
-  acquire(): Promise<SyncPipelineLease>; recover?(): Promise<void>; sync1(): Promise<SyncStage>; sync2(runId: string): Promise<SyncStage>;
-  pruneRejections?(keep: string[]): void;
+  acquire(): Promise<SyncPipelineLease>; recover?(): Promise<void>; sync1(): Promise<SyncStage>; sync2(): Promise<SyncStage>;
   publish(): void; clock?: Clock;
 }) {
   const { settings, schedule } = options;
@@ -39,13 +38,11 @@ export function startCoordinatedSyncSchedulers(options: {
   function record(run: SyncRun, accepted = false) {
     const state = current();
     const previous = state.runs.filter(item => item.id !== run.id);
-    const canPrune = settings.diagnostic() === null && state.runs.length === previous.length;
     save({ ...state, revision: accepted ? randomUUID() : state.revision,
       runs: [run, ...previous],
       sync1Success: run.sync1?.success ?? state.sync1Success,
       sync2Success: run.sync2?.success ?? state.sync2Success });
     active = run.outcome === 'RUNNING' ? run : null;
-    if (canPrune) options.pruneRejections?.(current().runs.map(item => item.id));
     publish();
   }
   function arm(due: number) {
@@ -98,7 +95,7 @@ export function startCoordinatedSyncSchedulers(options: {
       if (stopped) { done(run, 'PARTIAL', 'SYNC_SHUTDOWN'); return; }
       run = { ...run, phase: 'SYNC2' };
       record(run);
-      const sync2 = await options.sync2(run.id);
+      const sync2 = await options.sync2();
       done({ ...run, sync2 }, sync2.status === 'COMPLETE' ? 'COMPLETE' : 'PARTIAL',
         sync2.status === 'COMPLETE' ? null : sync2.error ?? 'SYNC2_UNCONFIRMED');
     } catch (error) {
@@ -154,7 +151,6 @@ export function startCoordinatedSyncSchedulers(options: {
         ? { ...run, outcome: 'INTERRUPTED', phase: 'DONE', endedAt: now(), error: 'SYNC_WORKER_INTERRUPTED' } : run) });
     } catch { /* Storage failure disables work and is exposed in status. */ }
   }
-  if (options.enabled && settings.diagnostic() === null) options.pruneRejections?.(current().runs.map(run => run.id));
   arm(clock.now());
   function status() {
     const state = current();

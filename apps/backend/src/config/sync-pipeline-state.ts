@@ -19,7 +19,6 @@ const stage = z.object({
   status: z.enum(['COMPLETE', 'FAILED', 'BUSY', 'UNCONFIRMED']),
   attempt: date, success: date.nullable(), elapsedMs: count, error: code.nullable(),
   stations: z.array(station).max(3),
-  rejections: z.enum(['AVAILABLE', 'UNAVAILABLE']).optional(),
 });
 const run = z.object({
   id: z.uuid(), trigger: z.enum(['AUTO', 'MANUAL']), actor: actor.nullable(), startedAt: date,

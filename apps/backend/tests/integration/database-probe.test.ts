@@ -46,3 +46,27 @@ test('the approved Factory private network policy does not enable plaintext for 
   assert.throws(()=>selectPostgresTransport('website',config.host),/TRANSPORT_REFUSED/);
   assert.throws(()=>selectPostgresTransport('factory','192.0.2.10'),/TRANSPORT_REFUSED/);
 });
+
+test('a hanging close is bounded, destroys the socket and cannot certify a successful probe',async()=>{
+  const f=fixture();
+  f.client.end=()=>new Promise(()=>{f.calls.push('end');});
+  f.client.destroy=()=>{f.calls.push('destroy');};
+  const result=await probeDatabase('factory',{load:()=>config,createClient:()=>f.client,closeTimeoutMs:10});
+  assert.equal(result.status,'FAIL');
+  assert.equal(result.reason,'CLOSE_UNCONFIRMED');
+  assert.deepEqual(f.calls,['connect','BEGIN','SELECT','ROLLBACK','end','destroy']);
+});
+
+test('query timeout is masked and requires rollback and close',async()=>{
+  const f=fixture();
+  const query=f.client.query;
+  f.client.query=sql=>{
+    if(sql.startsWith('SELECT'))return Promise.reject(Error('Query read timeout'));
+    return query(sql);
+  };
+  const result=await probeDatabase('factory',{load:()=>config,createClient:()=>f.client});
+  assert.equal(result.status,'FAIL');
+  assert.equal(result.failureCode,'QUERY_TIMEOUT');
+  assert.equal(result.rollback,'CONFIRMED');
+  assert.equal(result.close,'CONFIRMED');
+});

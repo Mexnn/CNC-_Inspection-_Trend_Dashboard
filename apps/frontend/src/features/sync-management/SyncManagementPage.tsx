@@ -2,18 +2,14 @@ import { ArrowRight, Clock3, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../lib/account-service';
 import {
-  confirmAutomaticOff, syncManagementService, type RejectedDocument, type RunHistory, type SyncControlStatus, type SyncRun, type SyncStage,
+  confirmAutomaticOff, syncManagementService, type RunHistory, type SyncControlStatus, type SyncRun, type SyncStage,
 } from './sync-management-service';
-import { SyncRejectionDialog } from './SyncRejectionDialog';
+import { SyncConnectivityPanel } from './SyncConnectivityPanel';
+import { formatSyncDuration as duration, formatSyncTime as time } from './sync-management-time';
 import './sync-management.css';
 
-const localTime = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Bangkok' });
-const auditTime = new Intl.DateTimeFormat('th-TH', { year: 'numeric', month: 'short', day: 'numeric',
-  hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, timeZone: 'Asia/Bangkok' });
-const time = (value: string | null | undefined) => value ? localTime.format(new Date(value)) : '—';
 const number = new Intl.NumberFormat('th-TH');
 const value = (n: number | null) => n === null ? '—' : number.format(n);
-const duration = (ms: number) => number.format(Math.round(ms / 100) / 10) + ' วินาที';
 const states: Record<string, string> = {
   OFF: 'ปิดใช้งานการซิงก์อัตโนมัติ', IDLE: 'พร้อมซิงก์ข้อมูล', RUNNING: 'กำลังซิงก์', WAITING: 'รอเริ่ม Sync 2',
   FAILED: 'ไม่สำเร็จ', UNAVAILABLE: 'ติดต่อ Worker ไม่ได้', COMPLETE: 'สำเร็จ',
@@ -27,7 +23,6 @@ const tones: Record<string, string> = {
 };
 const columns = [
   ['scanned', 'ตรวจสอบ'], ['persisted', 'ปลายทาง'], ['insert', 'เพิ่ม'], ['update', 'อัปเดต'], ['skip', 'ไม่เปลี่ยนแปลง'],
-  ['excluded', 'ไม่ผ่านเงื่อนไข'],
 ] as const;
 
 function SyncBadge({state, label}: {state: string; label?: string}) {
@@ -36,17 +31,10 @@ function SyncBadge({state, label}: {state: string; label?: string}) {
 
 const interruptionCodes = ['SYNC_SHUTDOWN', 'SYNC_WORKER_INTERRUPTED', 'SYNC_RUN_RECOVERY_PENDING'];
 
-type Station = RejectedDocument['station'];
-function Stage({ title, stage, state, interrupted, onExcluded }: {
-  title: string; stage: SyncStage | null; state: string; interrupted?: boolean; onExcluded?(station?: Station): void;
+function Stage({ title, stage, state, interrupted }: {
+  title: string; stage: SyncStage | null; state: string; interrupted?: boolean;
 }) {
   const rows = stage?.stations ?? [];
-  function cell(key: typeof columns[number][0], count: number | null, station?: Station) {
-    if (key !== 'excluded' || count === null || !onExcluded) return value(count);
-    return <button type="button" className="sync-count" aria-haspopup="dialog"
-      aria-label={`ดูเอกสารที่ไม่ผ่านเงื่อนไข ${station ?? 'ทุกสถานี'} ${value(count)} เอกสาร`}
-      onClick={() => onExcluded(station)}>{value(count)}</button>;
-  }
   return <section className="sync-stage">
     <div className="sync-heading"><h3>{title}</h3><SyncBadge state={state}/></div>
     {interrupted && !stage && <p className="muted">รอบซิงก์หยุดก่อนมีผลของขั้นนี้</p>}
@@ -58,13 +46,11 @@ function Stage({ title, stage, state, interrupted, onExcluded }: {
     {rows.length > 0 && <div className="sync-table" tabIndex={0} role="region" aria-label={'จำนวนเอกสาร ' + title}>
       <table><thead><tr><th scope="col">สถานี</th>{columns.map(([key, label]) => <th key={key} scope="col">{label}</th>)}</tr></thead>
         <tbody>{rows.map(row => <tr key={row.station}><th scope="row">{row.station}</th>
-          {columns.map(([key]) => <td key={key}>{cell(key, row[key], row.station)}</td>)}</tr>)}</tbody>
-        <tfoot><tr><th scope="row">รวม</th>{columns.map(([key]) => <td key={key}>{cell(key, rows.some(row => row[key] === null)
+          {columns.map(([key]) => <td key={key}>{value(row[key])}</td>)}</tr>)}</tbody>
+        <tfoot><tr><th scope="row">รวม</th>{columns.map(([key]) => <td key={key}>{value(rows.some(row => row[key] === null)
           ? null : rows.reduce((total, row) => total + (row[key] ?? 0), 0))}</td>)}</tr></tfoot>
       </table>
     </div>}
-    {rows.some(row => row.excluded === null) && <p className="muted">{onExcluded
-      ? 'ยังยืนยันจำนวนเอกสารที่ไม่ผ่านเงื่อนไขไม่ได้' : 'ขั้นนี้ยังไม่ได้ประเมินเอกสารที่ไม่ผ่านเงื่อนไข'}</p>}
   </section>;
 }
 
@@ -86,7 +72,6 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState<SyncRun | null>(null);
-  const [detail, setDetail] = useState<{ run: SyncRun; station?: Station } | null>(null);
   const [loading, setLoading] = useState(true);
   const [pollError, setPollError] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -172,10 +157,11 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
     : !status.controlsEnabled ? 'DISABLED' : hasPendingRun ? status.effective === 'WAITING' ? 'WAITING' : 'RUNNING'
     : status.canRun ? 'IDLE' : 'UNKNOWN';
   const progress = (!selected && status?.active?.id === run?.id && run) ? duration(Math.max(0, Date.now() - Date.parse(run.startedAt)))
-    : run?.endedAt ? duration(Math.max(0, Date.parse(run.endedAt) - Date.parse(run.startedAt))) : '—';
+    : run?.endedAt ? duration(Date.parse(run.endedAt) - Date.parse(run.startedAt)) : '—';
 
   return <main className="content sync-management">
     <h1>Sync Management</h1>
+    <SyncConnectivityPanel load={service.connectivity} onExpired={onExpired} />
     <section className="sync-panel sync-summary" aria-label="การควบคุม Sync">
       <div className="sync-heading">
         <div><h2>การซิงก์ข้อมูลอัตโนมัติ</h2>
@@ -217,8 +203,7 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
         {run.error && <span>{interrupted && 'รอบซิงก์ถูกหยุด · '}<code>{run.error}</code></span>}</div>
         : <p className="muted">ยังไม่มีผลการซิงก์</p>}
       <Stage title="Sync 1: ฐานข้อมูลโรงงาน → ฐานข้อมูลกลาง" stage={run?.sync1 ?? null} state={stageState(run, 'sync1')} interrupted={interrupted} />
-      <Stage title="Sync 2: ฐานข้อมูลกลาง → ฐานข้อมูลเว็บไซต์" stage={run?.sync2 ?? null} state={stageState(run, 'sync2')} interrupted={interrupted}
-        onExcluded={run ? station => setDetail({ run, station }) : undefined} />
+      <Stage title="Sync 2: ฐานข้อมูลกลาง → ฐานข้อมูลเว็บไซต์" stage={run?.sync2 ?? null} state={stageState(run, 'sync2')} interrupted={interrupted} />
     </section>
     <section className="sync-panel">
       <div className="sync-heading"><h2>ประวัติการซิงก์</h2><span className="muted">เวลา Asia/Bangkok</span></div>
@@ -237,12 +222,10 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
       </nav>}
       {Boolean(history?.audit.length) && <details className="sync-settings-audit"><summary>ประวัติการเปิด-ปิดซิงก์อัตโนมัติ</summary>
         <ul>{history?.audit.map((audit, index) => <li key={audit.at + index}>
-          <time dateTime={audit.at}>{auditTime.format(new Date(audit.at))}</time>{' '}
+          <time dateTime={audit.at}>{time(audit.at)}</time>{' '}
           <SyncBadge state={audit.automatic ? 'ON' : 'OFF'} label={audit.automatic ? 'เปิดการซิงก์อัตโนมัติ' : 'ปิดการซิงก์อัตโนมัติ'} />
         </li>)}</ul>
       </details>}
     </section>
-    {detail && <SyncRejectionDialog id={detail.run.id} startedAt={time(detail.run.startedAt)} initialStation={detail.station}
-      onExpired={onExpired} load={service.rejections} close={() => setDetail(null)} />}
   </main>;
 }

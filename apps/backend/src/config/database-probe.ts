@@ -8,12 +8,14 @@ export interface ProbeClient{
   connect():Promise<unknown>;
   query(sql:string):Promise<QueryResult>;
   end():Promise<void>;
+  destroy?():void;
 }
 
 type Transport=ReturnType<typeof selectPostgresTransport>;
 type Dependencies={
   load:(target:DatabaseTarget)=>DatabaseConfig;
   createClient:(config:DatabaseConfig,transport:Transport)=>ProbeClient;
+  closeTimeoutMs?:number;
 };
 
 export const probeSql=`SELECT 1 AS ok, pg_catalog.current_database() AS database,
@@ -49,8 +51,28 @@ const reportedErrors=new Set(['ECONNREFUSED','ECONNRESET','ETIMEDOUT','EHOSTUNRE
   'UNABLE_TO_VERIFY_LEAF_SIGNATURE','CERT_HAS_EXPIRED']);
 type Cleanup='CONFIRMED'|'UNCONFIRMED'|'NOT_STARTED';
 
+async function closeProbe(client:ProbeClient,timeoutMs:number){
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{
+    await Promise.race([client.end(),new Promise<never>((_,reject)=>{
+      timer=setTimeout(()=>reject(Error('CLOSE_TIMEOUT')),timeoutMs);
+    })]);
+    return 'CONFIRMED' as const;
+  }catch{
+    client.destroy?.();
+    return 'UNCONFIRMED' as const;
+  }finally{clearTimeout(timer);}
+}
+
 export async function probeDatabase(target:DatabaseTarget,dependencies:Dependencies={
-  load:loadDatabaseConfig,createClient:createReadOnlyClient,
+  load:loadDatabaseConfig,
+  createClient(config,transport){
+    const client=createReadOnlyClient(config,transport);
+    return {
+      connect:()=>client.connect(),query:sql=>client.query(sql),end:()=>client.end(),
+      destroy:()=>client.connection.stream.destroy(),
+    };
+  },
 }){
   const started=performance.now();
   let reason='CONFIG_UNAVAILABLE',connectionAttempted=false,began=false,fieldsPresent=0;
@@ -79,6 +101,8 @@ export async function probeDatabase(target:DatabaseTarget,dependencies:Dependenc
     if(!connectionAttempted&&error instanceof Error&&configFailures.has(error.message))reason=error.message;
     const code=(error as NodeJS.ErrnoException|null)?.code;
     if(code&&reportedErrors.has(code))failureCode=code;
+    if(error instanceof Error&&error.message==='Query read timeout')failureCode='QUERY_TIMEOUT';
+    if(error instanceof Error&&error.message==='timeout expired')failureCode='ETIMEDOUT';
   }finally{
     if(client){
       if(began){
@@ -86,9 +110,7 @@ export async function probeDatabase(target:DatabaseTarget,dependencies:Dependenc
         try{if((await client.query('ROLLBACK')).command==='ROLLBACK')rollback='CONFIRMED';}
         catch{/* The report retains the unconfirmed rollback. */}
       }
-      close='UNCONFIRMED';
-      try{await client.end();close='CONFIRMED';}
-      catch{/* The report retains the unconfirmed connection close. */}
+      close=await closeProbe(client,dependencies.closeTimeoutMs??2000);
     }
   }
   if(reason==='OK'&&rollback!=='CONFIRMED')reason='ROLLBACK_UNCONFIRMED';
