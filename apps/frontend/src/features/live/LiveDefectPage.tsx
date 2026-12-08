@@ -384,7 +384,7 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {}, us
     {selection && <VehicleDetailDrawer item={displayItem} missing={!selectedItem}
       position={position} onClose={closeDrawer} onOpenDetailed={() => { closeDrawer(); onOpenDetailed(); }} />}
     <footer className="live-data-note"><Clock3 size={14} aria-hidden="true"/>
-      ผลตรวจจะอัปเดตเมื่อยืนยัน Sync 2 สำเร็จ · แสดงสูงสุด 30 คู่ Model และ Serial ล่าสุดต่อไลน์
+      ผลตรวจจะอัปเดตเมื่อยืนยันการซิงก์สำเร็จ · แสดงสูงสุด 30 คู่ Model และ Serial ล่าสุดต่อไลน์
     </footer>
   </main>;
 }

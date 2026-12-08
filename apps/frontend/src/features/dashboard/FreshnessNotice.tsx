@@ -10,7 +10,7 @@ export function FreshnessNotice({status,lastConfirmedAt,refreshing=false,stale=f
   status==='checking'?'กำลังตรวจสอบเวลาอัปเดต…':status==='stale'?'ยังยืนยันข้อมูลรุ่นล่าสุดไม่ได้':
   status==='unavailable'?'ตรวจสอบสถานะอัปเดตไม่ได้':'';
  return <p className="dashboard-date-notice" role="status">
-  {lastConfirmedAt&&<>Sync 2 ยืนยันล่าสุด <time dateTime={lastConfirmedAt}>{bangkok.format(new Date(lastConfirmedAt))}</time> (เวลาไทย)</>}
+  {lastConfirmedAt&&<>ยืนยันการซิงก์ล่าสุด <time dateTime={lastConfirmedAt}>{bangkok.format(new Date(lastConfirmedAt))}</time> (เวลาไทย)</>}
   {message&&<>{lastConfirmedAt?' · ':''}{message}</>}
  </p>;
 }

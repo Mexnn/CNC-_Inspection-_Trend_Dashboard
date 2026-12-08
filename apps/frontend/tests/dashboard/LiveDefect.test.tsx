@@ -360,7 +360,7 @@ it('differentiates API failure from an empty valid snapshot',()=>{
   expect(emptyHtml).not.toContain('โหลดผลตรวจของ ARM ไม่สำเร็จ');
 });
 
-it('shows BOOM with the other stations and explains the confirmed Sync 2 refresh',()=>{
+it('shows BOOM with the other stations and explains the confirmed sync refresh',()=>{
   const failed=renderToStaticMarkup(<DefectRanking snapshots={{center:null,arm:null}} section="center"
     error="เชื่อมต่อข้อมูลไม่สำเร็จ" onSection={()=>{}}/>);
   expect(failed).toContain('โหลด Ranking ของ CENTER ไม่สำเร็จ');
@@ -372,7 +372,7 @@ it('shows BOOM with the other stations and explains the confirmed Sync 2 refresh
   expect(page).toContain('ARM');
   expect(page).toContain('BOOM');
   expect(page).not.toContain('Waiting for Data');
-  expect(page).toContain('เมื่อยืนยัน Sync 2 สำเร็จ');
+  expect(page).toContain('เมื่อยืนยันการซิงก์สำเร็จ');
   expect(page).toContain('รวมทุก Model');
   expect(page).toContain('แสดงสูงสุด 30 คู่ Model และ Serial ล่าสุดต่อไลน์');
   expect(page).not.toContain('เลือกผลตรวจล่าสุดต่อเบอร์รถ (Serial)');
