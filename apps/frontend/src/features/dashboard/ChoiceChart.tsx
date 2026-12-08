@@ -76,7 +76,7 @@ export function ChoiceChart({ result }: { result: Choice }) {
         <table><thead><tr><th>ลำดับ</th><th>Serial</th><th>วันและเวลาตรวจ</th><th>เวลาลงทะเบียน</th><th>ผล</th></tr></thead>
           <tbody>{paged.items.map(item => <tr key={item.rep_top_id}>
             <td>{item.ordinal}</td><td>{item.serial}</td>
-            <td>{inspectionLabel(item)}</td><td><time dateTime={item.registered_at_local??undefined} title={item.registered_at_local??undefined}>{chartTimestamp(item.registered_at_local)}</time></td>
+            <td>{inspectionLabel(item)}</td><td><time dateTime={item.registered_at_local??undefined}>{chartTimestamp(item.registered_at_local)}</time></td>
             <td><span className={`chart-status ${item.value === 0 ? 'negative' : item.value === null ? 'neutral' : ''}`}>{outcome(item.value)}</span>{item.value_issue && <small> {item.value_issue==='MISSING_CHOICE'?'ไม่มีค่าผลตรวจ':'ค่าผลตรวจไม่ถูกต้อง'}</small>}</td>
           </tr>)}</tbody>
         </table>

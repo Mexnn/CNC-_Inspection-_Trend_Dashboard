@@ -37,9 +37,10 @@ it('preserves exact values when coordinates cannot be represented distinctly',()
 });
 
 it('keeps nearby axis tick labels distinct and shortens the displayed time', async()=>{
- const { formatChartTick, chartTimestamp } = await import('../../src/features/dashboard/chart-display');
+ const { formatChartTick, chartTimestamp, inspectionLabel } = await import('../../src/features/dashboard/chart-display');
  expect(formatChartTick(380.004)).not.toBe(formatChartTick(380.005));
- expect(chartTimestamp('2026-10-27T23:59:59.123456')).toBe('27/10/2569 23:59:59');
+ expect(chartTimestamp('2026-10-27T23:59:59.123456')).toBe('27/10/2569 23:59');
+ expect(inspectionLabel({...item,inspection_date:'2026-10-27',inspection_times:['08:15:32',' 9:45:00.123 ',null,'10:30']})).toBe('27/10/2569 08:15 / 9:45 / 10:30');
 });
 
 it('renders exactly the first 15 of 30 measurement records and preserves the second page',()=>{
@@ -70,19 +71,14 @@ it('formats Actual, MIN and MAX at exactly four decimals in the measurement tabl
  expect(html).toContain('title="12.35">12.3500</td>');
  expect(html).toContain('STD (0,+0.1)');
 });
-it('shows CENTER raw and verified Sec273 STD separately, suppressing invalid interpretation metadata',()=>{
+it('shows only the source STD in the measurement table and omits the aggregate notice',()=>{
  const source={...item,min:'66.5',max:'67',actual:'66.8',std_text:'67 (-5,+0)',outlier:false,spec_issue:null,
   std_interpretation:{derived:'67 (-0.5,+0)',nominal:'67',discrepancy:true,evidence:'Sec273 source evidence'}};
  const html=renderToStaticMarkup(<MeasurementChart items={[source]} section="center"/>);
- expect(html).toContain('<th>STD ดิบ</th><th>STD Sec273</th>');
- expect(html).toContain('67 (-5,+0)');
- expect(html).toContain('67 (-0.5,+0)');
- const bad=renderToStaticMarkup(<MeasurementChart items={[{...source,std_interpretation:{...source.std_interpretation,derived:'67 (-1,+0)'}}]} section="center"/>);
- expect(bad).toContain('>—</td>');
- expect(bad).not.toContain('67 (-1,+0)');
- const arm=renderToStaticMarkup(<MeasurementChart items={[source]} section="arm"/>);
- expect(arm).not.toContain('STD Sec273');
- expect(arm).not.toContain('67 (-0.5,+0)');
+ expect(html).toContain('<th>STD</th><th>MIN</th>');
+ expect(html).toContain('<td>67 (-5,+0)</td>');
+ expect(html).not.toContain('67 (-0.5,+0)');
+ expect(html).not.toContain('OK 1 · NG 0');
 });
 
 it('never replaces inspection measurements with presentation-only Outlier examples',()=>{
