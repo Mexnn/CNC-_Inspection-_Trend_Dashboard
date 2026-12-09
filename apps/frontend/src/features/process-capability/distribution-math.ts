@@ -5,13 +5,6 @@ type Category = 'belowMin' | 'minSide' | 'middle' | 'maxSide' | 'aboveMax';
 type Direction = 'min' | 'middle' | 'max' | 'tie';
 type Decimal = { coefficient: bigint; scale: number; text: string };
 type Bounds = { min: Decimal; max: Decimal };
-type Plot = {
-  min: string;
-  max: string;
-  origin: number;
-  width: number;
-  domain: [number, number];
-} & ({ kind: 'density'; points: { x: number; y: number }[] } | { kind: 'point'; x: number; value: string });
 
 export type DistributionAnalysis = {
   selected: number;
@@ -21,8 +14,8 @@ export type DistributionAnalysis = {
   contradictions: number;
   direction: { min: number; middle: number; max: number; leader: Direction } | null;
   complete: boolean;
-  issue: 'cohort' | 'mixed' | 'empty' | 'plot' | null;
-  plot: Plot | null;
+  issue: 'cohort' | 'mixed' | 'empty' | null;
+  specification: { min: string; max: string } | null;
 };
 
 function decimal(raw: string | null): Decimal | null {
@@ -60,11 +53,6 @@ function exactDifference(left: Decimal, right: Decimal) {
   return { coefficient, scale };
 }
 
-function plotOffset(value: Decimal, origin: Decimal) {
-  const { coefficient, scale } = exactDifference(value, origin);
-  return Number(`${coefficient}e${-scale}`);
-}
-
 function classify(actual: Decimal, { min, max }: Bounds): Category {
   const scale = Math.max(actual.scale, min.scale, max.scale);
   const scaled = (value: Decimal) => value.coefficient * 10n ** BigInt(scale - value.scale);
@@ -75,55 +63,6 @@ function classify(actual: Decimal, { min, max }: Bounds): Category {
   if (3n * offset < width) return 'minSide';
   if (3n * offset < 2n * width) return 'middle';
   return 'maxSide';
-}
-
-function makePlot(bounds: Bounds, actuals: readonly Decimal[]): Plot | null {
-  // Use offsets from the exact MIN on a linear axis. This keeps narrow
-  // differences visible even when the source values share a large nominal.
-  const width = plotOffset(bounds.max, bounds.min);
-  const origin = Number(bounds.min.text);
-  const values = actuals.map(actual => plotOffset(actual, bounds.min));
-  const low = Math.min(...values);
-  const high = Math.max(...values);
-  const margin = width * 19 / 169;
-  const spec = { min: bounds.min.text, max: bounds.max.text, origin, width };
-  if (!(width > 0) || ![width, low, high].every(Number.isFinite)) return null;
-
-  const domain: [number, number] = [Math.min(-margin, low), Math.max(width + margin, high)];
-  if (low === high) {
-    if (actuals.some(value => exactDifference(value, actuals[0]).coefficient !== 0n)) return null;
-    return { ...spec, domain, kind: 'point', x: low, value: actuals[0].text };
-  }
-
-  // Work in observation-range units to keep variance and bandwidth stable.
-  const spread = high - low;
-  const normalized = values.map(value => (value - low) / spread);
-  const mean = normalized.reduce((sum, value) => sum + value, 0) / values.length;
-  const sd = Math.sqrt(normalized.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1));
-  const bandwidth = 1.06 * sd * values.length ** (-1 / 5);
-  const support = 4 * bandwidth * spread;
-  domain[0] = Math.min(domain[0], low - support);
-  domain[1] = Math.max(domain[1], high + support);
-  const span = domain[1] - domain[0];
-  if (!Number.isFinite(span) || !(support > 0)) return null;
-
-  const positions = Array.from({ length: 161 }, (_, i) => domain[0] + span * (i / 160));
-  // Include a local grid around each observation so very narrow peaks
-  // remain visible even when the unchanged spec interval is much wider.
-  for (const value of values) {
-    for (let i = -8; i <= 8; i++) positions.push(value + support * i / 8);
-  }
-  const points = [...new Set(positions)].sort((a, b) => a - b).map(x => {
-    const position = (x - low) / spread;
-    // A factor constant across x is omitted. The display scales to the
-    // peak and labels the result as descriptive density.
-    const y = normalized.reduce((sum, value) => {
-      const distance = (position - value) / bandwidth;
-      return sum + Math.exp(-0.5 * distance ** 2);
-    }, 0) / values.length;
-    return { x, y };
-  });
-  return { ...spec, domain, kind: 'density', points };
 }
 
 export function analyzeDistribution(
@@ -144,7 +83,7 @@ export function analyzeDistribution(
     direction: null,
     complete: false,
     issue: null,
-    plot: null,
+    specification: null,
   };
   if (cohort.length > cohortLimit || serials.size !== cohort.length || ids.size !== cohort.length
     || cohort.some(vehicle => !vehicle.reportId.trim()) || samples.some(sample => !ids.has(sample.reportId))) {
@@ -161,7 +100,7 @@ export function analyzeDistribution(
   let bounds: Bounds | undefined;
   let mixed = false;
   const units = new Set<string>();
-  const valid: { actual: Decimal; category: Category }[] = [];
+  const valid: Category[] = [];
   for (const { reportId } of cohort) {
     const matches = byId.get(reportId);
     if (matches?.length !== 1) continue;
@@ -195,14 +134,14 @@ export function analyzeDistribution(
     }
     if (width === 0n) continue;
     if (!value || measurementUnit !== 'mm' || (outcome !== -1 && outcome !== 0 && outcome !== 1)) continue;
-    valid.push({ actual: value, category: classify(value, { min: lower, max: upper }) });
+    valid.push(classify(value, { min: lower, max: upper }));
   }
 
   result.quality.unknown = selected - result.quality.ok - result.quality.ng;
   if (mixed || units.size > 1) return { ...result, issue: 'mixed' };
   if (!bounds || valid.length === 0) return { ...result, issue: 'empty' };
 
-  for (const { category } of valid) result.counts[category]++;
+  for (const category of valid) result.counts[category]++;
   result.valid = valid.length;
   result.counts.unavailable = selected - result.valid;
   result.complete = result.valid === cohortLimit;
@@ -214,8 +153,7 @@ export function analyzeDistribution(
   const largest = Math.max(directional.min, directional.middle, directional.max);
   const leaders = (['min', 'middle', 'max'] as const).filter(side => directional[side] === largest);
   result.direction = { ...directional, leader: leaders.length === 1 ? leaders[0] : 'tie' };
-  result.plot = makePlot(bounds, valid.map(({ actual }) => actual));
-  if (!result.plot) result.issue = 'plot';
+  result.specification = { min: bounds.min.text, max: bounds.max.text };
   return result;
 }
 

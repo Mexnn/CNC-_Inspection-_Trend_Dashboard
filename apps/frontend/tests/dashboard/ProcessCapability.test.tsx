@@ -48,7 +48,7 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(analyze(data).counts).toMatchObject({ minSide: 1, middle: 2, maxSide: 1, unavailable: 0 });
     const large = rows(['100000000.0000000001', '100000000.0000000002'], '100000000', '100000000.0000000003');
     expect(analyze(large).counts).toMatchObject({ minSide: 0, middle: 1, maxSide: 1 });
-    expect(analyze(large).plot?.kind).toBe('density');
+    expect(analyze(large).specification).toEqual({ min: '100000000', max: '100000000.0000000003' });
   });
 
   it('counts each of thirty distinct vehicles and publishes a unique leader below sixteen', () => {
@@ -65,7 +65,10 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
   it.each([[12, 12, 6], [15, 0, 15], [10, 10, 10]])('keeps largest-count ties neutral (%i/%i/%i)', (low, middle, high) => {
     const data = rows([...repeat(low, 0), ...repeat(middle, 4), ...repeat(high, 9)]);
     expect(analyze(data).direction?.leader).toBe('tie');
-    expect(render(data)).toContain('ไม่พบฝั่งเด่นชัด');
+    const html = render(data);
+    expect(html).toContain('ไม่พบฝั่งเด่นชัด');
+    expect(html).toContain('class="pc-spec-line"');
+    expect(html).not.toContain('class="pc-direction-wave"');
   });
 
   it.each([
@@ -88,19 +91,15 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(Object.values(result.counts).reduce((total, count) => total + count, 0)).toBe(30);
   });
 
-  it('puts both real outliers on the linear domain beyond MIN/MAX and keeps them out of in-spec counts', () => {
+  it('counts both far outliers without changing the MIN/MAX display', () => {
     const data = rows([...repeat(14, 1), ...repeat(14, 8), -15, 20]);
     const result = analyze(data);
-    const plot = result.plot;
     expect(result.direction).toEqual({ min: 15, middle: 0, max: 15, leader: 'tie' });
     expect(result.quality).toEqual({ ok: 28, ng: 2, unknown: 0 });
-    expect(plot?.kind).toBe('density');
-    if (plot?.kind !== 'density') throw Error('Expected a density curve');
-    expect(plot.domain[0]).toBeLessThan(-15);
-    expect(plot.domain[1]).toBeGreaterThan(20);
-    for (const x of [-15, 20]) expect(plot.points.some(p => p.x === x && p.y > 0)).toBe(true);
-    expect(render(data)).toContain('ต่ำกว่า MIN (NG)');
-    expect(render(data)).toContain('สูงกว่า MAX (NG)');
+    const html = render(data);
+    expect(html).toContain('ต่ำกว่า MIN (NG)</dt><dd data-count="1">');
+    expect(html).toContain('สูงกว่า MAX (NG)</dt><dd data-count="1">');
+    expect(html).not.toMatch(/-15\.000|20\.000|class="pc-direction-wave"/);
   });
 
   const invalidInputs = [{ actual: null }, { actual: 'NaN' }, { actual: 'Infinity' }, { actual: 'oops' }, { actual: '' },
@@ -115,6 +114,7 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     const html = render(data);
     expect(html).toContain('รถที่เลือก 30/30 คัน · ใช้วิเคราะห์ 29/30 คัน · ข้อมูลไม่ครบ');
     expect(html).toContain('ผลเบื้องต้น');
+    expect(html).toContain('class="pc-direction-wave"');
     expect(html).not.toContain('data-direction="min"');
   });
 
@@ -123,9 +123,9 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     const partial = analyzeDistribution([...data.slice(2), data[4]], vehicles);
     expect(partial.counts).toMatchObject({ minSide: 27, unavailable: 3 });
     const duplicates = analyzeDistribution(data, [...vehicles.slice(0, 29), { ...vehicles[29], serial: ' SERIAL-0 ' }]);
-    expect(duplicates).toMatchObject({ issue: 'cohort', selected: 29, counts: { unavailable: 29 }, plot: null });
+    expect(duplicates).toMatchObject({ issue: 'cohort', selected: 29, counts: { unavailable: 29 }, specification: null });
     const wrong = analyzeDistribution([{ ...data[0], reportId: 'foreign-report' }], vehicles);
-    expect(wrong).toMatchObject({ issue: 'cohort', selected: 30, counts: { unavailable: 30 }, plot: null });
+    expect(wrong).toMatchObject({ issue: 'cohort', selected: 30, counts: { unavailable: 30 }, specification: null });
     expect(analyzeDistribution(data, [...vehicles, { ...vehicles[0], reportId: 'another', serial: 'new' }]).issue).toBe('cohort');
   });
 
@@ -133,8 +133,9 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     for (const change of [{ min: '0.0000000001' }, { max: '10' }, { unit: 'cm' }, { min: '1', actual: null, outcome: null }]) {
       const data = rows(repeat(30, 1));
       Object.assign(data[2], change);
-      expect(analyze(data)).toMatchObject({ issue: 'mixed', counts: { unavailable: 30 }, plot: null, direction: null });
+      expect(analyze(data)).toMatchObject({ issue: 'mixed', counts: { unavailable: 30 }, specification: null, direction: null });
       expect(render(data)).toContain('MIN/MAX หรือหน่วยต่างกัน');
+      expect(render(data)).not.toContain('class="pc-direction-wave"');
     }
   });
 
@@ -142,13 +143,13 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     const data = rows([...repeat(12, 1), ...repeat(10, 4), ...repeat(8, 8)])
       .map(sample => ({ ...sample, unit: null }));
     expect(analyze(data)).toMatchObject({
-      valid: 30, complete: true, quality: { ok: 30, ng: 0, unknown: 0 }, plot: { kind: 'density' },
+      valid: 30, complete: true, quality: { ok: 30, ng: 0, unknown: 0 }, specification: { min: '0', max: '9' },
       direction: { min: 12, middle: 10, max: 8, leader: 'min' },
     });
     const html = render(data);
     expect(html).toContain('ใช้วิเคราะห์ 30/30 คัน');
     expect(html).toContain('MAX 9.000 mm');
-    expect(html).toContain('class="pc-density-path"');
+    expect(html).toContain('class="pc-direction-wave"');
     expect(html).not.toContain('ยืนยันหน่วยวัดจากต้นทางไม่ได้');
   });
 
@@ -158,7 +159,7 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(analyze(mixedNotation)).toEqual(analyze(data));
     expect(mixedNotation[0].unit).toBeNull();
     expect(analyze(mixedNotation.map(sample => ({ ...sample, unit: 'cm' })))).toMatchObject({
-      valid: 0, plot: null, counts: { unavailable: 5 }, quality: { ok: 3, ng: 2, unknown: 0 },
+      valid: 0, specification: null, counts: { unavailable: 5 }, quality: { ok: 3, ng: 2, unknown: 0 },
     });
   });
 
@@ -174,46 +175,45 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(render(data)).toContain('Actual เทียบ MIN/MAX ขัดกับผลตรวจจาก SQL 2 คัน');
   });
 
-  it('shows a single or constant measurement as a point, and empty data as unavailable', () => {
+  it('shows the middle wave for single or constant measurements and no wave for empty data', () => {
     for (const n of [1, 9, 30]) {
       const data = rows(repeat(n, 5));
-      expect(analyze(data).plot).toMatchObject({ kind: 'point', value: '5' });
-      expect(render(data)).toContain('class="pc-density-point"');
-      expect(render(data)).not.toContain('class="pc-density-path"');
+      expect(analyze(data).direction?.leader).toBe('middle');
+      expect(render(data)).toContain('class="pc-direction-wave"');
     }
-    expect(analyze([])).toMatchObject({ issue: 'empty', selected: 0, complete: false });
+    expect(analyze([])).toMatchObject({ issue: 'empty', selected: 0, complete: false, specification: null });
+    expect(render([])).not.toContain('class="pc-direction-wave"');
     expect(render(rows([5]))).toContain('รถที่เลือก 1/30 คัน · ใช้วิเคราะห์ 1/30 คัน · ข้อมูลไม่ครบ');
   });
 
-  it('preserves narrow peaks on the base spec domain with no artificial floor', () => {
-    const narrow = analyze(rows(['1', '1.00001', '1.00002'])).plot;
-    expect(narrow?.domain).toEqual([-9 * 19 / 169, 9 + 9 * 19 / 169]);
-    if (narrow?.kind !== 'density') throw Error('Expected a density curve');
-    const visible = narrow.points.filter(point => point.y > .02);
-    expect(visible.length).toBeGreaterThan(5);
-    expect(visible.at(-1)!.x - visible[0].x).toBeLessThan(.00015);
+  it('keeps the guides and wave geometry fixed across directions, extreme actuals, and different specs', () => {
+    const charts = [
+      rows(repeat(30, 1)), rows(repeat(30, 4)), rows(repeat(30, 8)),
+      rows([...repeat(12, -1e308), ...repeat(10, 4), ...repeat(8, 1e308)]),
+      rows(repeat(30, 232), '230', '239'),
+    ].map(render);
+    const guides = charts.map(html => [...html.matchAll(/class="pc-spec-line"[^>]*x1="([^"]+)"[^>]*x2="([^"]+)"/g)]);
+    const [min, max] = guides[0].map(match => Number(match[1]));
+    expect(min).toBeLessThan(max);
+    for (const pair of guides) expect(pair.map(match => match.slice(1))).toEqual([[String(min), String(min)], [String(max), String(max)]]);
+    const waves = charts.map(html => html.match(/class="pc-direction-wave" d="([^"]+)" transform="translate\(([^ )]+) 0\)"/));
+    expect(waves.every(wave => wave && wave[1] === waves[0]![1])).toBe(true);
+    [1, 3, 5, 1, 1].forEach((sixth, index) => {
+      expect(Number(waves[index]?.[2])).toBeCloseTo(min + (max - min) * sixth / 6);
+    });
+    expect(charts.map(html => html.match(/data-direction="([^"]+)"/)?.[1])).toEqual(['min', 'middle', 'max', 'min', 'min']);
+    expect(charts[4]).toContain('>239.000</text>');
   });
 
-  it('renders a deterministic multimodal estimate with a valley between equal groups', () => {
-    const data = rows([...repeat(15, 2), ...repeat(15, 8)], '0', '10');
-    const plot = analyze(data).plot;
-    if (plot?.kind !== 'density') throw Error('Expected a density curve');
-    const nearest = (position: number) => plot.points.reduce((best, point) =>
-      Math.abs(point.x - position) < Math.abs(best.x - position) ? point : best).y;
-    expect(nearest(2)).toBeGreaterThan(nearest(5));
-    expect(nearest(8)).toBeGreaterThan(nearest(5));
-    expect(analyze([...data].reverse()).plot).toEqual(plot);
-    expect(plot.points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true);
-  });
-
-  it('shows only two spec guides, an accessible density curve and compact zone values', () => {
+  it('shows only two spec numbers aligned under their guides with an accessible symbolic chart', () => {
     const html = render(rows([...repeat(12, 1), ...repeat(10, 4), ...repeat(7, 8), 9.1]));
-    expect(html).toMatch(/role="img" aria-label="ความหนาแน่นเชิงพรรณนา X, MIN 0\.000, MAX 9\.000 mm, N 30"/);
-    expect([...html.matchAll(/class="pc-spec-line" data-ref="([^"]+)"/g)].map(m => m[1])).toEqual(['MIN', 'MAX']);
-    expect(html).toContain('class="pc-density-path"');
-    expect(html).toContain('class="pc-density-area"');
+    expect(html).toMatch(/role="img" aria-label="กราฟแสดงทิศทางการกระจาย \(เชิงสัญลักษณ์\) X, MIN 0\.000, MAX 9\.000 mm, N 30"/);
+    const guides = [...html.matchAll(/class="pc-spec-line" data-ref="([^"]+)" x1="([^"]+)"/g)];
+    expect(guides.map(match => match[1])).toEqual(['MIN', 'MAX']);
+    const numbers = [...html.matchAll(/<text[^>]*x="([^"]+)"[^>]*>(-?\d+\.\d+)<\/text>/g)];
+    expect(numbers.map(match => match.slice(1))).toEqual([[guides[0][2], '0.000'], [guides[1][2], '9.000']]);
     expect(html).toContain('12 คัน <span>(40%)</span>');
-    expect(html).not.toMatch(/<rect|clipPath|mean|target|normal fit|histogram|แนะนำ/i);
+    expect(html).not.toMatch(/<rect|clipPath|mean|target|normal fit|histogram|density|ความหนาแน่น|แนะนำ/i);
   });
 
   it('rounds displayed values to three places from the exact source decimals', () => {
@@ -223,19 +223,16 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(formatMeasurement('100000000.0014999999')).toBe('100000000.001');
     expect(formatMeasurement(5)).toBe('5.000');
     const html = render(rows(['0.9876543'], '0.123456789', '1.987654321'));
-    expect(html).toContain('ค่าที่วัดได้ 0.988 mm');
-    expect(html).toContain('MIN 0.123 mm');
-    expect(html).toContain('MAX 1.988 mm');
-    expect(html).not.toMatch(/0\.9876543|0\.123456789|1\.987654321|pc-density-area/);
+    expect(html).toContain('>0.123</text>');
+    expect(html).toContain('>1.988</text>');
+    expect(html).not.toMatch(/0\.988|0\.9876543|0\.123456789|1\.987654321/);
   });
 
   it('keeps exact zone counts when a narrow specification rounds to one display value', () => {
     const data = rows(['1.000010', '1.000021', '1.000033', '1.000045'], '1.000010', '1.000044');
     expect(analyze(data).counts).toMatchObject({ minSide: 2, middle: 0, maxSide: 1, aboveMax: 1 });
     const html = render(data);
-    expect(html).toContain('MIN 1.000 mm');
-    expect(html).toContain('MAX 1.000 mm');
+    expect(html.match(/>1\.000<\/text>/g)).toHaveLength(2);
     expect(html).toContain('MIN และ MAX ปัดได้ค่าเดียวกันที่ 3 ตำแหน่ง');
-    expect(html.match(/class="pc-axis-tick"/g)).toHaveLength(1);
   });
 });
