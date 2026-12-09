@@ -61,9 +61,7 @@ function DirectionPlot({ specification, leader, label, count }: {
       {translation && <path className="pc-direction-wave" d={mountain} transform={translation}/>}
       <line className="pc-axis-line" x1={8} x2={width - 8} y1={baseline} y2={baseline}/>
     </svg>
-    <p className="pc-scale-note">
-      {leader === 'tie' ? 'ไม่พบฝั่งเด่นชัด จึงไม่แสดงรูปคลื่น' : 'รูปคลื่นคงรูปเพื่อบอกทิศทางเท่านั้น ไม่ใช่การกระจายจริง'}
-    </p>
+    {leader === 'tie' && <p className="pc-scale-note">ไม่พบฝั่งเด่นชัด จึงไม่แสดงรูปคลื่น</p>}
     {min === max && <p className="pc-scale-note">
       MIN และ MAX ปัดได้ค่าเดียวกันที่ 3 ตำแหน่ง
     </p>}
@@ -87,7 +85,6 @@ export function DistributionCurve({ label, samples, cohort }: {
     </div></div>
     {direction && <p className="pc-direction">
       <strong>{complete ? '' : 'ผลเบื้องต้น · '}{labels[direction.leader]}</strong>
-      <span>MIN {direction.min}/{valid} · กลาง {direction.middle}/{valid} · MAX {direction.max}/{valid} คัน</span>
     </p>}
     {issue && <p className="pc-analysis-note" role="status">{issues[issue]}</p>}
     {specification && direction && <DirectionPlot specification={specification} leader={direction.leader} label={label} count={valid}/>}
@@ -101,7 +98,7 @@ export function DistributionCurve({ label, samples, cohort }: {
       </dl>
     </>}
     <p className="pc-quality">
-      ผลตรวจจาก SQL · OK {quality.ok} · NG {quality.ng}
+      ผลตรวจจาก Check Sheet
       {quality.unknown > 0 && ` · ยืนยันผลตรวจไม่ได้ ${quality.unknown}`}
       {counts.unavailable > 0 && ` · ใช้วิเคราะห์ไม่ได้ ${counts.unavailable} คัน`}
     </p>

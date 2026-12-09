@@ -24,7 +24,7 @@
 .pc-ref .pc-analysis-note{color:#884410;margin:10px 0}
 .pc-ref .pc-direction{margin:12px 0;color:#36516c;font-size:13px;line-height:1.65}
 .pc-ref .pc-direction strong{display:block;color:var(--pc-direction-text);font-size:16px}
-.pc-ref .pc-direction-figure{max-width:690px;margin:16px auto 12px;min-width:0;border:1px solid #dbe6f2;border-radius:12px;background:#fff}
+.pc-ref .pc-direction-figure{max-width:540px;margin:16px auto 12px;min-width:0;border:1px solid #dbe6f2;border-radius:12px;background:#fff}
 .pc-ref .pc-direction-figure figcaption{padding:10px 14px 0;color:#36516c;font-size:12px;overflow-wrap:anywhere}
 .pc-ref .pc-direction-chart{display:block;width:100%;height:auto}
 .pc-ref .pc-axis-line,.pc-ref .pc-direction-wave{stroke:var(--pc-wave-color);stroke-width:2.5;stroke-linecap:round;vector-effect:non-scaling-stroke}

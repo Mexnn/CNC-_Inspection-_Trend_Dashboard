@@ -58,8 +58,9 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(result.valid).toBe(30);
     expect(result.complete).toBe(true);
     expect(result.direction).toEqual({ min: 12, middle: 10, max: 8, leader: 'min' });
-    expect(render(data)).toContain('เอนเอียงทาง MIN');
-    expect(render(data)).toContain('MIN 12/30 · กลาง 10/30 · MAX 8/30 คัน');
+    const html = render(data);
+    expect(html).toContain('เอนเอียงทาง MIN');
+    expect(html).not.toContain('MIN 12/30 · กลาง 10/30 · MAX 8/30 คัน');
   });
 
   it.each([[12, 12, 6], [15, 0, 15], [10, 10, 10]])('keeps largest-count ties neutral (%i/%i/%i)', (low, middle, high) => {
@@ -99,11 +100,11 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(result.direction).toEqual({ min: 15, middle: 0, max: 15, leader: 'tie' });
     expect(result.quality).toEqual({ ok: 28, ng: 2, unknown: 0 });
     const html = render(data);
-    expect(html).toContain('ต่ำกว่า MIN (NG)</dt><dd data-count="1">');
-    expect(html).toContain('สูงกว่า MAX (NG)</dt><dd data-count="1">');
+    expect(html).toContain('ต่ำกว่า MIN (NG)</dt><dd data-count="1">1 คัน <span>(3.3%)</span>');
+    expect(html).toContain('สูงกว่า MAX (NG)</dt><dd data-count="1">1 คัน <span>(3.3%)</span>');
     expect(html).not.toMatch(/-15\.000|20\.000/);
     expect(html).not.toContain('class="pc-direction-wave"');
-    expect(html).toContain('ผลตรวจจาก SQL · OK 28 · NG 2');
+    expect(html).toContain('<p class="pc-quality">ผลตรวจจาก Check Sheet</p>');
   });
 
   const invalidInputs = [{ actual: null }, { actual: 'NaN' }, { actual: 'Infinity' }, { actual: 'oops' }, { actual: '' },
@@ -118,6 +119,8 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     const html = render(data);
     expect(html).toContain('รถที่เลือก 30/30 คัน · ใช้วิเคราะห์ 29/30 คัน · ข้อมูลไม่ครบ');
     expect(html).toContain('ผลเบื้องต้น');
+    const unknownNotice = change.outcome === null ? ' · ยืนยันผลตรวจไม่ได้ 1' : '';
+    expect(html).toContain(`<p class="pc-quality">ผลตรวจจาก Check Sheet${unknownNotice} · ใช้วิเคราะห์ไม่ได้ 1 คัน</p>`);
     expect(html).toContain('class="pc-direction-wave"');
     expect(html).not.toContain('data-direction="min"');
   });
@@ -219,6 +222,7 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     const numbers = [...html.matchAll(/<text[^>]*x="([^"]+)"[^>]*>(-?\d+\.\d+)<\/text>/g)];
     expect(numbers.map(match => match.slice(1))).toEqual([[guides[0][2], '0.000'], [guides[1][2], '9.000']]);
     expect(html).toContain('12 คัน <span>(40%)</span>');
+    expect(html).not.toContain('class="pc-scale-note"');
     expect(html).not.toMatch(/<rect|clipPath|mean|target|normal fit|histogram|ความหนาแน่น|แนะนำ/i);
   });
 
@@ -259,8 +263,10 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     if (plot?.kind !== 'density') throw new Error('Expected density');
     expect(plot.outsideRight).toBe(30);
     expect(Math.max(...plot.points.map(point => point.y))).toBeLessThan(0.001);
-    expect(render(rows(repeat(30, 100)))).toContain('class="pc-direction-wave"');
-    expect(render(rows(repeat(30, 100)))).toContain('ผลตรวจจาก SQL · OK 0 · NG 30');
+    const html = render(rows(repeat(30, 100)));
+    expect(html).toContain('class="pc-direction-wave"');
+    expect(html).toContain('สูงกว่า MAX (NG)</dt><dd data-count="30">30 คัน <span>(100%)</span>');
+    expect(html).toContain('<p class="pc-quality">ผลตรวจจาก Check Sheet</p>');
   });
 
   it('keeps exact narrow differences despite large shared nominals', () => {
@@ -287,7 +293,7 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     const html = render(data);
     expect(html).toContain('รถที่เลือก 6/30 คัน · ใช้วิเคราะห์ 6/30 คัน · ข้อมูลไม่ครบ');
     expect(html).toContain('ผลเบื้องต้น · กระจายอยู่ช่วงกลาง');
-    expect(html).toContain('MIN 2/6 · กลาง 3/6 · MAX 1/6 คัน');
+    expect(html).not.toContain('MIN 2/6 · กลาง 3/6 · MAX 1/6 คัน');
     expect(html).toContain('class="pc-direction-wave"');
     expect(html).toContain('transform="translate(235 0)"');
     expect(html).not.toContain('data-direction=');
