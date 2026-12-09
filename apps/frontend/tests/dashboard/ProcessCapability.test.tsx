@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { analyzeDistribution, formatMeasurement } from '../../src/features/process-capability/distribution-math';
+import { smoothDensityPath } from '../../src/features/process-capability/distribution-path';
 import type { MeasurementSample } from '../../src/features/process-capability/distribution-types';
 import { DistributionCurve } from '../../src/features/process-capability/DistributionCurve';
 import { DistributionPage } from '../../src/features/process-capability/DistributionPage';
@@ -265,6 +266,44 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     const result = analyze(rows(['100000000.0000000001', '100000000.0000000002'], '100000000', '100000000.0000000003'));
     expect(result.plot?.kind).toBe('density');
     expect(result.counts).toMatchObject({ middle: 1, maxSide: 1 });
+  });
+
+
+  it('renders rounded cubic mountain segments without moving the original plotted samples or adding extrema', () => {
+    const points = [{ x: 0, y: 100 }, { x: 12, y: 60 }, { x: 40, y: 20 }, { x: 52, y: 45 }, { x: 90, y: 100 }];
+    const path = smoothDensityPath(points);
+    expect(path).toMatch(/^M0\.000000 100\.000000 C/);
+    const segments = [...path.matchAll(/C([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)/g)];
+    expect(segments).toHaveLength(points.length - 1);
+    segments.forEach((segment, i) => {
+      const [x1, y1, x2, y2, x, y] = segment.slice(1).map(Number);
+      const a = points[i], b = points[i + 1];
+      expect([x, y]).toEqual([b.x, b.y]);
+      expect(x1).toBeGreaterThanOrEqual(a.x);
+      expect(x2).toBeLessThanOrEqual(b.x);
+      expect(x1).toBeLessThanOrEqual(x2);
+      for (const control of [y1, y2]) {
+        expect(control).toBeGreaterThanOrEqual(Math.min(a.y, b.y));
+        expect(control).toBeLessThanOrEqual(Math.max(a.y, b.y));
+      }
+      if (b.y < a.y) expect(y1).toBeGreaterThanOrEqual(y2);
+      else expect(y1).toBeLessThanOrEqual(y2);
+    });
+    // Both slopes are horizontal at the actual peak.
+    expect(Number(segments[1][4])).toBe(20);
+    expect(Number(segments[2][2])).toBe(20);
+    const html = render(rows([...repeat(15, 2), ...repeat(15, 3)]));
+    expect(html.match(/class="pc-direction-wave" d="([^"]+)"/)?.[1]).toContain(' C');
+  });
+
+  it('retains subpixel peaks and real multiple valleys instead of replacing them with a fixed bell', () => {
+    const points = [{ x: 1, y: 100 }, { x: 1.00000001, y: 30 }, { x: 1.00000002, y: 100 },
+      { x: 10, y: 100 }, { x: 20, y: 40 }, { x: 30, y: 100 }];
+    const path = smoothDensityPath(points);
+    expect(path).toContain('L1.000000 30.000000 L1.000000 100.000000');
+    expect(path).toContain('20.000000 40.000000');
+    expect(path).not.toMatch(/NaN|Infinity/);
+    expect(smoothDensityPath([])).toBe('');
   });
 
   it('rounds displayed values to three places from the exact source decimals', () => {

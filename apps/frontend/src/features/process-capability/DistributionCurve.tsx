@@ -1,5 +1,6 @@
 import { analyzeDistribution, densityMargin, formatMeasurement } from './distribution-math';
 import type { DistributionAnalysis } from './distribution-math';
+import { smoothDensityPath } from './distribution-path';
 import type { DistributionVehicle, MeasurementSample } from './distribution-types';
 
 const width = 470;
@@ -44,9 +45,7 @@ function DirectionPlot({ specification, plot, label, count }: {
   ];
   const description = 'ความหนาแน่นเชิงพรรณนาจากค่าตรวจวัดจริง';
   const points = plot.kind === 'density' ? plot.points : [];
-  const path = points.map(({ x, y }, i) =>
-    `${i ? 'L' : 'M'}${px(x).toFixed(6)} ${(baseline - y * (baseline - peakY)).toFixed(6)}`,
-  ).join(' ');
+  const path = smoothDensityPath(points.map(({ x, y }) => ({ x: px(x), y: baseline - y * (baseline - peakY) })));
   const area = path ? `${path} L${px(points[points.length - 1].x)} ${baseline} H${px(points[0].x)} Z` : '';
   const pointVisible = plot.kind === 'point' && plot.position >= -densityMargin && plot.position <= 1 + densityMargin;
 
