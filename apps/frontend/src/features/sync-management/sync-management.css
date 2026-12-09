@@ -37,6 +37,15 @@
 .sync-history { list-style: none; margin: 12px 0; padding: 0; }
 .sync-history li { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; border-top: 1px solid #e7eef5; padding: 8px 0; font-size: .88rem; }
 .sync-history button[aria-pressed="true"] { background: #e8f2fc; border-color: #7da9d3; }
+.sync-history button { min-height: 44px; }
+.sync-history-message { padding: 28px 0; color: #465e77; }
+.sync-history-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; border-top: 1px solid #e7eef5; padding-top: 14px; }
+.sync-pagination, .sync-page-numbers, .sync-page-slot { display: flex; align-items: center; gap: 6px; }
+.sync-pagination .button { min-width: 44px; min-height: 44px; justify-content: center; }
+.sync-pagination button[aria-current="page"] { background: #175b98; border-color: #175b98; color: #fff; font-weight: 700; }
+.sync-pagination button:disabled { cursor: default; opacity: .5; }
+.sync-page-gap { padding-inline: 4px; color: #50657b; }
+.sync-page-mobile { display: none; color: #465e77; font-size: .88rem; }
 .sync-panel p[role="status"]:not(:empty) { margin-top: 12px; color: #21517d; }
 .sync-management :is(button, summary, [tabindex]):focus-visible { outline: 2px solid #2166a6; outline-offset: 2px; }
 @media (max-width: 600px) {
@@ -44,6 +53,9 @@
   .sync-timestamps { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
   .sync-timestamps > div { padding: 9px; }
   .sync-timestamps dd { font-size: .84rem; }
+  .sync-pagination { width: 100%; justify-content: space-between; }
+  .sync-page-numbers { display: none; }
+  .sync-page-mobile { display: inline; }
 }
 
 .sync-connectivity-route, .sync-connectivity-route > span { display: flex; align-items: center; gap: 8px; }

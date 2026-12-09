@@ -162,8 +162,9 @@ test('Admin HTTP routes enforce role, CSRF, revision and retire the former detai
   t.after(() => control.stop());
   const lookup = async (userId: string) => ({ userId, employeeId: '00001', fullName: 'Fixture',
     role: userId === '1' ? 'admin' as const : 'viewer' as const, isActive: true });
+  const historyOverride: { value?: ReturnType<typeof control.history> } = {};
   http.on('request', createApp([syncManagementRouter(config, lookup, {
-    command: control.command, snapshot: () => ({ status: control.status(), history: control.history() }),
+    command: control.command, snapshot: () => ({ status: control.status(), history: historyOverride.value ?? control.history() }),
   })]));
   const base = origin + '/api/v1/admin/sync', nonce = randomBytes(32).toString('base64url');
   const cookie = (id: string) => 'access_token=' + createAccessToken(id, 'fixture-session', config) + '; csrf_nonce=' + nonce;
@@ -184,8 +185,21 @@ test('Admin HTTP routes enforce role, CSRF, revision and retire the former detai
   assert.equal((await request({ revision }, auth)).status, 409);
   const page = await fetch(base + '/history?page=1', { headers: auth });
   assert.equal(page.status, 200);
-  assert.equal((await page.json()).data.items[0].id, data.runId);
-  assert.equal((await fetch(base + '/history?page=11', { headers: auth })).status, 400);
+  const first = (await page.json()).data;
+  assert.equal(first.items[0].id, data.runId);
+  assert.equal(first.pageSize, 8);
+  historyOverride.value = { ...control.history(), runs: Array.from({ length: 200 }, (_, index) => ({ ...first.items[0], id: `run-${index}` })) };
+  for (const requestedPage of [1, 2, 11, 25]) {
+    const response = await fetch(base + '/history?page=' + requestedPage, { headers: auth });
+    assert.equal(response.status, 200);
+    const { data: history } = await response.json();
+    assert.equal(history.page, requestedPage);
+    assert.equal(history.pageSize, 8);
+    assert.equal(history.total, 200);
+    assert.deepEqual(history.items.map((item: { id: string }) => item.id),
+      Array.from({ length: 8 }, (_, index) => `run-${(requestedPage - 1) * 8 + index}`));
+  }
+  assert.equal((await fetch(base + '/history?page=26', { headers: auth })).status, 400);
   assert.equal(page.headers.get('cache-control'), 'no-store');
   assert.equal((await fetch(base + '/history/' + data.runId + '/rejections', { headers: auth })).status, 404);
 });

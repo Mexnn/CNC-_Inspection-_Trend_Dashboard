@@ -1,4 +1,4 @@
-import { ArrowRight, Clock3, RefreshCw } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Clock3, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../lib/account-service';
 import {
@@ -94,6 +94,8 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
         const [current, recent] = await Promise.all([service.status(signal), service.history(page, signal)]);
         if (signal.aborted) return;
         setStatus(current); setHistory(recent); setPollError('');
+        const lastPage = Math.max(1, Math.ceil(recent.total / recent.pageSize));
+        if (page > lastPage) setPage(lastPage);
       } catch (error) {
         if (controller.signal.aborted || request.signal.aborted) return;
         if (error instanceof ApiError && error.status === 401) onExpired();
@@ -158,6 +160,16 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
     : status.canRun ? 'IDLE' : 'UNKNOWN';
   const progress = (!selected && status?.active?.id === run?.id && run) ? duration(Math.max(0, Date.now() - Date.parse(run.startedAt)))
     : run?.endedAt ? duration(Date.parse(run.endedAt) - Date.parse(run.startedAt)) : '—';
+  const totalPages = history ? Math.max(1, Math.ceil(history.total / history.pageSize)) : 1;
+  const historyPending = !history || history.page !== page;
+  const historyBusy = historyPending && !pollError;
+  const pageNumbers = Array.from({ length: totalPages }, (_, index) => index + 1)
+    .filter(item => item === 1 || item === totalPages || Math.abs(item - page) <= 1);
+  function changeHistoryPage(next: number) {
+    setLoading(true);
+    setPollError('');
+    setPage(next);
+  }
 
   return <main className="content sync-management">
     <h1>Sync Management</h1>
@@ -205,9 +217,13 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
       </> : <Stage title="ฐานข้อมูลโรงงาน → ฐานข้อมูลเว็บไซต์" stage={run?.direct ?? null}
         state={stageState(run, 'direct')} interrupted={interrupted} />}
     </section>
-    <section className="sync-panel">
-      <div className="sync-heading"><h2>ประวัติการซิงก์</h2><span className="muted">เวลา Asia/Bangkok</span></div>
-      {!history?.items.length ? <p className="muted">{loading ? 'กำลังโหลด' : 'ยังไม่มีประวัติการซิงก์'}</p>
+    <section className="sync-panel" aria-labelledby="sync-history-title">
+      <div className="sync-heading"><div><h2 id="sync-history-title">ประวัติการซิงก์</h2>
+        <p className="muted">แสดงหน้าละ 8 รายการ · เลือกเวลาเพื่อดูรายละเอียด</p>
+      </div><span className="muted">เวลา Asia/Bangkok</span></div>
+      <div aria-busy={historyBusy}>
+      {historyPending ? <p className="sync-history-message" role="status">{pollError ? 'โหลดประวัติไม่สำเร็จ กำลังลองใหม่อีกครั้ง' : 'กำลังโหลดประวัติการซิงก์…'}</p>
+        : !history?.items.length ? <p className="sync-history-message">ยังไม่มีประวัติการซิงก์</p>
         : <ul className="sync-history">{history.items.map(item => <li key={item.id}>
           <button type="button" className="button secondary" aria-pressed={selected?.id === item.id} onClick={() => setSelected(item)}>
             {time(item.startedAt)} <ArrowRight size={15} aria-hidden="true" />
@@ -215,11 +231,24 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
           <span>{item.trigger === 'AUTO' ? 'อัตโนมัติ' : 'สั่งโดย Admin'}</span><SyncBadge state={item.outcome}/>
           {item.error && <code>{item.error}</code>}
         </li>)}</ul>}
-      {history && history.total > history.pageSize && <nav className="sync-controls" aria-label="หน้าประวัติการซิงก์">
-        <button type="button" className="button secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>ก่อนหน้า</button>
-        <span>หน้า {page}</span>
-        <button type="button" className="button secondary" disabled={page * history.pageSize >= history.total} onClick={() => setPage(page + 1)}>ถัดไป</button>
-      </nav>}
+      </div>
+      {history && <div className="sync-history-footer">
+        <p className="muted" role="status">{historyPending ? `หน้า ${number.format(page)} / ${number.format(totalPages)}`
+          : history.total ? `แสดง ${number.format((page - 1) * history.pageSize + 1)}–${number.format((page - 1) * history.pageSize + history.items.length)} จากทั้งหมด ${number.format(history.total)} รายการ`
+          : 'ทั้งหมด 0 รายการ'}</p>
+        {totalPages > 1 && <nav className="sync-pagination" aria-label="หน้าประวัติการซิงก์">
+          <button type="button" className="button secondary" disabled={historyBusy || page === 1} onClick={() => changeHistoryPage(page - 1)}>
+            <ChevronLeft size={16} aria-hidden="true"/><span>ก่อนหน้า</span></button>
+          <div className="sync-page-numbers">{pageNumbers.map((item, index) => <span className="sync-page-slot" key={item}>
+            {index > 0 && item - pageNumbers[index - 1] > 1 && <span className="sync-page-gap" aria-hidden="true">…</span>}
+            <button type="button" className="button secondary" aria-label={`หน้าที่ ${item}`} aria-current={page === item ? 'page' : undefined}
+              disabled={historyBusy} onClick={() => changeHistoryPage(item)}>{number.format(item)}</button>
+          </span>)}</div>
+          <span className="sync-page-mobile">หน้า {number.format(page)} / {number.format(totalPages)}</span>
+          <button type="button" className="button secondary" disabled={historyBusy || page >= totalPages} onClick={() => changeHistoryPage(page + 1)}>
+            <span>ถัดไป</span><ChevronRight size={16} aria-hidden="true"/></button>
+        </nav>}
+      </div>}
       {Boolean(history?.audit.length) && <details className="sync-settings-audit"><summary>ประวัติการเปิด-ปิดซิงก์อัตโนมัติ</summary>
         <ul>{history?.audit.map((audit, index) => <li key={audit.at + index}>
           <time dateTime={audit.at}>{time(audit.at)}</time>{' '}

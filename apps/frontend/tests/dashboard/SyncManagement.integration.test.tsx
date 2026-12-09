@@ -18,9 +18,50 @@ const connected = (): ConnectivitySnapshot => {
     lastConfirmed: { status: 'CONNECTED', checkedAt } } as const;
   return { targets: { factory: target, website: target }, refreshAfterMs: 60_000 };
 };
-const history = async () => ({ items: [], page: 1, pageSize: 20, total: 0, audit: [] });
+const history = async () => ({ items: [], page: 1, pageSize: 8, total: 0, audit: [] });
 beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
 afterEach(() => vi.unstubAllGlobals());
+
+test('paginates history eight at a time and hides stale rows while the next page loads', async () => {
+  const runs: SyncRun[] = Array.from({ length: 17 }, (_, index) => ({
+    id: `run-${index}`, trigger: 'AUTO', actor: null, phase: 'DONE', outcome: 'COMPLETE',
+    startedAt: '2026-12-07T06:00:00.000Z', endedAt: '2026-12-07T06:01:00.000Z',
+    error: null, sync1: null, sync2: null, direct: null,
+  }));
+  let release!: () => void;
+  const service = {
+    status: vi.fn(async () => snapshot()), change: vi.fn(),
+    history: vi.fn(async (page: number) => {
+      if (page === 2) await new Promise<void>(resolve => { release = resolve; });
+      return { items: runs.slice((page - 1) * 8, page * 8), page, pageSize: 8, total: runs.length, audit: [] };
+    }),
+  };
+  const view = await mountOffControl(service);
+  const nav = () => view.host.querySelector<HTMLElement>('[aria-label="หน้าประวัติการซิงก์"]')!;
+  const button = (label: string) => [...nav().querySelectorAll('button')].find(item => item.textContent?.includes(label))!;
+  try {
+    expect(view.host.querySelectorAll('.sync-history li')).toHaveLength(8);
+    expect(view.host.textContent).toContain('แสดง 1–8 จากทั้งหมด 17 รายการ');
+    expect(button('ก่อนหน้า').disabled).toBe(true);
+    await act(async () => button('ถัดไป').click());
+    expect(view.host.querySelectorAll('.sync-history li')).toHaveLength(0);
+    expect(view.host.textContent).toContain('กำลังโหลดประวัติการซิงก์');
+    expect(button('ถัดไป').disabled).toBe(true);
+    await act(async () => release());
+    expect(view.host.querySelectorAll('.sync-history li')).toHaveLength(8);
+    expect(view.host.textContent).toContain('แสดง 9–16 จากทั้งหมด 17 รายการ');
+    expect(nav().querySelector('[aria-current="page"]')?.textContent).toBe('2');
+    await act(async () => button('ถัดไป').click());
+    expect(view.host.querySelectorAll('.sync-history li')).toHaveLength(1);
+    expect(view.host.textContent).toContain('แสดง 17–17 จากทั้งหมด 17 รายการ');
+    expect(button('ถัดไป').disabled).toBe(true);
+    await act(async () => view.host.querySelector<HTMLButtonElement>('.sync-history button')!.click());
+    expect(view.host.textContent).toContain('ผลการซิงก์จากประวัติ');
+    await act(async () => nav().querySelector<HTMLButtonElement>('[aria-label="หน้าที่ 1"]')!.click());
+    expect(view.host.textContent).toContain('แสดง 1–8 จากทั้งหมด 17 รายการ');
+    expect(service.change).not.toHaveBeenCalled();
+  } finally { await view.unmount(); }
+});
 
 test('limits the navigation to Admin and opening the page only reads status, history and connectivity', async () => {
   expect(allowedPage('sync-management', 'viewer')).toBe('live');

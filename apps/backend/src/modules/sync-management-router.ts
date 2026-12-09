@@ -10,8 +10,8 @@ import type { AuthConfig } from './auth/router.js';
 
 type Control = Pick<ReturnType<typeof createManagedSyncWorker>, 'snapshot' | 'command'>;
 const base = '/api/v1/admin/sync';
-const pageSize = 20;
-const pageQuery = z.strictObject({ page: z.coerce.number().int().min(1).max(10).default(1) });
+const pageSize = 8;
+const pageQuery = z.strictObject({ page: z.coerce.number().int().min(1).max(25).default(1) });
 const runInput = z.strictObject({ revision: z.uuid() });
 const automaticInput = runInput.extend({ automatic: z.boolean() });
 
