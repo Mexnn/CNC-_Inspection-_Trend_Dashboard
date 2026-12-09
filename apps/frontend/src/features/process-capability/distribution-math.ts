@@ -6,6 +6,16 @@ type Direction = 'min' | 'middle' | 'max' | 'tie';
 type Decimal = { coefficient: bigint; scale: number; text: string };
 type Bounds = { min: Decimal; max: Decimal };
 
+/** Fixed visual window: the existing guide-to-frame padding (38/378). */
+export const densityMargin = 19 / 189;
+type DensityPoint = { x: number; y: number };
+type DistributionPlot = { outsideLeft: number; outsideRight: number } & (
+  { kind: 'density'; points: DensityPoint[] }
+  | { kind: 'point'; position: number }
+  | { kind: 'unavailable' }
+);
+
+
 export type DistributionAnalysis = {
   selected: number;
   valid: number;
@@ -16,6 +26,7 @@ export type DistributionAnalysis = {
   complete: boolean;
   issue: 'cohort' | 'mixed' | 'empty' | null;
   specification: { min: string; max: string } | null;
+  plot: DistributionPlot | null;
 };
 
 function decimal(raw: string | null): Decimal | null {
@@ -65,6 +76,74 @@ function classify(actual: Decimal, { min, max }: Bounds): Category {
   return 'maxSide';
 }
 
+
+/** Divide exact decimals without converting the full nominal or big coefficients to Number. */
+function decimalRatio(numerator: { coefficient: bigint; scale: number }, denominator: { coefficient: bigint; scale: number }) {
+  if (numerator.coefficient === 0n) return 0;
+  const negative = numerator.coefficient < 0n;
+  const a = (negative ? -numerator.coefficient : numerator.coefficient).toString();
+  const b = denominator.coefficient.toString();
+  const mantissa = (digits: string) => Number(digits.slice(0, 16)) / 10 ** (Math.min(16, digits.length) - 1);
+  return (negative ? -1 : 1) * Number(`${mantissa(a) / mantissa(b)}e${a.length - b.length - numerator.scale + denominator.scale}`);
+}
+
+function makeDensityPlot(bounds: Bounds, actuals: readonly Decimal[]): DistributionPlot {
+  const width = exactDifference(bounds.max, bounds.min);
+  const offsets = actuals.map(actual => exactDifference(actual, bounds.min));
+  // Compare against the same exact rational padding used by the fixed SVG frame.
+  const outside = { outsideLeft: 0, outsideRight: 0 };
+  for (const offset of offsets) {
+    const scale = Math.max(offset.scale, width.scale);
+    const x = offset.coefficient * 10n ** BigInt(scale - offset.scale);
+    const w = width.coefficient * 10n ** BigInt(scale - width.scale);
+    if (189n * x < -19n * w) outside.outsideLeft++;
+    else if (189n * x > 208n * w) outside.outsideRight++;
+  }
+  const unavailable = { ...outside, kind: 'unavailable' as const };
+  const sorted = [...actuals].sort((a, b) => {
+    const delta = exactDifference(a, b).coefficient;
+    return delta < 0n ? -1 : delta > 0n ? 1 : 0;
+  });
+  const low = sorted[0], high = sorted[sorted.length - 1];
+  const actualRange = exactDifference(high, low);
+  const lowPosition = decimalRatio(exactDifference(low, bounds.min), width);
+  if (actualRange.coefficient === 0n) return Number.isFinite(lowPosition)
+    ? { ...outside, kind: 'point', position: lowPosition } : unavailable;
+  const spread = decimalRatio(actualRange, width);
+  if (!Number.isFinite(lowPosition) || !Number.isFinite(spread) || !(spread > 0)) return unavailable;
+  if (lowPosition + spread === lowPosition) return unavailable;
+
+  // Same previously approved Gaussian KDE, in observation-range units for numerical stability.
+  // The actual per-vehicle classification is independent of this visual calculation.
+  const normalized = actuals.map(actual => decimalRatio(exactDifference(actual, low), actualRange));
+  const mean = normalized.reduce((sum, value) => sum + value, 0) / normalized.length;
+  const sd = Math.sqrt(normalized.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (normalized.length - 1));
+  const bandwidth = 1.06 * sd * normalized.length ** (-1 / 5);
+  if (!Number.isFinite(bandwidth) || !(bandwidth > 0)) return unavailable;
+  const density = (position: number) => normalized.reduce((sum, value) => {
+    const distance = (position - value) / bandwidth;
+    return sum + Math.exp(-0.5 * distance ** 2);
+  }, 0) / normalized.length;
+
+  const start = -densityMargin, end = 1 + densityMargin;
+  const visible = Array.from({ length: 241 }, (_, i) => start + (end - start) * i / 240);
+  const globalPositions = Array.from({ length: 161 }, (_, i) => i / 160);
+  // Include local sampling around observations, even if the fixed spec frame is very wide.
+  for (const value of normalized) {
+    for (let i = -16; i <= 16; i++) {
+      const position = value + bandwidth * i / 4;
+      globalPositions.push(position);
+      const x = lowPosition + spread * position;
+      if (x >= start && x <= end) visible.push(x);
+    }
+  }
+  const raw = [...new Set(visible)].sort((a, b) => a - b).map(x => ({ x, y: density((x - lowPosition) / spread) }));
+  // Normalize to the whole distribution's peak, not merely the visible tails.
+  const peak = Math.max(...globalPositions.map(density), ...raw.map(point => point.y));
+  if (!Number.isFinite(peak) || !(peak > 0)) return unavailable;
+  return { ...outside, kind: 'density', points: raw.map(({ x, y }) => ({ x, y: y / peak })) };
+}
+
 export function analyzeDistribution(
   samples: readonly MeasurementSample[],
   cohort: readonly DistributionVehicle[],
@@ -84,6 +163,7 @@ export function analyzeDistribution(
     complete: false,
     issue: null,
     specification: null,
+    plot: null,
   };
   if (cohort.length > cohortLimit || serials.size !== cohort.length || ids.size !== cohort.length
     || cohort.some(vehicle => !vehicle.reportId.trim()) || samples.some(sample => !ids.has(sample.reportId))) {
@@ -100,7 +180,7 @@ export function analyzeDistribution(
   let bounds: Bounds | undefined;
   let mixed = false;
   const units = new Set<string>();
-  const valid: Category[] = [];
+  const valid: { actual: Decimal; category: Category }[] = [];
   for (const { reportId } of cohort) {
     const matches = byId.get(reportId);
     if (matches?.length !== 1) continue;
@@ -134,14 +214,14 @@ export function analyzeDistribution(
     }
     if (width === 0n) continue;
     if (!value || measurementUnit !== 'mm' || (outcome !== -1 && outcome !== 0 && outcome !== 1)) continue;
-    valid.push(classify(value, { min: lower, max: upper }));
+    valid.push({ actual: value, category: classify(value, { min: lower, max: upper }) });
   }
 
   result.quality.unknown = selected - result.quality.ok - result.quality.ng;
   if (mixed || units.size > 1) return { ...result, issue: 'mixed' };
   if (!bounds || valid.length === 0) return { ...result, issue: 'empty' };
 
-  for (const category of valid) result.counts[category]++;
+  for (const { category } of valid) result.counts[category]++;
   result.valid = valid.length;
   result.counts.unavailable = selected - result.valid;
   result.complete = result.valid === cohortLimit;
@@ -154,6 +234,7 @@ export function analyzeDistribution(
   const leaders = (['min', 'middle', 'max'] as const).filter(side => directional[side] === largest);
   result.direction = { ...directional, leader: leaders.length === 1 ? leaders[0] : 'tie' };
   result.specification = { min: bounds.min.text, max: bounds.max.text };
+  result.plot = makeDensityPlot(bounds, valid.map(({ actual }) => actual));
   return result;
 }
 
