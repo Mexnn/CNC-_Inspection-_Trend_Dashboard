@@ -44,7 +44,7 @@ Express REST API (Auth / Dashboard / Users / Imports / Error Logs)
   +----> Background Worker (Bulk User Import)
 ```
 
-Frontend ติดต่อข้อมูลผ่าน API ไม่เชื่อมต่อ PostgreSQL โดยตรง ส่วนการอ่านผลตรวจ CNC ใช้ข้อมูล Snapshot และไม่มีระบบ Live Sync ในเวอร์ชันนี้
+Frontend อ่านผลตรวจ CNC ผ่าน API ของ Website โดย Direct Sync อ่านข้อมูลจาก Factory แบบ read-only และบันทึกผลที่ยืนยันแล้วลง Website PostgreSQL
 
 ## Project Structure
 

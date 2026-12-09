@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {columnsSql,entrySql,keySql,isStationPrimaryKey} from './central-station-schema.js';
+import {columnsSql,entrySql,keySql,isStationPrimaryKey} from './station-schema.js';
 import type {LosslessRow} from './factory-latest-read.js';
 import {quoteWebsite,requireWebsite,type WebsiteStationPlan} from './website-sync-contract.js';
 import {streamWebsiteSql,websiteBatchSize,websiteRowKey,type WebsiteSql} from './website-sync-source.js';
@@ -30,13 +30,7 @@ export async function inspectWebsiteStation(sql:WebsiteSql,plan:WebsiteStationPl
       LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.attnum ORDER BY k.pos) AS columns
     FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
     JOIN pg_catalog.pg_am am ON am.oid=c.relam WHERE i.indrelid=$1::oid`,[oid]);
-  if(columns.length===0){
-    const {rows:[empty]}=await sql.query(`SELECT NOT EXISTS(SELECT 1 FROM ONLY ${plan.relation}) AS empty,
-      NOT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint WHERE conrelid=$1::oid) AS unconstrained`,[oid]);
-    requireWebsite(empty?.empty===true&&empty.unconstrained===true&&keys.length===0&&indexes.length===0,'SYNC2_WEBSITE_EMPTY_SHAPE_MISMATCH');
-    return {state:'EMPTY' as const,oid};
-  }
-  // ALTER appends after PostgreSQL's dropped attributes. Validate the ordered visible projection.
+  // Validate the ordered visible projection, including tables with dropped attributes.
   requireWebsite(columns.length===plan.columns.length&&plan.columns.every((column,i)=>column.name===columns[i].name&&
     columns[i].position>(columns[i-1]?.position??0)&&column.type===columns[i].type&&
     column.nullable===columns[i].nullable&&columns[i].hasValueRule===false),
@@ -45,19 +39,7 @@ export async function inspectWebsiteStation(sql:WebsiteSql,plan:WebsiteStationPl
     indexes.every(i=>i.valid&&Array.isArray(i.columns)&&i.columns.length===1)&&
     indexes.some(i=>i.primary&&i.unique&&i.columns[0]==='rep_top_id')&&
     plan.indexColumns.every(name=>indexes.some(i=>!i.primary&&!i.unique&&i.columns[0]===name)),'SYNC2_WEBSITE_INDEX_MISMATCH');
-  return {state:'READY' as const,oid};
-}
-
-export async function extendWebsiteStation(sql:WebsiteSql,plan:WebsiteStationPlan){
-  const clauses=plan.columns.map(column=>`ADD COLUMN ${quoteWebsite(column.name)} ${column.type}${column.nullable?'':' NOT NULL'}`);
-  clauses.push('ADD PRIMARY KEY ("rep_top_id")');
-  requireWebsite((await sql.query(`ALTER TABLE ${plan.relation} ${clauses.join(', ')}`)).command==='ALTER','SYNC2_WEBSITE_ALTER_UNCONFIRMED');
-  for(const [i,name] of plan.indexColumns.entries()){
-    const index=quoteWebsite(`sync2_${plan.table}_${i+1}_idx`);
-    requireWebsite((await sql.query(`CREATE INDEX ${index} ON ${plan.relation} (${quoteWebsite(name)})`)).command==='CREATE',
-      'SYNC2_WEBSITE_INDEX_UNCONFIRMED');
-  }
-  requireWebsite((await inspectWebsiteStation(sql,plan)).state==='READY','SYNC2_WEBSITE_DDL_READBACK_MISMATCH');
+  return oid;
 }
 
 export async function protectedWebsiteSnapshot(sql:WebsiteSql){
@@ -123,21 +105,4 @@ export async function writeWebsiteRows(sql:WebsiteSql,plan:WebsiteStationPlan,ro
     const result=await sql.query(`INSERT INTO ${plan.relation} (${plan.projection}) VALUES ${values}${onConflict}`,batch.flat());
     requireWebsite(result.command==='INSERT'&&result.rowCount===batch.length,'SYNC2_WRITE_COUNT_MISMATCH');
   }
-}
-
-export async function fillWebsiteColumns(sql:WebsiteSql,plan:WebsiteStationPlan,rows:LosslessRow[],existingColumns:number){
-  const columns=plan.columns.slice(existingColumns);
-  const names=columns.map(column=>quoteWebsite(column.name));
-  const sets=names.map(name=>name+' = incoming.'+name).join(', ');
-  const pending=rows.filter(row=>row.slice(existingColumns).some(value=>value!==null));
-  for(let offset=0;offset<pending.length;offset+=websiteBatchSize){
-    const batch=pending.slice(offset,offset+websiteBatchSize).map(row=>[row[0],...row.slice(existingColumns)]);
-    const types=['integer', ...columns.map(column=>column.type)];
-    const values=batch.map((row,i)=>'('+row.map((_,j)=>'$'+(i*types.length+j+1)+'::'+types[j]).join(', ')+')').join(', ');
-    const result=await sql.query(`UPDATE ONLY ${plan.relation} AS target SET ${sets}
-      FROM (VALUES ${values}) AS incoming ("rep_top_id", ${names.join(', ')})
-      WHERE target."rep_top_id"=incoming."rep_top_id"`,batch.flat());
-    requireWebsite(result.command==='UPDATE'&&result.rowCount===batch.length,'SYNC2_FILL_COUNT_MISMATCH');
-  }
-  return pending.length;
 }

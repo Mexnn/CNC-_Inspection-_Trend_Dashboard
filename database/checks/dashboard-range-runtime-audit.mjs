@@ -2,7 +2,7 @@
 import console from 'node:console';
 import { URL } from 'node:url';
 import pg from 'pg';
-import { readRuntimeEnv } from '../../config/central-config.mjs';
+import { readRuntimeEnv } from '../../config/managed-config.mjs';
 const env = readRuntimeEnv();
 const url = new URL(env.DATABASE_URL);
 if (!['127.0.0.1','localhost'].includes(url.hostname) || !url.port) throw new Error('Expected local Mock connection');

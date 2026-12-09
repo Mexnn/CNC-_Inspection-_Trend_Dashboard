@@ -4,9 +4,9 @@ import process from 'node:process';
 import {fileURLToPath,URL} from 'node:url';
 import {parseEnv} from 'node:util';
 
-export const databaseTargets=Object.freeze(['factory','central','website']);
+export const databaseTargets=Object.freeze(['factory','website']);
 export const databaseFields=Object.freeze(['HOST','PORT','NAME','USER','PASSWORD']);
-const prefixes=Object.freeze({factory:'FACTORY_DB_',central:'CENTRAL_DB_',website:'WEBSITE_DB_'});
+const prefixes=Object.freeze({factory:'FACTORY_DB_',website:'WEBSITE_DB_'});
 export const databaseKeys=Object.freeze(Object.fromEntries(databaseTargets.map(target=>
   [target,Object.freeze(databaseFields.map(field=>prefixes[target]+field))])));
 const targetKeys=new Set(Object.values(databaseKeys).flat());

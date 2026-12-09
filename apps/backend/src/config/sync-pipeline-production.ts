@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import { loadDatabaseConfig } from '../../../../config/database-config.mjs';
 import { createReadOnlyClient, probeSql, verifyProbe } from './database-probe.js';
-import { openSyncCommitJournal, websiteSyncPendingFile } from './latest-sync-commit.js';
+import { openSyncCommitJournal, websiteSyncPendingFile } from './website-sync-journal.js';
 import { readLatestSyncInterval } from './sync-schedule.js';
 import { acquireSyncPipelineLease } from './sync-pipeline-lock.js';
 import { maskedSyncError } from './sync-pipeline.js';
@@ -9,7 +9,6 @@ import type { SyncStage } from './sync-pipeline-state.js';
 import { selectPostgresTransport } from './postgres-connection.js';
 import { websiteVerificationIdentitySQL } from './website-connection-verification.js';
 import { loadDirectSyncEvidence } from './sync-evidence.js';
-import { fullWebsitePlan } from './website-sync-contract.js';
 import { readFactoryForWebsite } from './website-sync-source.js';
 import { canonicalIdentity, syncWebsiteStations } from './website-sync.js';
 
@@ -65,9 +64,7 @@ async function recoverPending(path: string) {
   } finally { await db.end(); }
 }
 
-type SourceRead = Awaited<ReturnType<typeof readFactoryForWebsite>>;
-
-export function prepareProductionSync(observeSource?: (read: SourceRead) => void) {
+export function prepareProductionSync() {
   const { source, history, plans } = loadDirectSyncEvidence();
   const factory = loadDatabaseConfig('factory');
   const website = loadDatabaseConfig('website');
@@ -78,12 +75,8 @@ export function prepareProductionSync(observeSource?: (read: SourceRead) => void
       await recoverPending(websiteSyncPendingFile);
     },
     async direct(runId: string): Promise<SyncStage> {
-      const report = await syncWebsiteStations({ runId, entryPoint: 'direct-sync', requireExisting: true, plans:plans.map(fullWebsitePlan),
-        readSource:async selected=>{
-          const read = await readFactoryForWebsite(factory,source,history,selected);
-          observeSource?.(read);
-          return read;
-        } });
+      const report = await syncWebsiteStations({ runId, plans,
+        readSource: selected => readFactoryForWebsite(factory, source, history, selected) });
       return recordWebsiteSyncStage(report);
     },
   };

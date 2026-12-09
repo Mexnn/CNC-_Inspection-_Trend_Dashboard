@@ -1,4 +1,4 @@
-import {buildCentralStationPlan} from './central-station-schema.js';
+import {buildStationSchemaPlan} from './station-schema.js';
 import {historicalTimestampKey} from './factory-historical-read.js';
 import type {LosslessRow} from './factory-latest-read.js';
 import {registry} from '../modules/dashboard/point-registry.js';
@@ -18,7 +18,7 @@ const layout={
 } as const;
 
 type Station=keyof typeof layout;
-type SourceColumn=ReturnType<typeof buildCentralStationPlan>[number]['columns'][number];
+type SourceColumn=ReturnType<typeof buildStationSchemaPlan>[number]['columns'][number];
 type Field={sheetNumber:number;clusterId:number;type:string};
 type Point={point:string;status:string;kind:'measurement'|'choice';actual:Field;std?:Field;min?:Field;max?:Field};
 type Form={station:string;formId:number;formRevision:number;status:string;
@@ -26,7 +26,7 @@ type Form={station:string;formId:number;formRevision:number;status:string;
 type Evidence={mapping:{forms:Form[]}};
 type CompiledPoint={point:string}&({kind:'choice';actual:number}|{kind:'measurement';actual:number;std:number;min:number;max:number});
 export type WebsiteStationPlan={station:Station;table:string;relation:string;columns:SourceColumn[];
-  sourceColumns:SourceColumn[];projection:string;model:number;serial:number;date:number;registered:number;updated:number;
+  projection:string;model:number;serial:number;date:number;registered:number;updated:number;
   points:readonly CompiledPoint[];indexColumns:string[]};
 export type Selection={eligible:boolean;removable:boolean;reasons:string[]};
 export const quoteWebsite=(value:string)=>'"'+value.replaceAll('"','""')+'"';
@@ -69,18 +69,17 @@ export function compileWebsiteSyncPlan(sourceReceipt:Buffer, mapping:Buffer, lat
   const current=JSON.parse(mapping.toString('utf8')) as Evidence;
   const evidence=JSON.parse(latestColumns.toString('utf8')) as
     {stations:{station:string;formId:number;formRevision:number;columns:{column:string}[]}[]};
-  return buildCentralStationPlan(sourceReceipt,sourceSha256).map((target):WebsiteStationPlan=>{
+  return buildStationSchemaPlan(sourceReceipt,sourceSha256).map((target):WebsiteStationPlan=>{
     const station=target.station,stationName=station.toLowerCase(),spec=layout[station];
     const names=[...system,...spec.text.map(id=>column(id,'t')),column(spec.date,'d'),
       ...spec.actual.map(id=>column(id,'n')),...spec.std.map(id=>column(id,'t')),
       ...[...spec.min,...spec.max].map(id=>column(id,'n'))];
     requireWebsite(names.length===spec.count&&new Set(names).size===spec.count,'WEBSITE_PROJECTION_COUNT_MISMATCH');
-    const columns=names.map((name,i)=>{
+    for(const [i,name] of names.entries()){
       const col=target.columns.find(item=>item.name===name);
       const type=name==='rep_top_id'?'integer':name.endsWith('_t')?'text':name.endsWith('_n')?'numeric(19,10)':'timestamp without time zone';
       requireWebsite(col&&col.type===type&&col.nullable===(i!==0),'WEBSITE_PROJECTION_SOURCE_SCHEMA_MISMATCH');
-      return {...col,position:i+1};
-    });
+    }
     const index=(name:string)=>{
       const found=names.indexOf(name);
       requireWebsite(found>=0,'WEBSITE_POINT_OUTSIDE_PROJECTION');
@@ -99,17 +98,15 @@ export function compileWebsiteSyncPlan(sourceReceipt:Buffer, mapping:Buffer, lat
     requireWebsite(boundColumn(primary.identity.model,'t')===column(spec.text[0],'t')&&
       boundColumn(primary.identity.serial,'t')===column(spec.text[1],'t'),'WEBSITE_HEADER_BINDING_MISMATCH');
     const model=index(column(spec.text[0],'t')),serial=index(column(spec.text[1],'t')),date=index(column(spec.date,'d'));
-    return {station,table:target.table,relation:target.relation,columns,sourceColumns:target.columns,
-      projection:names.map(quoteWebsite).join(', '),model,serial,date,registered:1,updated:2,points,
+    // The Website stores Dashboard columns first, followed by the remaining Factory fields.
+    const required=new Set<string>(names);
+    const orderedNames=[...names,...target.columns.map(col=>col.name).filter(name=>!required.has(name))];
+    const byName=new Map(target.columns.map(col=>[col.name,col]));
+    const columns=orderedNames.map((name,i)=>({...byName.get(name)!,position:i+1}));
+    return {station,table:target.table,relation:target.relation,columns,
+      projection:orderedNames.map(quoteWebsite).join(', '),model,serial,date,registered:1,updated:2,points,
       indexColumns:[names[model],names[date],names[serial],'sys_update_time']};
   });
-}
-
-export function fullWebsitePlan(plan:WebsiteStationPlan):WebsiteStationPlan{
-  // Keep the original physical column order so existing tables can grow in place.
-  const present=new Set(plan.columns.map(column=>column.name));
-  const columns=[...plan.columns,...plan.sourceColumns.filter(column=>!present.has(column.name))];
-  return {...plan,columns,projection:columns.map(column=>quoteWebsite(column.name)).join(', ')};
 }
 
 export function hasKnownWebsiteStatus(deleted:string|null,editStatus:string|null){

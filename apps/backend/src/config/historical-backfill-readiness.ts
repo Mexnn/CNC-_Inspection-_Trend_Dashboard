@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import {loadDatabaseConfig} from '../../../../config/database-config.mjs';
-import {buildCentralStationPlan} from './central-station-schema.js';
+import {buildStationSchemaPlan} from './station-schema.js';
 import {createReadOnlyClient,probeSql,verifyProbe} from './database-probe.js';
 import {factoryReadBudgetMs} from './factory-latest-read.js';
 import {type inspectFactoryHistory,summarizeHistoricalError} from './factory-historical-inventory.js';
@@ -76,7 +76,7 @@ const unprojectedSql=`WITH docs AS MATERIALIZED (SELECT rep_top_id,rep_sheet_cou
     count(*) FILTER(WHERE model_values=1 AND model_value !~* '[0-9]{1,3}T')::text AS "unclassifiedLogicalModelFormat"
   FROM coverage`;
 
-function copyComparison(form:Form,carrier:Form,columns:ReturnType<typeof buildCentralStationPlan>[number]['columns']){
+function copyComparison(form:Form,carrier:Form,columns:ReturnType<typeof buildStationSchemaPlan>[number]['columns']){
   const ownNames=new Set(form.columns.map(column=>column.name));
   const carrierNames=new Set(carrier.columns.map(column=>column.name));
   const projection=(alias:string,names:Set<string>)=>columns.map(column=>{
@@ -95,12 +95,12 @@ export async function checkHistoricalBackfillReadiness(sourceReceipt:Buffer,inve
   const report={phase:'5B',mode:'READINESS',status:'BLOCKED',stage:'evidence',runId:randomUUID(),error:null as string|null,
     blockers:[] as string[],snapshot:null as {startedAt:string;sha256:string}|null,inventorySha256:digest(inventoryInput),
     identityVerified:false,stationLineages:[] as Row[],unprojectedForms:[] as Row[],armCopies:[] as Row[],
-    mappings:[] as Row[],sourceWrites:0,centralWrites:0,websiteWrites:0,rollback:'NOT_STARTED',close:'NOT_STARTED',elapsedMs:0};
+    mappings:[] as Row[],sourceWrites:0,websiteWrites:0,rollback:'NOT_STARTED',close:'NOT_STARTED',elapsedMs:0};
   let client:ReturnType<typeof createReadOnlyClient>|undefined;
   let began=false;
   try{
     const inventory=verifyHistoricalInventory(inventoryInput,verification);
-    const schema=buildCentralStationPlan(sourceReceipt);
+    const schema=buildStationSchemaPlan(sourceReceipt);
     const physical=inventory.forms.filter(form=>Boolean(form.physical));
     report.mappings=physical.map(form=>({station:form.station,formId:form.formId,relation:form.relation,
       directCandidates:form.comparison.exactNameType,typedNullCandidates:form.comparison.absent,

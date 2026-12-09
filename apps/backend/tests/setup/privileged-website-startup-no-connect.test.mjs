@@ -8,7 +8,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 
 const code=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..');
-const copies=['config/central-config.mjs','config/central-config.d.mts','config/database-config.mjs','config/launcher.mjs',
+const copies=['config/managed-config.mjs','config/managed-config.d.mts','config/database-config.mjs','config/launcher.mjs',
  'apps/backend/package.json','apps/backend/scripts/local-config.mjs','apps/backend/src/config/config.ts',
  'apps/backend/src/config/bind-host.ts','apps/backend/src/config/load-env.ts','apps/backend/src/config/website-startup.ts',
  'apps/backend/src/config/postgres-connection.ts','apps/backend/src/config/website-connection-policy.ts','apps/backend/src/server.ts','apps/backend/src/worker.ts'];
@@ -25,7 +25,7 @@ test('approved admin dispatches the selected runtime while caller overrides and 
  for(const lane of ['server','worker'])writeFileSync(join(mirror,'apps/backend/src/'+lane+'-runtime.ts'),
   "import {writeFileSync} from 'node:fs';writeFileSync("+JSON.stringify(sentinel)+",'synthetic runtime dispatch');export const startWebsiteServer=()=>console.log('FIXTURE_RUNTIME');export const startWebsiteWorker=startWebsiteServer;\n",{flag:'wx'});
  return (async()=>{
-  const {enrollConfiguration,statePathFor}=await import(pathToFileURL(join(mirror,'config/central-config.mjs')).href);
+  const {enrollConfiguration,statePathFor}=await import(pathToFileURL(join(mirror,'config/managed-config.mjs')).href);
   const {writePrivateFile}=await import(pathToFileURL(join(mirror,'apps/backend/scripts/local-config.mjs')).href);
   const passwordFile=join(scratch,'fixture-login.txt');writePrivateFile(passwordFile,'fixture-login-only');
   const password='SEC518_SYNTHETIC_DB_PASSWORD_NOT_FOR_OUTPUT';

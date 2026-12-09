@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { assertIgnoredDestination, writePrivateFile } from '../apps/backend/scripts/local-config.mjs';
 import {
   approveWebsiteTarget, codeRoot, defaultEnvFile, enrollConfiguration, migrateConfiguration, statePathFor,
-} from './central-config.mjs';
+} from './managed-config.mjs';
 
 const [command, ...args] = process.argv.slice(2);
 try {

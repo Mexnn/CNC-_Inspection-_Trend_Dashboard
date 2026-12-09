@@ -1,7 +1,7 @@
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import { isPrivateApiBindHost, resolveApiBindHost } from './bind-host.js';
-import { parsePort } from '../../../../config/central-config.mjs';
+import { parsePort } from '../../../../config/managed-config.mjs';
 import {assertWebsiteTransportEnvironment,projectWebsiteConnection} from './website-connection-policy.js';
 
 const schema = z.object({

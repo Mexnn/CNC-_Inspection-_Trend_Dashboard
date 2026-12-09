@@ -13,7 +13,7 @@ test('compiles synthetic evidence for all stations with separately supplied fixt
   const { enrollment, pins } = fixture.write();
   const { plans } = compileDirectSyncEvidence(enrollment, pins);
   assert.deepEqual(plans.map(plan => [plan.station, plan.columns.length, plan.points.length]),
-    [['CENTER', 36, 14], ['ARM', 79, 35], ['BOOM', 54, 22]]);
+    [['CENTER', 78, 14], ['ARM', 161, 35], ['BOOM', 86, 22]]);
   assert.throws(() => compileDirectSyncEvidence(enrollment), /INVENTORY_EVIDENCE_MISMATCH/);
 });
 

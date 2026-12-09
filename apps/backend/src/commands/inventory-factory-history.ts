@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import process from 'node:process';
 import {loadDatabaseConfig} from '../../../../config/database-config.mjs';
-import {buildCentralStationPlan} from '../config/central-station-schema.js';
+import {buildStationSchemaPlan} from '../config/station-schema.js';
 import {inspectFactoryHistory,summarizeHistoricalError} from '../config/factory-historical-inventory.js';
 import {readHistoricalDocuments} from '../config/factory-historical-read.js';
 import {checkHistoricalBackfillReadiness,verifyHistoricalInventory} from '../config/historical-backfill-readiness.js';
@@ -23,9 +23,9 @@ if(mode==='--help'&&!receiptPath){
     if(mode==='--verify-import-snapshot'){
       const scope=verifyHistoricalInventory(readFileSync(inventoryPath),readFileSync(verificationPath));
       const {winners:verifiedWinners,older:verifiedOlder,...read}=await readHistoricalDocuments(loadDatabaseConfig('factory'),
-        buildCentralStationPlan(source),scope);
+        buildStationSchemaPlan(source),scope);
       report={phase:'5B',mode:'WINNER_SNAPSHOT',...read,selected:[...verifiedWinners.values()].reduce((n,rows)=>n+rows.length,0),
-        olderCount:[...verifiedOlder.values()].reduce((n,rows)=>n+rows.size,0),sourceWrites:0,centralWrites:0,websiteWrites:0};
+        olderCount:[...verifiedOlder.values()].reduce((n,rows)=>n+rows.size,0),sourceWrites:0,websiteWrites:0};
     }else report=verification?await checkHistoricalBackfillReadiness(source,readFileSync(inventoryPath),readFileSync(verificationPath))
       :await inspectFactoryHistory(source);
     process.stdout.write(JSON.stringify(report,null,2)+'\n');

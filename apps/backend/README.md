@@ -56,10 +56,6 @@ npm run db:sync-direct --workspace=apps/backend -- --sync-approved-direct
 
 The CLI shares the Website worker ownership and job leases, records a manual run, and keeps the durable Automatic Sync preference. The active database probe accepts `factory` and `website`.
 
-### Upgrade an existing two-stage installation
-
-Take the approved private Website backup and drain the old worker. With the legacy Central connection temporarily available, run `db:sync-direct` with `--preview-central-migration` followed by `--apply-central-migration` in the same offline window. This uses the existing consistent Central snapshot and preserves the original shared Website fields. Then run one ordinary `--sync-approved-direct --verify-central-recovery` before retiring Central. Confirm the source proof, live Website acceptance and absence of other Central consumers before retiring the obsolete database. Fresh installations provision the full Website station schema through their approved database install or restore.
-
 ## API and verification
 
 Auth: `GET /api/v1/auth/csrf`, `POST /api/v1/auth/login`,

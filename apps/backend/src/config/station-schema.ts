@@ -23,7 +23,7 @@ export function isStationPrimaryKey(key:Key){
     key.columns.length===1&&key.columns[0]==='rep_top_id';
 }
 
-export function buildCentralStationPlan(input:Buffer,expectedSha256=sourceHash){
+export function buildStationSchemaPlan(input:Buffer,expectedSha256=sourceHash){
   requireResult(sha256(input)===expectedSha256,'SEC532_RECEIPT_HASH_MISMATCH');
   const receipt=JSON.parse(input.toString('utf8')) as SourceReceipt;
   requireResult(receipt.phase==='3A'&&receipt.status==='COMPLETE'&&receipt.rollback==='CONFIRMED'&&

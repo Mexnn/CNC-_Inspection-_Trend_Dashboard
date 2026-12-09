@@ -29,7 +29,7 @@ Enrollment writes the private authentication and target state under `Code/.secre
 
 First-time enrollment supports the literal-loopback Website route. The runtime also accepts a previously approved DNS/TLS target with `sslmode=verify-full` in its enrolled state. The current `enroll` CLI does not set the TLS query option for a fresh remote target. For a fresh DNS/TLS installation, use a reviewed provisioning path that records the approved verify-full policy. Keep the normal connection checks and preserve an existing approved state through the documented migration path.
 
-Provision the [private Sync evidence](#private-sync-evidence) for Direct Sync before starting the Website. After the approved database, private state, build and ingress are ready, start the tracked launcher from the same installation environment with `npm run start:website`. The `system_Launcher` Windows wrappers are optional site conveniences supplied by the installer. Have the Windows administrator provision the PostgreSQL prerequisite and any site service or startup task separately.
+Provision the [full Website schema](database/README.md) before startup. Provision the [private Sync evidence](#private-sync-evidence) for Direct Sync before starting the Website. After the approved database, private state, build and ingress are ready, start the tracked launcher from the same installation environment with `npm run start:website`. The `system_Launcher` Windows wrappers are optional site conveniences supplied by the installer. Have the Windows administrator provision the PostgreSQL prerequisite and any site service or startup task separately.
 
 ## Normal Website startup (no development mode)
 

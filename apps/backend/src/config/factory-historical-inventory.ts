@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import {loadDatabaseConfig} from '../../../../config/database-config.mjs';
-import {buildCentralStationPlan} from './central-station-schema.js';
+import {buildStationSchemaPlan} from './station-schema.js';
 import {createReadOnlyClient,probeSql,verifyProbe} from './database-probe.js';
 import {factoryLatestTargets,factoryReadBudgetMs} from './factory-latest-read.js';
 import {selectPostgresTransport} from './postgres-connection.js';
@@ -43,7 +43,7 @@ export function summarizeHistoricalError(error:unknown){
   return 'FACTORY_HISTORICAL_INVENTORY_FAILED';
 }
 
-export function compareHistoricalColumns(source:Column[],target:ReturnType<typeof buildCentralStationPlan>[number]['columns']){
+export function compareHistoricalColumns(source:Column[],target:ReturnType<typeof buildStationSchemaPlan>[number]['columns']){
   const byName=new Map(source.map(col=>[col.name,col]));
   const targetNames=new Set(target.map(col=>col.name));
     return {
@@ -88,12 +88,12 @@ export async function inspectFactoryHistory(sourceReceipt:Buffer,load=loadDataba
     identityVerified:false,snapshot:null as {startedAt:string;sha256:string}|null,activeRelation:null as string|null,
     forms:[] as FormInventory[],countsComplete:false,logicalCountsComplete:false,
     unclassified:[] as {formId:number;revision:number}[],expectedMissing:[] as string[],latestDrift:[] as Station[],
-    identityKeys:[] as Key[],duplicateEvidence:[] as Row[],sourceWrites:0,centralWrites:0,websiteWrites:0,
+    identityKeys:[] as Key[],duplicateEvidence:[] as Row[],sourceWrites:0,websiteWrites:0,
     rollback:'NOT_STARTED',close:'NOT_STARTED',elapsedMs:0};
   let client:ReturnType<typeof createReadOnlyClient>|undefined;
   let began=false;
   try{
-    const plan=buildCentralStationPlan(sourceReceipt);
+    const plan=buildStationSchemaPlan(sourceReceipt);
     report.stage='factory-connect';
     const config=load('factory');
     requireInventory(config.target==='factory','TARGET_MISMATCH');

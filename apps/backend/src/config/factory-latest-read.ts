@@ -35,7 +35,7 @@ const keysSql=`SELECT idx.relname AS name, i.indisprimary AS primary, i.indisuni
 const batchSize=100;
 // Keep one snapshot short in addition to the shared per-statement and idle limits.
 export const factoryReadBudgetMs=30_000;
-export const sync1WorkBudgetMs=60_000;
+export const factorySyncWorkBudgetMs=60_000;
 const cursor='i_reporter_latest';
 const quote=(name:string)=>'"'+name.replaceAll('"','""')+'"';
 export const losslessTextTypes={getTypeParser:()=>(value:string)=>value};
@@ -46,7 +46,7 @@ type Result={command:string;rows:unknown[];fields:Field[]};
 export interface FactoryLatestClient{
   connect():Promise<unknown>;
   end():Promise<void>;
-  query(sql:string,input?:{values?:readonly (string|number)[];array?:boolean;lossless?:boolean}):Promise<Result>;
+  query(sql:string,input?:{values?:readonly (string|number)[];array?:boolean}):Promise<Result>;
 }
 type Column={tableOid:number;position:number;name:string;type:string;nullable:boolean};
 type Key={name:string;primary:boolean;unique:boolean;valid:boolean;partial:boolean;expression:boolean;columns:(string|null)[]};
@@ -56,18 +56,12 @@ type Station={station:string;form:number;revision:number;relation:string;status:
   rowsExpected:string|null;rowsRead:string;endOfStream:boolean};
 type Transport=ReturnType<typeof selectPostgresTransport>;
 type Dependencies={load:()=>DatabaseConfig;createClient:(config:DatabaseConfig,transport:Transport)=>FactoryLatestClient};
-export type FactoryTransferReader={
-  verifyStation:(station:Station)=>void;
-  consume:(station:Pick<Station,'station'>,rows:LosslessRow[])=>Promise<void>;
-};
-
 function createClient(config:DatabaseConfig,transport:Transport):FactoryLatestClient{
   const client=createReadOnlyClient(config,transport);
   return {
     connect:()=>client.connect(),
     end:()=>client.end(),
-    query:(text,input)=>client.query({text,values:input?.values?.slice(),...(input?.array?{rowMode:'array' as const}:{}),
-      ...(input?.lossless?{types:losslessTextTypes}:{})}),
+    query:(text,input)=>client.query({text,values:input?.values?.slice(),...(input?.array?{rowMode:'array' as const}:{})}),
   };
 }
 
@@ -89,7 +83,7 @@ function summarizeFailure(error:unknown){
 }
 
 export async function readFactoryLatestTables(
-  deps:Partial<Dependencies>={}, transfer?:FactoryTransferReader,
+  deps:Partial<Dependencies>={},
 ){
   const start=performance.now();
   const stations:Station[]=factoryLatestTargets.map(({station,form,revision})=>({station,form,revision,relation:`public.report_${form}`,
@@ -108,7 +102,7 @@ export async function readFactoryLatestTables(
     client=(deps.createClient??createClient)(config,selectPostgresTransport('factory',config.host));
     const session=client;
     const query:FactoryLatestClient['query']=(sql,input)=>{
-      expect(performance.now()-start<sync1WorkBudgetMs,'WORK_BUDGET');
+      expect(performance.now()-start<factorySyncWorkBudgetMs,'WORK_BUDGET');
       return session.query(sql,input);
     };
     stage='connect';
@@ -120,10 +114,6 @@ export async function readFactoryLatestTables(
     const verdict=verifyProbe({...identity,rows:identity.rows as Record<string,unknown>[]},config,selectPostgresTransport('factory',config.host));
     expect(verdict==='OK',verdict);
     identityVerified=true;
-    if(transfer){
-      await query("SET LOCAL DateStyle TO 'ISO, YMD'");
-      await query('SET LOCAL row_security = off');
-    }
     const boundary=(await query(`SELECT txid_current_snapshot()::text AS snapshot, transaction_timestamp()::text AS "startedAt",
       current_setting('transaction_isolation') AS isolation`)).rows[0] as {snapshot:string;startedAt:string;isolation:string}|undefined;
     expect(boundary?.snapshot&&boundary.startedAt&&boundary.isolation==='repeatable read','SNAPSHOT_UNCONFIRMED');
@@ -144,7 +134,6 @@ export async function readFactoryLatestTables(
         typeof col.nullable==='boolean')&&new Set(columns.map(col=>col.name)).size===columns.length,'SCHEMA_UNCONFIRMED');
       active.columns=columns.map(({position,name,type,nullable})=>({position,name,type,nullable}));
       active.keys=(await query(keysSql,{values:[oid]})).rows as Key[];
-      transfer?.verifyStation(active);
       stage='source count';
       const count=(await query(`SELECT count(*)::text AS expected FROM ${relation}`)).rows[0] as {expected:string}|undefined;
       expect(typeof count?.expected==='string'&&/^\d+$/.test(count.expected),'COUNT_UNCONFIRMED');
@@ -152,12 +141,11 @@ export async function readFactoryLatestTables(
       const expected=BigInt(count.expected);
       stage='cursor declaration';
       const projection=columns.map(col=>quote(col.name)).join(', ');
-      const ordering=transfer?' ORDER BY "rep_top_id"':'';
-      expect((await query(`DECLARE ${cursor} NO SCROLL CURSOR FOR SELECT ${projection} FROM ${relation}${ordering}`)).command==='DECLARE','CURSOR_NOT_OPEN');
+      expect((await query(`DECLARE ${cursor} NO SCROLL CURSOR FOR SELECT ${projection} FROM ${relation}`)).command==='DECLARE','CURSOR_NOT_OPEN');
       stage='full read';
       let consumed=0n;
       for(;;){
-        const {command,rows,fields}=await query(`FETCH FORWARD ${batchSize} FROM ${cursor}`,{array:true,lossless:!!transfer});
+        const {command,rows,fields}=await query(`FETCH FORWARD ${batchSize} FROM ${cursor}`,{array:true});
         active.columnsRead=fields.length;
         expect(command==='FETCH'&&fields.length===columns.length&&fields.every((f,i)=>
           f.name===columns[i].name&&f.tableID===oid&&f.columnID===columns[i].position),'CURSOR_PROJECTION_MISMATCH');
@@ -166,11 +154,6 @@ export async function readFactoryLatestTables(
         consumed+=BigInt(rows.length);
         active.rowsRead=consumed.toString();
         expect(consumed<=expected,'ROW_COUNT_MISMATCH');
-        if(transfer){
-          stage='central batch';
-          await transfer.consume(active,rows as LosslessRow[]);
-          stage='full read';
-        }
       }
       expect(consumed===expected,'ROW_COUNT_MISMATCH');
       stage='cursor cleanup';
@@ -195,5 +178,5 @@ export async function readFactoryLatestTables(
   if(!error&&close!=='CONFIRMED'){error='CLOSE_UNCONFIRMED';stage='cleanup';}
   const status=!error?'COMPLETE':stations.some(s=>s.status==='COMPLETE'||s.status==='EMPTY'||s.status==='PARTIAL')?'PARTIAL':'BLOCKED';
   return {phase:'3A',target:'factory',status,error,failedStep:error?stage:undefined,identityVerified,snapshot,
-    limits:{batchSize,workBudgetMs:sync1WorkBudgetMs},stations,rollback,close,sourceWrites:0,elapsedMs:Math.round(performance.now()-start)};
+    limits:{batchSize,workBudgetMs:factorySyncWorkBudgetMs},stations,rollback,close,sourceWrites:0,elapsedMs:Math.round(performance.now()-start)};
 }

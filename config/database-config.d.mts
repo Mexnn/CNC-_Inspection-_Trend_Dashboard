@@ -1,4 +1,4 @@
-export const databaseTargets: readonly ['factory','central','website'];
+export const databaseTargets: readonly ['factory','website'];
 export type DatabaseTarget=typeof databaseTargets[number];
 export type DatabaseConfig=Readonly<{target:DatabaseTarget;host:string;port:number;database:string;login:string;password:string}>;
 export const databaseFields:readonly string[];

@@ -3,14 +3,13 @@ import {existsSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
-import {classifyWebsiteChoice,classifyWebsiteRow,fullWebsitePlan} from '../../src/config/website-sync-contract.js';
+import {classifyWebsiteChoice,classifyWebsiteRow} from '../../src/config/website-sync-contract.js';
 import { syntheticWebsiteSyncPlan } from '../harness/sync-evidence-fixture.js';
 import {compareStation,stationReport,syncWebsiteStations} from '../../src/config/website-sync.js';
-import {selectWebsiteLineage,readCentralForWebsite,type WebsiteSqlClient} from '../../src/config/website-sync-source.js';
-import {columnsSql,entrySql,keySql} from '../../src/config/central-station-schema.js';
+import {selectWebsiteLineage,type FactoryWebsiteSource,type WebsiteSqlClient} from '../../src/config/website-sync-source.js';
+import {columnsSql,entrySql,keySql} from '../../src/config/station-schema.js';
 import {probeSql} from '../../src/config/database-probe.js';
 import {websiteVerificationIdentitySQL} from '../../src/config/website-connection-verification.js';
-import {websiteProvenance} from '../../src/config/website-sync-contract.js';
 import type {LosslessRow} from '../../src/config/factory-latest-read.js';
 
 const plans=syntheticWebsiteSyncPlan();
@@ -41,41 +40,22 @@ function compareLineage(plan:Plan,docs:ReturnType<typeof version>[],stored:Map<n
   return {changes:compareStation(plan,source,stored,summary),summary};
 }
 
-test('migration fills only added fields and stops on a differing existing value',()=>{
-  for(const selected of plans){
-    const plan=fullWebsitePlan(selected);
-    const document=version(plan,1,1,'2026-12-03 01:00:00');
-    document.row[selected.columns.length]='123';
-    const entries=new Map([...selectWebsiteLineage(plan,[document])].map(entry=>[entry.id,entry]));
-    const original=document.row.slice(0,selected.columns.length);
-    const stored=new Map([[1,original]]);
-    const summary=stationReport(plan);
-    const result=compareStation(plan,entries,stored,summary,selected.columns.length,true);
-    assert.deepEqual(result.updated,[document.row]);
-    assert.deepEqual(result.updated[0].slice(0,selected.columns.length),original);
-    original[plan.serial]='preserve this value';
-    const conflict=compareStation(plan,entries,stored,summary,selected.columns.length,true);
-    assert.equal(conflict.updated.length,0);
-    assert.equal(summary.holdReasons.MIGRATION_SHARED_VALUES_DIFFER,1);
-  }
-});
-
 test('direct reconciliation holds same-time differences and preserves a destination missing from the snapshot',()=>{
-  const plan=fullWebsitePlan(plans[0]);
+  const plan=plans[0];
   const document=version(plan,1,1,'2026-12-03 01:00:00');
-  const entries=new Map([...selectWebsiteLineage(plan,[document],true)].map(entry=>[entry.id,entry]));
+  const entries=new Map([...selectWebsiteLineage(plan,[document])].map(entry=>[entry.id,entry]));
   const differing=document.row.slice();
   differing[plan.serial]='previous confirmed serial';
   const stored=new Map([[1,differing],[2,version(plan,2,2,'2026-12-03 00:00:01').row]]);
   const summary=stationReport(plan);
-  const result=compareStation(plan,entries,stored,summary,plan.columns.length,false,true);
+  const result=compareStation(plan,entries,stored,summary);
   assert.deepEqual(result.updated,[]);
   assert.deepEqual(result.removed,[]);
   assert.deepEqual(summary.holdReasons,{DESTINATION_TIME_CONFLICT:1,SOURCE_KEY_MISSING:1});
 });
 
 test('applies 14/35/22 station points to all nonblank models and accepts NG, zero, and out-of-bounds measurements',()=>{
-  assert.deepEqual(plans.map(plan=>plan.columns.length),[36,79,54]);
+  assert.deepEqual(plans.map(plan=>plan.columns.length),[78,161,86]);
   assert.deepEqual(plans.map(plan=>plan.points.length),[14,35,22]);
   for(const plan of plans){
     const row=completeRow(plan);
@@ -171,7 +151,9 @@ test('uses each actual source ID once, keeps lineage reasons separate, and prese
     [123,false,['SUPERSEDED_SOURCE_VERSION']],[987,true,['MODEL_MISSING','RESULT_MISSING_OR_INVALID']],
   ]);
   const summary=stationReport(plan);
-  const comparison=compareStation(plan,new Map(decisions.map(d=>[d.id,d])),new Map([[old.id,old.row],[current.id,current.row],
+  const previous=current.row.slice();
+  previous[plan.updated]='2026-12-03 00:15:00';
+  const comparison=compareStation(plan,new Map(decisions.map(d=>[d.id,d])),new Map([[old.id,old.row],[current.id,previous],
     [1000,completeRow(plan)]]),summary);
   assert.deepEqual(comparison.removed,[987]);
   assert.equal(summary.held,2);
@@ -221,13 +203,12 @@ test('keeps the old Website row when snapshot lineage, eligibility or destinatio
     ['different registration',(_,latest)=>{latest.row[plan.registered]=latest.registered='2026-12-02 00:00:00';}],
     ['invalid registration',(old,latest)=>{for(const doc of [old,latest])doc.row[plan.registered]=doc.registered='infinity';}],
     ['different model',(_,latest)=>{latest.row[plan.model]='another model';}],
-    ['blank serial',(old,latest)=>{old.row[plan.serial]=latest.row[plan.serial]=' ';}],
+    ['latest serial cleared',(_,latest)=>{latest.row[plan.serial]=' ';}],
     ['different serial',(_,latest)=>{latest.row[plan.serial]='another serial';}],
     ['tied update',(old,latest)=>{latest.row[plan.updated]=latest.updated=old.updated;}],
     ['invalid update',(old)=>{old.row[plan.updated]=old.updated='infinity';}],
     ['unknown old status',(old)=>{old.editStatus='9';}],
     ['unknown latest status',(_,latest)=>{latest.deleted='1';}],
-    ['missing latest data',(_,latest)=>{latest.row[plan.points[0].actual]=null;}],
   ];
   for(const [label,mutate] of cases){
     const [old,latest]=create();
@@ -238,6 +219,12 @@ test('keeps the old Website row when snapshot lineage, eligibility or destinatio
     assert.equal(changes.expected.has(old.id),false,label);
   }
   const [old,latest]=create();
+  const missingResult={...latest,row:latest.row.slice()};
+  missingResult.row[plan.points[0].actual]=null;
+  const confirmedIneligible=compareLineage(plan,[old,missingResult],new Map([[old.id,old.row]]));
+  assert.deepEqual(confirmedIneligible.changes.removed,[old.id]);
+  assert.deepEqual(confirmedIneligible.changes.inserted,[]);
+  assert.equal(confirmedIneligible.summary.held,0);
   const separate=[...selectWebsiteLineage(plan,[old]),...selectWebsiteLineage(plan,[{...latest,original:latest.id}])];
   const separateSummary=stationReport(plan);
   const unrelated=compareStation(plan,new Map(separate.map(entry=>[entry.id,entry])),new Map([[old.id,old.row]]),separateSummary);
@@ -264,74 +251,22 @@ test('keeps the old Website row when snapshot lineage, eligibility or destinatio
   }
 });
 
-const centralConfig={target:'central' as const,database:'data_center',host:'127.0.0.1',port:1,login:'fixture',password:'unused'};
 const primaryKey={primary:true,unique:true,valid:true,partial:false,expression:false,columns:['rep_top_id']};
 const result=(command:string,rows:unknown[]=[],names:string[]=[],rowCount=rows.length)=>
   ({command,rows,fields:names.map(name=>({name})),rowCount});
-function centralFixture(sourceRows:(plan:Plan,index:number)=>LosslessRow[],fail=false){
-  const calls:string[]=[];
-  let index=-1,fetches=0;
-  const sql={async connect(){},async end(){},async query(input:string|{text:string}){
-    const text=typeof input==='string'?input:input.text;
-    calls.push(text);
-    if(text===probeSql)return result('SELECT',[{ok:1,database:centralConfig.database,port:centralConfig.port,address:centralConfig.host,
-      login:centralConfig.login,role:centralConfig.login,readOnly:true,tls:false}]);
-    if(text.startsWith('SELECT transaction_timestamp()'))return result('SELECT',[{startedAt:'2026-12-07 07:00:00',snapshot:'1:1:',isolation:'repeatable read'}]);
-    if(text===entrySql){index++;return result('SELECT',[{compatible:true,oid:index+1}]);}
-    const plan=plans[index];
-    if(text===columnsSql)return result('SELECT',plan.sourceColumns.map(column=>({...column,hasValueRule:false})));
-    if(text===keySql)return result('SELECT',[primaryKey]);
-    if(text.startsWith('SELECT count('))return result('SELECT',[{count:String(sourceRows(plan,index).length+Number(fail&&index===1))}]);
-    if(text.startsWith('DECLARE'))fetches=0;
-    if(text.startsWith('FETCH')){
-      return result('FETCH',fetches++===0?sourceRows(plan,index):[],[...plan.columns.map(column=>column.name),...websiteProvenance]);
-    }
-    return result(text.split(' ')[0]);
-  }};
-  return {calls,createClient:()=>sql as unknown as WebsiteSqlClient};
-}
-
-test('keeps the read-only snapshot SQL and aggregate source counts across all stations',async()=>{
-  async function read(fail=false){
-    const {calls,createClient}=centralFixture((plan,index)=>{
-      const row=completeRow(plan);
-      row[0]=String(1230+index);row[plan.points[0].actual]=null;
-      return [[...row,'100','0','0','0']];
-    },fail);
-    const {report}=await readCentralForWebsite(centralConfig,plans,createClient);
-    return {report,calls};
-  }
-  const {report,calls}=await read();
-  assert.equal(report.status,'COMPLETE');
-  assert.deepEqual(report.stations.map(item=>[item.station,item.rows,item.eligible,item.excluded,item.reasons]),
-    ['CENTER','ARM','BOOM'].map(station=>[station,1,0,1,{RESULT_MISSING_OR_INVALID:1}]));
-  assert.deepEqual(calls.slice(0,5),['BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY',probeSql,
-    'SET LOCAL search_path = pg_catalog','SET LOCAL row_security = off',"SET LOCAL DateStyle TO 'ISO, YMD'"]);
-  assert.deepEqual(calls.slice(6,-1),plans.flatMap(plan=>[
-    'LOCK TABLE ONLY '+plan.relation+' IN ACCESS SHARE MODE',entrySql,columnsSql,keySql,
-    'SELECT count(*)::text AS count FROM ONLY '+plan.relation,
-    'DECLARE i_reporter_sync2 NO SCROLL CURSOR FOR SELECT '+[...plan.columns.map(column=>column.name),...websiteProvenance]
-      .map(column=>'"'+column+'"').join(', ')+' FROM ONLY '+plan.relation+' ORDER BY "rep_top_id"',
-    'FETCH FORWARD 100 FROM i_reporter_sync2','FETCH FORWARD 100 FROM i_reporter_sync2','CLOSE i_reporter_sync2',
-  ]));
-  assert.equal(calls.at(-1),'ROLLBACK');
-  const partial=await read(true);
-  assert.equal(partial.report.status,'BLOCKED');
-  assert.equal(partial.report.error,'SYNC2_CENTRAL_COUNT_MISMATCH');
-});
-
 test('commits all station replacements together, with rollback and persisted readback verification',async t=>{
-  const websiteConfig={...centralConfig,target:'website' as const,database:'fixture_website',port:2};
+  const websiteConfig={target:'website' as const,database:'fixture_website',host:'127.0.0.1',port:2,login:'fixture',password:'unused'};
   const identity={expectedDatabaseOwner:'fixture',expectedDatabaseMarker:'fixture'};
   const cases=[
     {fault:'none',error:null},
-    {fault:'incomplete source',error:'SYNC2_CENTRAL_COUNT_MISMATCH'},
+    {fault:'incomplete source',error:'DIRECT_FACTORY_SOURCE_INCOMPLETE'},
+    {fault:'unverified source',error:'DIRECT_FACTORY_SOURCE_INCOMPLETE'},
     {fault:'held old version',error:'SYNC2_UNRESOLVED_DESTINATION_ROWS'},
     {fault:'mismatch at delete',error:'SYNC2_TARGETED_DELETE_MISMATCH'},
     {fault:'commit rollback',error:'SYNC2_COMMIT_UNCONFIRMED'},
     {fault:'commit lost',error:'SYNC2_FAILED'},
     {fault:'persisted parity',error:'SYNC2_WEBSITE_PERSISTED_PARITY_MISMATCH'},
-    {fault:'protected parity',error:'SYNC2_PROTECTED_READBACK_MISMATCH'},
+    {fault:'protected parity',error:'SYNC2_PROTECTED_BASELINE_CHANGED'},
   ];
   for(const {fault,error} of cases){
     const dir=mkdtempSync(join(tmpdir(),'website-sync-fixture-'));
@@ -343,8 +278,15 @@ test('commits all station replacements together, with rollback and persisted rea
     if(fault==='held old version')initial[1][0][plans[1].updated]='2026-12-03 00:11:00';
     let persisted=structuredClone(initial),rows=persisted,readOnly=true,committed=false,index=0,fetches=0;
     const deletes:number[]=[],inserts:number[]=[];
-    const source=centralFixture((_,i)=>[[...old[i].row,'100','0','0','4'],[...latest[i].row,'100','10','0','4']],
-      fault==='incomplete source');
+    const source:FactoryWebsiteSource={
+      report:{status:'COMPLETE',stage:'complete',error:null,identityVerified:fault!=='unverified source',
+        snapshot:{startedAt:'2026-12-07 07:00:00',sha256:'1'.repeat(64),isolation:'repeatable read'},
+        rollback:'CONFIRMED',close:'CONFIRMED',elapsedMs:0,workingBytesEstimated:0,
+        stations:plans.map((plan,i)=>({station:plan.station,table:plan.table,columns:plan.columns.length,
+          rows:2,eligible:1,excluded:1,endOfStream:fault!=='incomplete source'||i!==1,reasons:{},formCoverage:{}}))},
+      tables:new Map(plans.map((plan,i)=>[plan.table,new Map([...selectWebsiteLineage(plan,[old[i],latest[i]])]
+        .map(entry=>[entry.id,entry]))])),
+    };
     const website={async connect(){},async end(){},async query(input:string|{text:string},params:LosslessRow=[]){
       const text=typeof input==='string'?input:input.text;
       const command=text.split(' ')[0];
@@ -372,7 +314,7 @@ test('commits all station replacements together, with rollback and persisted rea
       if(text.startsWith('SELECT c.oid::text'))return result('SELECT',[{relkind:'r',schema:params[0]}]);
       if(command==='DECLARE')fetches=0;
       if(text.startsWith('FETCH')&&text.endsWith('_protected')){
-        const hash=committed&&fault==='protected parity'?'2':'1';
+        const hash=deletes.length===3&&fault==='protected parity'?'2':'1';
         return result('FETCH',fetches++===0?[{hash:hash.repeat(64)}]:[]);
       }
       if(command==='FETCH'){
@@ -407,14 +349,15 @@ test('commits all station replacements together, with rollback and persisted rea
       }
       return result(command);
     }};
-    const report=await syncWebsiteStations({plans,checkpointPath,journalPath,requireExisting:true,identity:()=>identity,
-      load:target=>target==='central'?centralConfig:websiteConfig,createCentralClient:source.createClient,
+    const report=await syncWebsiteStations({plans,checkpointPath,journalPath,identity:()=>identity,
+      load:()=>websiteConfig,readSource:async()=>source,
       createWebsiteClient:()=>website as unknown as WebsiteSqlClient});
     assert.equal(report.error,error,`${fault} at ${report.stage}`);
-    assert.equal(report.protectedTables,11,fault);
-    assert.equal(report.factoryWrites+report.centralWrites,0,fault);
+    const sourceBlocked=fault==='incomplete source'||fault==='unverified source';
+    assert.equal(report.protectedTables,sourceBlocked?0:11,fault);
+    assert.equal(report.factoryWrites,0,fault);
     assert.equal(existsSync(checkpointPath),fault==='none',fault);
-    assert.equal(existsSync(journalPath),['commit rollback','commit lost','persisted parity','protected parity'].includes(fault),fault);
+    assert.equal(existsSync(journalPath),['commit rollback','commit lost','persisted parity'].includes(fault),fault);
     assert.deepEqual(persisted,committed?latest.map(doc=>[doc.row]):initial,fault);
     if(fault==='none'){
       assert.equal(report.status,'COMPLETE');
@@ -422,7 +365,7 @@ test('commits all station replacements together, with rollback and persisted rea
       assert.equal(report.protectedParity,true);
       assert.ok(report.stations.every(station=>station.deleteIneligible===1&&station.removedReadback===1&&station.persistedParity));
     }
-    if(fault==='incomplete source'||fault==='held old version')assert.deepEqual(inserts,[]);
+    if(sourceBlocked||fault==='held old version')assert.deepEqual(inserts,[]);
     if(fault==='mismatch at delete'){
       assert.deepEqual(deletes,[0]);
       assert.equal(report.rollback,'CONFIRMED');

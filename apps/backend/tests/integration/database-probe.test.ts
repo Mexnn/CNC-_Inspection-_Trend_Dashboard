@@ -41,7 +41,6 @@ test('a transaction without read-only enforcement fails and still rolls back and
 
 test('the approved Factory private network policy does not enable plaintext for other remote routes',()=>{
   assert.equal(selectPostgresTransport('factory',config.host),'factory-private-network');
-  assert.equal(selectPostgresTransport('central','127.0.0.1'),'literal-loopback');
   assert.equal(selectPostgresTransport('website','db.example.test'),'verified-dns-tls');
   assert.throws(()=>selectPostgresTransport('website',config.host),/TRANSPORT_REFUSED/);
   assert.throws(()=>selectPostgresTransport('factory','192.0.2.10'),/TRANSPORT_REFUSED/);

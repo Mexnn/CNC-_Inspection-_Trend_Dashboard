@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { open, lstat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { websiteSyncPendingFile } from '../../config/latest-sync-commit.js';
+import { websiteSyncPendingFile } from '../../config/website-sync-journal.js';
 import { openSyncSettings } from '../../config/sync-pipeline-state.js';
 
 const directory=new URL('../../../../../.secrets/',import.meta.url);

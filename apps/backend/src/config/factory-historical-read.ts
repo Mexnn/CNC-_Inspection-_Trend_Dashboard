@@ -1,18 +1,18 @@
 import {createHash} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import type {DatabaseConfig} from '../../../../config/database-config.mjs';
-import {buildCentralStationPlan} from './central-station-schema.js';
+import {buildStationSchemaPlan} from './station-schema.js';
 import {createReadOnlyClient,probeSql,verifyProbe} from './database-probe.js';
 import {compareHistoricalColumns,historicalColumnsSql,historicalKeysSql,historicalRelationsSql,isHistoricalFamilyName,
   summarizeHistoricalError} from './factory-historical-inventory.js';
-import {factoryLatestTargets,factoryReadBudgetMs,losslessTextTypes,sync1WorkBudgetMs,type LosslessRow} from './factory-latest-read.js';
+import {factoryLatestTargets,factoryReadBudgetMs,losslessTextTypes,factorySyncWorkBudgetMs,type LosslessRow} from './factory-latest-read.js';
 import {type verifyHistoricalInventory} from './historical-backfill-readiness.js';
 import {selectPostgresTransport} from './postgres-connection.js';
 
 type Inventory=ReturnType<typeof verifyHistoricalInventory>;
 type Form=Inventory['forms'][number];
 type Station=Inventory['forms'][number]['station'];
-type Plan=ReturnType<typeof buildCentralStationPlan>;
+type Plan=ReturnType<typeof buildStationSchemaPlan>;
 type Target=Plan[number];
 type Session=ReturnType<typeof createReadOnlyClient>;
 type Cleanup='NOT_STARTED'|'UNCONFIRMED'|'CONFIRMED';
@@ -140,7 +140,7 @@ export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,in
     winners,older};
   let client:Session|undefined;
   let began=false,retainedBytes=0;
-  const workBudgetMs=discover?sync1WorkBudgetMs:factoryReadBudgetMs;
+  const workBudgetMs=discover?factorySyncWorkBudgetMs:factoryReadBudgetMs;
   const budget=()=>requireRead(performance.now()-start<workBudgetMs,'WORK_BUDGET');
   const addRow=(row:LosslessRow)=>{
     retainedBytes+=64+row.reduce((size,value)=>size+16+2*(value?.length??0),0);

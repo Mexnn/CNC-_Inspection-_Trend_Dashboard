@@ -8,7 +8,7 @@ import { writePrivateFile } from '../../scripts/local-config.mjs';
 import {
   approveWebsiteTarget, composeWebsiteUrl, enrollConfiguration, migrateConfiguration,
   readNetworkConfig, readRuntimeEnv, statePathFor,
-} from '../../../../config/central-config.mjs';
+} from '../../../../config/managed-config.mjs';
 
 const website = {
   WEBSITE_DB_HOST: '127.0.0.1', WEBSITE_DB_PORT: '5432', WEBSITE_DB_NAME: 'website tests',
@@ -19,7 +19,7 @@ const testSecret = (letter) => letter.repeat(64);
 const temporaryDirectories = [];
 after(() => {
   for (const directory of temporaryDirectories) {
-    if (dirname(resolve(directory)) !== resolve(tmpdir()) || !basename(directory).startsWith('cnc-central-config-test-')) {
+    if (dirname(resolve(directory)) !== resolve(tmpdir()) || !basename(directory).startsWith('cnc-managed-config-test-')) {
       throw new Error('Unexpected configuration test directory');
     }
     rmSync(directory, { recursive: true });
@@ -27,7 +27,7 @@ after(() => {
 });
 
 function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), 'cnc-central-config-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cnc-managed-config-test-'));
   temporaryDirectories.push(dir);
   const filename = join(dir, '.env');
   const passwordFile = join(dir, 'login.private');

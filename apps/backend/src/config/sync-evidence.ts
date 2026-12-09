@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { verifyFullSyncInventory } from './historical-backfill-readiness.js';
-import { buildCentralStationPlan } from './central-station-schema.js';
+import { buildStationSchemaPlan } from './station-schema.js';
 import { compileWebsiteSyncPlan } from './website-sync-contract.js';
 
 const codeRoot = realpathSync.native(fileURLToPath(new URL('../../../../', import.meta.url)));
@@ -109,7 +109,7 @@ function environmentEnrollment() {
 
 export function compileDirectSyncEvidence(enrollment: Enrollment,pins:EvidencePins=approvedPins){
   const {factory,history,plans}=readSyncEvidence(enrollment,pins);
-  return {source:buildCentralStationPlan(factory,pins.factory),history,plans};
+  return {source:buildStationSchemaPlan(factory,pins.factory),history,plans};
 }
 
 export function loadDirectSyncEvidence(){

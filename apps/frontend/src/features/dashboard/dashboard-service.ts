@@ -63,7 +63,6 @@ export function createDashboardService(fetcher:typeof fetch=fetch) {
    throw new DashboardError(503,'DASHBOARD_FRESHNESS_INVALID',null,'ตรวจสอบสถานะอัปเดตไม่ได้');
   },
   sections:async(signal:AbortSignal)=>(await get<{sections:Section[]}>('sections',{scope:'core'},signal)).sections,
-  boomAvailability:async(signal:AbortSignal)=>(await get<{available:boolean}>('boom-availability',{},signal)).available===true,
   live:(section:SectionId,signal:AbortSignal)=>get<LiveSnapshot>('live',{section},signal),
   dates:async(section:SectionId,signal:AbortSignal)=>(await get<{dates:string[]}>('available-dates',{section},signal)).dates,
   availableMonths:async(section:SectionId,signal:AbortSignal)=>(await get<{months:string[]}>('available-months',{section},signal)).months,

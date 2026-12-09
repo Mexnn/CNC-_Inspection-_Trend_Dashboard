@@ -29,7 +29,7 @@ import { createImportService } from './modules/user-import/service.js';
 import { createImportStorage } from './modules/user-import/storage.js';
 import { acquireImportProcessLock } from './modules/user-import/process-lock.js';
 import { IMPORT_API_LOCK, reconcileValidating } from './modules/user-import/reconcile.js';
-import { runtimeFingerprint } from '../../../config/central-config.mjs';
+import { runtimeFingerprint } from '../../../config/managed-config.mjs';
 import { syncManagementRouter } from './modules/sync-management-router.js';
 
 let startupStep = 'configuration';

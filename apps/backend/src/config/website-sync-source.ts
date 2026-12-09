@@ -1,17 +1,13 @@
-import {createHash} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import type {DatabaseConfig} from '../../../../config/database-config.mjs';
-import {columnsSql,entrySql,isStationPrimaryKey,keySql} from './central-station-schema.js';
-import {createReadOnlyClient,probeSql,verifyProbe} from './database-probe.js';
+import type {createReadOnlyClient} from './database-probe.js';
 import {historicalTimestampKey,readHistoricalDocuments,selectHistoricalWinner} from './factory-historical-read.js';
 import {losslessTextTypes,type LosslessRow} from './factory-latest-read.js';
-import {selectPostgresTransport} from './postgres-connection.js';
-import {classifyWebsiteRow,hasKnownWebsiteStatus,quoteWebsite,requireWebsite,websiteProvenance,WebsiteSyncError,
+import {classifyWebsiteRow,hasKnownWebsiteStatus,requireWebsite,websiteProvenance,WebsiteSyncError,
   type Selection,type WebsiteStationPlan} from './website-sync-contract.js';
 
 export const websiteBatchSize=100;
 export const websiteWorkBudgetMs=60_000;
-const memoryBudgetBytes=64*1024*1024;
 export type WebsiteSqlClient=ReturnType<typeof createReadOnlyClient>;
 export type Cleanup='NOT_STARTED'|'CONFIRMED'|'UNCONFIRMED';
 export function openBoundedWebsiteSql(client:WebsiteSqlClient,started=performance.now()){
@@ -69,12 +65,12 @@ type Document={id:number;original:number;registered:string|null;updated:string|n
   deleted:string|null;editStatus:string|null};
 export type SourceEntry={id:number;row:LosslessRow;form:number|null;authoritative:boolean;selection:Selection;
   replacementId?:number};
-export function* selectWebsiteLineage(plan:WebsiteStationPlan,docs:Document[],allowIneligibleReplacement=false){
+export function* selectWebsiteLineage(plan:WebsiteStationPlan,docs:Document[]){
   let winner:number|null=null;
   try{winner=selectHistoricalWinner(docs);}catch{/* Ambiguous lineages can never authorize deletion. */}
   const latest=docs.find(doc=>doc.id===winner);
   const latestSelection=latest&&classifyWebsiteRow(plan,latest.row,latest.deleted,latest.editStatus);
-  const replacementId=latest&&(latestSelection?.eligible||allowIneligibleReplacement&&latestSelection?.removable)&&
+  const replacementId=latest&&(latestSelection?.eligible||latestSelection?.removable)&&
     docs.length>1&&historicalTimestampKey(latest.registered)&&
     docs.every(doc=>doc.row[plan.model]===latest.row[plan.model]&&doc.row[plan.serial]===latest.row[plan.serial]&&
       hasKnownWebsiteStatus(doc.deleted,doc.editStatus))?latest.id:undefined;
@@ -94,10 +90,10 @@ function coverage(plan:WebsiteStationPlan){
     formCoverage:{} as Record<string,{rows:number;eligible:number;excluded:number;reasons:Record<string,number>}>};
 }
 
-function recordLineages(plan:WebsiteStationPlan,lineages:Map<number,Document[]>,totals:ReturnType<typeof coverage>,direct=false){
+function recordLineages(plan:WebsiteStationPlan,lineages:Map<number,Document[]>,totals:ReturnType<typeof coverage>){
   const decisions=new Map<number,SourceEntry>();
   for(const docs of lineages.values()){
-    for(const doc of selectWebsiteLineage(plan,docs,direct)){
+    for(const doc of selectWebsiteLineage(plan,docs)){
       const {selection}=doc;
       decisions.set(doc.id,doc);
       const key=String(doc.form??'UNAVAILABLE');
@@ -117,12 +113,23 @@ function recordLineages(plan:WebsiteStationPlan,lineages:Map<number,Document[]>,
   return decisions;
 }
 
+type HistoricalRead=Awaited<ReturnType<typeof readHistoricalDocuments>>;
+export type FactoryWebsiteSource={
+  report:{
+    status:HistoricalRead['status'];stage:HistoricalRead['failedStep'];error:string|null;
+    identityVerified:boolean;snapshot:NonNullable<HistoricalRead['snapshot']>|null;
+    rollback:HistoricalRead['rollback'];close:HistoricalRead['close'];
+    elapsedMs:number;workingBytesEstimated:number;stations:ReturnType<typeof coverage>[];
+  };
+  tables:Map<string,Map<number,SourceEntry>>;
+};
+
 export async function readFactoryForWebsite(config:DatabaseConfig,plan:Parameters<typeof readHistoricalDocuments>[1],
-  inventory:Parameters<typeof readHistoricalDocuments>[2],plans:WebsiteStationPlan[]):ReturnType<typeof readCentralForWebsite>{
+  inventory:Parameters<typeof readHistoricalDocuments>[2],plans:WebsiteStationPlan[]):Promise<FactoryWebsiteSource>{
   const read=await readHistoricalDocuments(config,plan,inventory,true);
   const tables=new Map<string,Map<number,SourceEntry>>();
   const stations=plans.map(coverage);
-  const report={status:read.status,stage:read.failedStep,activeStation:null as string|null,error:read.error??null,
+  const report={status:read.status,stage:read.failedStep,error:read.error??null,
     identityVerified:read.identityVerified,snapshot:read.snapshot??null,rollback:read.rollback,close:read.close,
     elapsedMs:read.elapsedMs,workingBytesEstimated:read.workingBytesEstimated,stations};
   if(read.status!=='COMPLETE')return {report,tables};
@@ -149,98 +156,12 @@ export async function readFactoryForWebsite(config:DatabaseConfig,plan:Parameter
       }
       requireWebsite(lineage.size===Number(progress.rowsRead),'DIRECT_FACTORY_LINEAGE_COUNT_MISMATCH');
       totals.rows=Number(progress.rowsRead)+originals.size;
-      tables.set(destination.table,recordLineages(destination,lineage,totals,true));
+      tables.set(destination.table,recordLineages(destination,lineage,totals));
       totals.endOfStream=true;
     }
   }catch(error){
     report.status='BLOCKED';
     report.error=websiteSyncError(error);
   }
-  return {report,tables};
-}
-
-export async function readCentralForWebsite(config:DatabaseConfig,plans:WebsiteStationPlan[],
-  createClient=createReadOnlyClient){
-  const start=performance.now();
-  const report={status:'BLOCKED',stage:'central-connect',activeStation:null as string|null,error:null as string|null,
-    identityVerified:false,snapshot:null as {startedAt:string;sha256:string;isolation:string}|null,
-    rollback:'NOT_STARTED' as Cleanup,close:'NOT_STARTED' as Cleanup,elapsedMs:0,workingBytesEstimated:0,
-    stations:plans.map(coverage)};
-  const tables=new Map<string,Map<number,SourceEntry>>();
-  let session:WebsiteSqlClient|undefined,began=false;
-  try{
-    requireWebsite(config.target==='central'&&config.database==='data_center','SYNC2_CENTRAL_TARGET_MISMATCH');
-    const transport=selectPostgresTransport('central',config.host);
-    session=createClient(config,transport);
-    const sql=openBoundedWebsiteSql(session,start);
-    await session.connect();
-    began=true;
-    requireWebsite((await sql.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')).command==='BEGIN','SYNC2_CENTRAL_BEGIN_FAILED');
-    requireWebsite(verifyProbe(await sql.query(probeSql),config,transport)==='OK','SYNC2_CENTRAL_IDENTITY_MISMATCH');
-    report.identityVerified=true;
-    await sql.query('SET LOCAL search_path = pg_catalog');
-    await sql.query('SET LOCAL row_security = off');
-    await sql.query("SET LOCAL DateStyle TO 'ISO, YMD'");
-    const {rows:[snapshot]}=await sql.query(`SELECT transaction_timestamp()::text AS "startedAt",txid_current_snapshot()::text AS snapshot,
-      current_setting('transaction_isolation') AS isolation`);
-    requireWebsite(snapshot?.startedAt&&snapshot.snapshot&&snapshot.isolation==='repeatable read','SYNC2_CENTRAL_SNAPSHOT_UNCONFIRMED');
-    report.snapshot={startedAt:snapshot.startedAt,sha256:createHash('sha256').update(snapshot.snapshot).digest('hex'),isolation:snapshot.isolation};
-    for(const [i,plan] of plans.entries()){
-      const totals=report.stations[i];
-      report.stage='central-catalog';
-      report.activeStation=plan.station;
-      await sql.query('LOCK TABLE ONLY '+plan.relation+' IN ACCESS SHARE MODE');
-      const {rows:[entry]}=await sql.query(entrySql,[plan.table]);
-      requireWebsite(entry?.compatible===true,'SYNC2_CENTRAL_RELATION_MISMATCH');
-      const {rows:columns}=await sql.query(columnsSql,[entry.oid]);
-      const {rows:keys}=await sql.query(keySql,[entry.oid]);
-      requireWebsite(keys.length===1&&isStationPrimaryKey(keys[0]),'SYNC2_CENTRAL_PRIMARY_KEY_MISMATCH');
-      const names=[...new Set([...plan.columns.map(column=>column.name),...websiteProvenance])];
-      if(plan.columns.length===plan.sourceColumns.length)
-        requireWebsite(columns.length===names.length,'SYNC2_CENTRAL_COLUMNS_MISMATCH');
-      requireWebsite(names.every(name=>{
-        const actual=columns.find(column=>column.name===name),expected=plan.sourceColumns.find(column=>column.name===name);
-        return actual&&expected&&actual.type===expected.type&&actual.nullable===expected.nullable&&actual.hasValueRule===false;
-      }),'SYNC2_CENTRAL_COLUMNS_MISMATCH');
-      const {rows:[expected]}=await sql.query('SELECT count(*)::text AS count FROM ONLY '+plan.relation);
-      const lineages=new Map<number,Document[]>();
-      report.stage='central-full-read';
-      totals.rows=await streamWebsiteSql(sql,names.map(quoteWebsite).join(', '),plan.relation,rows=>{
-        for(const incoming of rows){
-          const id=websiteRowKey(incoming[0]);
-          const [form,original,deleted,editStatus]=websiteProvenance.map(name=>incoming[names.indexOf(name)]);
-          const row=incoming.slice(0,plan.columns.length);
-          report.workingBytesEstimated+=128+incoming.reduce((n,value)=>n+16+2*(value?.length??0),0);
-          requireWebsite(report.workingBytesEstimated<=memoryBudgetBytes,'SYNC2_MEMORY_BUDGET');
-          const origin=original===null||original==='0'?id:websiteRowKey(original);
-          const docs=lineages.get(origin)??[];
-          docs.push({id,original:origin,registered:row[plan.registered],updated:row[plan.updated],row,
-            form:form===null?null:websiteRowKey(form),deleted,editStatus});
-          lineages.set(origin,docs);
-        }
-      },names);
-      requireWebsite(expected?.count===String(totals.rows),'SYNC2_CENTRAL_COUNT_MISMATCH');
-      totals.endOfStream=true;
-      tables.set(plan.table,recordLineages(plan,lineages,totals));
-    }
-    sql.check();
-    report.activeStation=null;
-    report.stage='complete';
-    report.status='COMPLETE';
-  }catch(error){report.error=websiteSyncError(error);}
-  finally{
-    if(session){
-      if(began){
-        report.rollback='UNCONFIRMED';
-        try{if((await session.query('ROLLBACK')).command==='ROLLBACK')report.rollback='CONFIRMED';}catch{/* Preserve actual cleanup state. */}
-      }
-      report.close='UNCONFIRMED';
-      try{await session.end();report.close='CONFIRMED';}catch{/* Preserve actual cleanup state. */}
-    }
-  }
-  if(report.rollback!=='CONFIRMED'||report.close!=='CONFIRMED'){
-    report.status='BLOCKED';report.error??='SYNC2_CENTRAL_CLEANUP_UNCONFIRMED';
-  }
-  report.elapsedMs=Math.round(performance.now()-start);
   return {report,tables};
 }

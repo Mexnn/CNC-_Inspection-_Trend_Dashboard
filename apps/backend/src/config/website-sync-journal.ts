@@ -4,12 +4,11 @@ import {dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import type {DatabaseConfig} from '../../../../config/database-config.mjs';
 
-export const factorySyncPendingFile=fileURLToPath(new URL('../../../../.secrets/factory-sync-pending.json',import.meta.url));
 export const websiteSyncPendingFile=fileURLToPath(new URL('../../../../.secrets/website-sync-pending.json',import.meta.url));
 type Query=(sql:string,values:unknown[])=>Promise<{rows:Record<string,unknown>[]}>;
 
 // Persist only transaction metadata so a restarted process can resolve an interrupted COMMIT before writing again.
-export function openSyncCommitJournal(config:DatabaseConfig,path=factorySyncPendingFile){
+export function openSyncCommitJournal(config:DatabaseConfig,path=websiteSyncPendingFile){
   const target=createHash('sha256').update(JSON.stringify([config.host,config.port,config.database,config.login])).digest('hex');
   const clear=()=>unlinkSync(path);
   return {

@@ -7,7 +7,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 const code=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..');
-const files=['config/central-config.mjs','config/central-config.d.mts','config/database-config.mjs','config/launcher.mjs',
+const files=['config/managed-config.mjs','config/managed-config.d.mts','config/database-config.mjs','config/launcher.mjs',
  'apps/backend/package.json','apps/backend/scripts/local-config.mjs','apps/backend/src/config/config.ts',
  'apps/backend/src/config/bind-host.ts','apps/backend/src/config/load-env.ts','apps/backend/src/config/website-startup.ts',
  'apps/backend/src/config/postgres-connection.ts',
@@ -46,7 +46,7 @@ test('canonical single-account actual CLI A to B, no provider, no real pg or ser
  return {rows:[]};}
  async end(){assert.equal(this.calls.at(-1),'ROLLBACK');writeFileSync(${JSON.stringify(trace)},JSON.stringify({port:this.o.port,readOnly:this.calls.includes('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'),rolledBack:true,closed:true,calls:this.calls.length}));}
  }`);
- const {enrollConfiguration,approveWebsiteTarget,statePathFor}=await import(pathToFileURL(join(root,'config/central-config.mjs')).href);
+ const {enrollConfiguration,approveWebsiteTarget,statePathFor}=await import(pathToFileURL(join(root,'config/managed-config.mjs')).href);
  const {writePrivateFile}=await import(pathToFileURL(join(root,'apps/backend/scripts/local-config.mjs')).href);
  const passwordFile=join(scratch,'fixture-web-login.txt');writePrivateFile(passwordFile,'fixture-web-login');
  const base={WEBSITE_DB_HOST:'127.0.0.1',WEBSITE_DB_PORT:'60451',WEBSITE_DB_NAME:'sec521_a',WEBSITE_DB_USER:'cnc_mock_admin',

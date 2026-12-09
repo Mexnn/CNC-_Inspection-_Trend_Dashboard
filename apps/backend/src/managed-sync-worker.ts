@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { sync1WorkBudgetMs } from './config/factory-latest-read.js';
+import { factorySyncWorkBudgetMs } from './config/factory-latest-read.js';
 import type { SyncCommand, SyncCommandResult, SyncControlStatus, SyncHistory } from './config/sync-pipeline.js';
 
 export type SyncSnapshot = { status: SyncControlStatus; history: SyncHistory };
@@ -11,7 +11,7 @@ export type SyncWorkerUpdate = { kind: 'snapshot'; snapshot: SyncSnapshot }
 export type SyncWorkerRequest = { kind: 'shutdown' } | { kind: 'command'; id: string; command: SyncCommand };
 const restartDelays = [1_000, 2_000, 4_000, 8_000, 16_000];
 // Separate budgets cover Website preflight, Factory read, Website write, and persisted readback.
-const shutdownBudgetMs = 4 * sync1WorkBudgetMs + 30_000;
+const shutdownBudgetMs = 4 * factorySyncWorkBudgetMs + 30_000;
 const entry = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './sync-worker.ts' : './sync-worker.js', import.meta.url));
 
 export function createManagedSyncWorker(options: { fingerprint: string; enabled: boolean;

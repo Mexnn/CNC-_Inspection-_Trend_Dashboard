@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {canonicalLegacyValue,selectHistoricalWinner} from '../../src/config/factory-historical-read.js';
 
-test('preserves historical decimals, date and text in the Central representation',()=>{
+test('preserves historical decimals, date and text in the Website representation',()=>{
   assert.equal(canonicalLegacyValue('n',' -001234567.12345678900 '),'-1234567.1234567890');
   assert.equal(canonicalLegacyValue('n','-.0000'),'0.0000000000');
   assert.equal(canonicalLegacyValue('n',' '),null);
