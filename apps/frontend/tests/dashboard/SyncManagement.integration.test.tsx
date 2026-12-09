@@ -22,7 +22,7 @@ const history = async () => ({ items: [], page: 1, pageSize: 8, total: 0, audit:
 beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
 afterEach(() => vi.unstubAllGlobals());
 
-test('paginates history eight at a time and hides stale rows while the next page loads', async () => {
+test('paginates history eight at a time and reserves space during loading and on the short last page', async () => {
   const runs: SyncRun[] = Array.from({ length: 17 }, (_, index) => ({
     id: `run-${index}`, trigger: 'AUTO', actor: null, phase: 'DONE', outcome: 'COMPLETE',
     startedAt: '2026-12-07T06:00:00.000Z', endedAt: '2026-12-07T06:01:00.000Z',
@@ -37,14 +37,19 @@ test('paginates history eight at a time and hides stale rows while the next page
     }),
   };
   const view = await mountOffControl(service);
+  const body = view.host.querySelector<HTMLElement>('.sync-history-body')!;
+  Object.defineProperty(body, 'offsetHeight', { value: 512 });
   const nav = () => view.host.querySelector<HTMLElement>('[aria-label="หน้าประวัติการซิงก์"]')!;
   const button = (label: string) => [...nav().querySelectorAll('button')].find(item => item.textContent?.includes(label))!;
   try {
     expect(view.host.querySelectorAll('.sync-history li')).toHaveLength(8);
     expect(view.host.textContent).toContain('แสดง 1–8 จากทั้งหมด 17 รายการ');
     expect(button('ก่อนหน้า').disabled).toBe(true);
+    await act(async () => nav().querySelector<HTMLButtonElement>('[aria-label="หน้าที่ 1"]')!.click());
+    expect(service.history).toHaveBeenCalledTimes(1);
     await act(async () => button('ถัดไป').click());
     expect(view.host.querySelectorAll('.sync-history li')).toHaveLength(0);
+    expect(body.style.minHeight).toBe('512px');
     expect(view.host.textContent).toContain('กำลังโหลดประวัติการซิงก์');
     expect(button('ถัดไป').disabled).toBe(true);
     await act(async () => release());
@@ -53,6 +58,7 @@ test('paginates history eight at a time and hides stale rows while the next page
     expect(nav().querySelector('[aria-current="page"]')?.textContent).toBe('2');
     await act(async () => button('ถัดไป').click());
     expect(view.host.querySelectorAll('.sync-history li')).toHaveLength(1);
+    expect(body.style.minHeight).toBe('512px');
     expect(view.host.textContent).toContain('แสดง 17–17 จากทั้งหมด 17 รายการ');
     expect(button('ถัดไป').disabled).toBe(true);
     await act(async () => view.host.querySelector<HTMLButtonElement>('.sync-history button')!.click());

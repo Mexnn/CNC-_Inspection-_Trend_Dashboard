@@ -34,6 +34,7 @@
 .sync-settings-audit { padding-top: 12px; font-size: .88rem; }
 .sync-settings-audit summary { cursor: pointer; color: #175b98; }
 .sync-settings-audit li { margin-block: 6px; }
+.sync-history-body { display: flow-root; }
 .sync-history { list-style: none; margin: 12px 0; padding: 0; }
 .sync-history li { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; border-top: 1px solid #e7eef5; padding: 8px 0; font-size: .88rem; }
 .sync-history button[aria-pressed="true"] { background: #e8f2fc; border-color: #7da9d3; }

@@ -70,6 +70,8 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
   const [status, setStatus] = useState<SyncControlStatus | null>(null);
   const [history, setHistory] = useState<RunHistory | null>(null);
   const [page, setPage] = useState(1);
+  const [historyMinHeight, setHistoryMinHeight] = useState(0);
+  const historyBody = useRef<HTMLDivElement>(null);
   const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState<SyncRun | null>(null);
   const [loading, setLoading] = useState(true);
@@ -166,7 +168,10 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
   const pageNumbers = Array.from({ length: totalPages }, (_, index) => index + 1)
     .filter(item => item === 1 || item === totalPages || Math.abs(item - page) <= 1);
   function changeHistoryPage(next: number) {
-    setLoading(true);
+    if (next === page) return;
+    // Keep the pager in place while loading and when the last page has fewer rows.
+    const height = historyBody.current?.offsetHeight ?? 0;
+    setHistoryMinHeight(height);
     setPollError('');
     setPage(next);
   }
@@ -221,7 +226,8 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
       <div className="sync-heading"><div><h2 id="sync-history-title">ประวัติการซิงก์</h2>
         <p className="muted">แสดงหน้าละ 8 รายการ · เลือกเวลาเพื่อดูรายละเอียด</p>
       </div><span className="muted">เวลา Asia/Bangkok</span></div>
-      <div aria-busy={historyBusy}>
+      <div className="sync-history-body" ref={historyBody} aria-busy={historyBusy}
+        style={totalPages > 1 && historyMinHeight ? { minHeight: historyMinHeight } : undefined}>
       {historyPending ? <p className="sync-history-message" role="status">{pollError ? 'โหลดประวัติไม่สำเร็จ กำลังลองใหม่อีกครั้ง' : 'กำลังโหลดประวัติการซิงก์…'}</p>
         : !history?.items.length ? <p className="sync-history-message">ยังไม่มีประวัติการซิงก์</p>
         : <ul className="sync-history">{history.items.map(item => <li key={item.id}>
