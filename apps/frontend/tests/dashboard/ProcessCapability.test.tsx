@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { analyzeDistribution, formatMeasurement } from '../../src/features/process-capability/distribution-math';
-import { smoothDensityPath } from '../../src/features/process-capability/distribution-path';
 import type { MeasurementSample } from '../../src/features/process-capability/distribution-types';
 import { DistributionCurve } from '../../src/features/process-capability/DistributionCurve';
 import { DistributionPage } from '../../src/features/process-capability/DistributionPage';
@@ -69,7 +68,8 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     const html = render(data);
     expect(html).toContain('ไม่พบฝั่งเด่นชัด');
     expect(html).toContain('class="pc-spec-line"');
-    expect(html).toContain('class="pc-direction-wave"');
+    expect(html).not.toContain('class="pc-direction-wave"');
+    expect(html).toContain('ไม่พบฝั่งเด่นชัด จึงไม่แสดงรูปคลื่น');
     expect(html).not.toContain('data-direction=');
   });
 
@@ -102,9 +102,8 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(html).toContain('ต่ำกว่า MIN (NG)</dt><dd data-count="1">');
     expect(html).toContain('สูงกว่า MAX (NG)</dt><dd data-count="1">');
     expect(html).not.toMatch(/-15\.000|20\.000/);
-    expect(html).toContain('data-offscreen-left="1" data-offscreen-right="1"');
-    expect(html).toContain('นอกพื้นที่กราฟที่ล็อกไว้: ซ้าย 1 คัน · ขวา 1 คัน');
-    expect(html).toContain('class="pc-direction-wave"');
+    expect(html).not.toContain('class="pc-direction-wave"');
+    expect(html).toContain('ผลตรวจจาก SQL · OK 28 · NG 2');
   });
 
   const invalidInputs = [{ actual: null }, { actual: 'NaN' }, { actual: 'Infinity' }, { actual: 'oops' }, { actual: '' },
@@ -119,7 +118,7 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     const html = render(data);
     expect(html).toContain('รถที่เลือก 30/30 คัน · ใช้วิเคราะห์ 29/30 คัน · ข้อมูลไม่ครบ');
     expect(html).toContain('ผลเบื้องต้น');
-    expect(html).toContain('class="pc-density-point"');
+    expect(html).toContain('class="pc-direction-wave"');
     expect(html).not.toContain('data-direction="min"');
   });
 
@@ -180,19 +179,19 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(render(data)).toContain('Actual เทียบ MIN/MAX ขัดกับผลตรวจจาก SQL 2 คัน');
   });
 
-  it('shows a point for single or constant measurements and no wave for empty data', () => {
+  it('shows a symbolic mountain for single or constant measurements and no wave for empty data', () => {
     for (const n of [1, 9, 30]) {
       const data = rows(repeat(n, 5));
       expect(analyze(data).direction?.leader).toBe('middle');
-      expect(render(data)).toContain('class="pc-density-point"');
-      expect(render(data)).not.toContain('class="pc-direction-wave"');
+      expect(render(data)).toContain('class="pc-direction-wave"');
+      expect(render(data)).not.toContain('class="pc-density-point"');
     }
     expect(analyze([])).toMatchObject({ issue: 'empty', selected: 0, complete: false, specification: null });
     expect(render([])).not.toContain('class="pc-direction-wave"');
     expect(render(rows([5]))).toContain('รถที่เลือก 1/30 คัน · ใช้วิเคราะห์ 1/30 คัน · ข้อมูลไม่ครบ');
   });
 
-  it('keeps guides fixed while the actual wave changes across directions, extreme actuals and specs', () => {
+  it('keeps guides and mountain geometry fixed across directions, extreme actuals and specs', () => {
     const charts = [
       rows([...repeat(15, 1), ...repeat(15, 2)]), rows([...repeat(15, 4), ...repeat(15, 5)]), rows([...repeat(15, 7), ...repeat(15, 8)]),
       rows([...repeat(12, -1e308), ...repeat(10, 4), ...repeat(8, 1e308)]),
@@ -202,24 +201,25 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     const [min, max] = guides[0].map(match => Number(match[1]));
     expect(min).toBeLessThan(max);
     for (const pair of guides) expect(pair.map(match => match.slice(1))).toEqual([[String(min), String(min)], [String(max), String(max)]]);
-    const waves = charts.map(html => html.match(/class="pc-direction-wave" d="([^"]+)"/)?.[1]);
-    expect(waves.every(Boolean)).toBe(true);
-    expect(new Set(waves.slice(0, 4)).size).toBe(4);
-    expect(waves.every(wave => wave && !/NaN|Infinity/.test(wave))).toBe(true);
-    expect(waves[0]).toEqual(waves[4]);
+    const waves = charts.map(html => html.match(/class="pc-direction-wave" d="([^"]+)" transform="translate\(([^ )]+) 0\)"/));
+    expect(waves.every(wave => wave && wave[1] === waves[0]![1])).toBe(true);
+    expect(waves[0]?.[1]).toContain(' C');
+    [1, 3, 5, 1, 1].forEach((sixth, index) => {
+      expect(Number(waves[index]?.[2])).toBeCloseTo(min + (max - min) * sixth / 6);
+    });
     expect(charts.map(html => html.match(/data-direction="([^"]+)"/)?.[1])).toEqual(['min', 'middle', 'max', 'min', 'min']);
     expect(charts[4]).toContain('>239.000</text>');
   });
 
-  it('shows only two spec numbers aligned under their guides with an accessible actual-data chart', () => {
+  it('shows only two spec numbers aligned under their guides with an accessible symbolic chart', () => {
     const html = render(rows([...repeat(12, 1), ...repeat(10, 4), ...repeat(7, 8), 9.1]));
-    expect(html).toMatch(/role="img" aria-label="ความหนาแน่นเชิงพรรณนาจากค่าตรวจวัดจริง X, MIN 0\.000, MAX 9\.000 mm, N 30"/);
+    expect(html).toMatch(/role="img" aria-label="กราฟแสดงทิศทางการกระจาย \(เชิงสัญลักษณ์\) X, MIN 0\.000, MAX 9\.000 mm, N 30"/);
     const guides = [...html.matchAll(/class="pc-spec-line" data-ref="([^"]+)" x1="([^"]+)"/g)];
     expect(guides.map(match => match[1])).toEqual(['MIN', 'MAX']);
     const numbers = [...html.matchAll(/<text[^>]*x="([^"]+)"[^>]*>(-?\d+\.\d+)<\/text>/g)];
     expect(numbers.map(match => match.slice(1))).toEqual([[guides[0][2], '0.000'], [guides[1][2], '9.000']]);
     expect(html).toContain('12 คัน <span>(40%)</span>');
-    expect(html).not.toMatch(/<rect|clipPath|mean|target|normal fit|histogram|เชิงสัญลักษณ์|แนะนำ/i);
+    expect(html).not.toMatch(/<rect|clipPath|mean|target|normal fit|histogram|ความหนาแน่น|แนะนำ/i);
   });
 
   it('moves peaks inside the same winning third and adapts width to actual spread', () => {
@@ -241,14 +241,14 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(halfWidth(wide)).toBeGreaterThan(halfWidth(left) * 5);
   });
 
-  it('keeps tied actual clusters visible with a valley, not a fabricated centered wave', () => {
+  it('preserves underlying tied distribution math but shows no misleading symbolic wave', () => {
     const result = analyze(rows([...repeat(15, 1), ...repeat(15, 8)]));
     expect(result.direction?.leader).toBe('tie');
     const plot = result.plot;
     if (plot?.kind !== 'density') throw new Error('Expected density');
     const mid = plot.points.reduce((best, point) => Math.abs(point.x - 0.5) < Math.abs(best.x - 0.5) ? point : best);
     expect(mid.y).toBeLessThan(0.8);
-    expect(render(rows([...repeat(15, 1), ...repeat(15, 8)]))).toContain('class="pc-direction-wave"');
+    expect(render(rows([...repeat(15, 1), ...repeat(15, 8)]))).not.toContain('class="pc-direction-wave"');
   });
 
   it('does not scale a far-away tail into a fake peak and counts all offscreen actuals', () => {
@@ -259,7 +259,8 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     if (plot?.kind !== 'density') throw new Error('Expected density');
     expect(plot.outsideRight).toBe(30);
     expect(Math.max(...plot.points.map(point => point.y))).toBeLessThan(0.001);
-    expect(render(rows(repeat(30, 100)))).not.toContain('class="pc-density-point"');
+    expect(render(rows(repeat(30, 100)))).toContain('class="pc-direction-wave"');
+    expect(render(rows(repeat(30, 100)))).toContain('ผลตรวจจาก SQL · OK 0 · NG 30');
   });
 
   it('keeps exact narrow differences despite large shared nominals', () => {
@@ -269,41 +270,27 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
   });
 
 
-  it('renders rounded cubic mountain segments without moving the original plotted samples or adding extrema', () => {
-    const points = [{ x: 0, y: 100 }, { x: 12, y: 60 }, { x: 40, y: 20 }, { x: 52, y: 45 }, { x: 90, y: 100 }];
-    const path = smoothDensityPath(points);
-    expect(path).toMatch(/^M0\.000000 100\.000000 C/);
-    const segments = [...path.matchAll(/C([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)/g)];
-    expect(segments).toHaveLength(points.length - 1);
-    segments.forEach((segment, i) => {
-      const [x1, y1, x2, y2, x, y] = segment.slice(1).map(Number);
-      const a = points[i], b = points[i + 1];
-      expect([x, y]).toEqual([b.x, b.y]);
-      expect(x1).toBeGreaterThanOrEqual(a.x);
-      expect(x2).toBeLessThanOrEqual(b.x);
-      expect(x1).toBeLessThanOrEqual(x2);
-      for (const control of [y1, y2]) {
-        expect(control).toBeGreaterThanOrEqual(Math.min(a.y, b.y));
-        expect(control).toBeLessThanOrEqual(Math.max(a.y, b.y));
-      }
-      if (b.y < a.y) expect(y1).toBeGreaterThanOrEqual(y2);
-      else expect(y1).toBeLessThanOrEqual(y2);
-    });
-    // Both slopes are horizontal at the actual peak.
-    expect(Number(segments[1][4])).toBe(20);
-    expect(Number(segments[2][2])).toBe(20);
-    const html = render(rows([...repeat(15, 2), ...repeat(15, 3)]));
-    expect(html.match(/class="pc-direction-wave" d="([^"]+)"/)?.[1]).toContain(' C');
+  it('uses exactly the same mountain for different Actuals with the same direction', () => {
+    const wave = (values: number[]) => render(rows(values)).match(/class="pc-direction-wave"[^>]+/)?.[0];
+    const left = wave([...repeat(15, 0.2), ...repeat(15, 0.4)]);
+    const nearBoundary = wave([...repeat(15, 2.5), ...repeat(15, 2.7)]);
+    expect(left).toBeDefined();
+    expect(nearBoundary).toEqual(left);
   });
 
-  it('retains subpixel peaks and real multiple valleys instead of replacing them with a fixed bell', () => {
-    const points = [{ x: 1, y: 100 }, { x: 1.00000001, y: 30 }, { x: 1.00000002, y: 100 },
-      { x: 10, y: 100 }, { x: 20, y: 40 }, { x: 30, y: 100 }];
-    const path = smoothDensityPath(points);
-    expect(path).toContain('L1.000000 30.000000 L1.000000 100.000000');
-    expect(path).toContain('20.000000 40.000000');
-    expect(path).not.toMatch(/NaN|Infinity/);
-    expect(smoothDensityPath([])).toBe('');
+  it('shows a neutral provisional direction for six actual vehicles without inventing 24 more', () => {
+    const data = rows([1, 2, 4, 4.5, 5, 8]);
+    const result = analyze(data);
+    expect(result.selected).toBe(6);
+    expect(result.valid).toBe(6);
+    expect(result.direction).toEqual({ min: 2, middle: 3, max: 1, leader: 'middle' });
+    const html = render(data);
+    expect(html).toContain('รถที่เลือก 6/30 คัน · ใช้วิเคราะห์ 6/30 คัน · ข้อมูลไม่ครบ');
+    expect(html).toContain('ผลเบื้องต้น · กระจายอยู่ช่วงกลาง');
+    expect(html).toContain('MIN 2/6 · กลาง 3/6 · MAX 1/6 คัน');
+    expect(html).toContain('class="pc-direction-wave"');
+    expect(html).toContain('transform="translate(235 0)"');
+    expect(html).not.toContain('data-direction=');
   });
 
   it('rounds displayed values to three places from the exact source decimals', () => {

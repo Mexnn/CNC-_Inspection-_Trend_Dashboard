@@ -113,7 +113,7 @@ it('keeps the same BOOM cohort when switching between mixed and matching axes', 
   const axis = [...host.querySelectorAll('button')].find(button=>button.textContent==='LH · Y')!;
   await act(async () => axis.click());
   expect(host.textContent).not.toContain('MIN/MAX หรือหน่วยต่างกัน');
-  expect(host.querySelector('.pc-density-point')).not.toBeNull();
+  expect(host.querySelector('.pc-direction-wave')).not.toBeNull();
   expect(host.querySelector('.chart-card')?.hasAttribute('data-direction')).toBe(false);
   expect(host.textContent).toContain('ผลเบื้องต้น');
   expect(host.textContent).toContain('ใช้วิเคราะห์ 2/30 คัน');

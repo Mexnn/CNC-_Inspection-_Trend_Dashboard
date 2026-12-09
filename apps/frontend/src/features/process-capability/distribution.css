@@ -29,8 +29,7 @@
 .pc-ref .pc-direction-chart{display:block;width:100%;height:auto}
 .pc-ref .pc-axis-line,.pc-ref .pc-direction-wave{stroke:var(--pc-wave-color);stroke-width:2.5;stroke-linecap:round;vector-effect:non-scaling-stroke}
 .pc-ref .pc-direction-wave{fill:none;stroke-linejoin:round}
-.pc-ref .pc-direction-area{fill:var(--pc-wave-fill);fill-opacity:.68;stroke:none}
-.pc-ref .pc-density-point{fill:var(--pc-wave-color);stroke:none}
+.pc-ref .pc-direction-area{fill:var(--pc-wave-fill);fill-opacity:.78;stroke:none}
 .pc-ref .pc-spec-line{stroke:#b44351;stroke-width:1.25;stroke-dasharray:5 4;vector-effect:non-scaling-stroke}
 .pc-ref .pc-guide-label{fill:#932d39;font-size:17px;font-weight:650}
 .pc-ref .pc-spec-value{fill:#1e3a55;font-size:17px;font-variant-numeric:tabular-nums}
