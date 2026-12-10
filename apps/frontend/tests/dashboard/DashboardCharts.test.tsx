@@ -4,9 +4,9 @@ import { MeasurementChart } from '../../src/features/dashboard/MeasurementChart'
 import { ChoiceChart } from '../../src/features/dashboard/ChoiceChart';
 import type { MeasurementItem } from '../../src/features/dashboard/dashboard-types';
 const item:MeasurementItem={ordinal:1,rep_top_id:'1',serial:'S1',registered_at_local:'2026-10-27T23:59:59',actual:'0.0000000000',min:'1.0000000000',max:'0.0000000000',std_text:'STD (0,+0.1)',outlier:null,spec_issue:'INVALID_BOUNDS'};
-it('shows three displayed decimal places without changing raw invalid-bounds provenance',()=>{
+it('shows three decimal places and retains the invalid-bounds outcome',()=>{
  const html=renderToStaticMarkup(<MeasurementChart items={[item]}/>);
- expect(html).toContain('title="0.0000000000">0.000</td>');expect(html).toContain('STD (0,+0.1)');expect(html).toContain('ขอบเขตไม่ถูกต้อง');expect(html).not.toContain('อยู่ในขอบเขต');
+ expect(html).toContain('title="0.000">0.000</td>');expect(html).toContain('STD (0,+0.1)');expect(html).toContain('ขอบเขตไม่ถูกต้อง');expect(html).not.toContain('อยู่ในขอบเขต');
 });
 it('shows a text outcome for outliers',()=>{
  const html=renderToStaticMarkup(<MeasurementChart items={[{...item,min:'0',max:'1',actual:'2',outlier:true,spec_issue:null}]}/>);
@@ -64,11 +64,11 @@ it('renders 15 choice records per page without a focused Recharts selection rect
  expect(html).toContain('aria-label="เลือกดู NG 10 คัน"');
  expect(html).not.toContain('recharts-wrapper');
 });
-it('displays the screenshot value, MIN and MAX to three decimals in the measurement table', () => {
+it('uses the displayed three-place values in Actual, MIN and MAX tooltips', () => {
  const html=renderToStaticMarkup(<MeasurementChart items={[{...item,actual:'85.0020',min:'12.33049',max:'85.3505',spec_issue:null,outlier:false}]} />);
- expect(html).toContain('title="85.0020">85.002</td>');
- expect(html).toContain('title="12.33049">12.330</td>');
- expect(html).toContain('title="85.3505">85.351</td>');
+ expect(html).toContain('title="85.002">85.002</td>');
+ expect(html).toContain('title="12.330">12.330</td>');
+ expect(html).toContain('title="85.351">85.351</td>');
  expect(html).toContain('STD (0,+0.1)');
 });
 it('shows only the source STD in the measurement table and omits the aggregate notice',()=>{
@@ -87,7 +87,7 @@ it('never replaces inspection measurements with presentation-only Outlier exampl
  expect(html).not.toContain('แสดงตัวอย่าง Outlier สำหรับนำเสนอ');
  expect(html).not.toContain('ปิดตัวอย่าง Outlier');
  expect(html).not.toContain('measurement-demo-toolbar');
- expect(html).toContain('title="0.5000000000">0.500</td>');
+ expect(html).toContain('title="0.500">0.500</td>');
  expect(html).toContain('อยู่ในขอบเขต');
 });
 
