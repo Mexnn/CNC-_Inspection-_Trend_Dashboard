@@ -1,8 +1,11 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { workerStopResult, type LifecycleSink } from './modules/system-log/durable-event.js';
 
-export function startManagedWorker(entry = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker.ts' : './worker.js', import.meta.url)), configFingerprint?: string) {
+export function startManagedWorker(entry = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker.ts' : './worker.js', import.meta.url)),
+  configFingerprint?: string, lifecycle?: LifecycleSink) {
   const events = new EventEmitter();
   let stopping = false;
   let running = true;
@@ -14,10 +17,22 @@ export function startManagedWorker(entry = fileURLToPath(new URL(import.meta.url
     stdio: managed ? ['ignore', 'inherit', 'inherit', 'ipc'] : 'inherit', windowsHide: true,
     env: configFingerprint ? { ...process.env, CNC_MANAGED_CONFIG_FINGERPRINT: configFingerprint } : process.env,
   });
-  child.on('message', message => { if (message === 'import-ready') ready = true; });
+  const instanceId = randomUUID();
+  let observedReady = false, cleanDrain = false;
+  child.on('message', message => {
+    if (message === 'import-drained') cleanDrain = true;
+    if (message !== 'import-ready') return;
+    ready = true;
+    if (observedReady) return;
+    observedReady = true;
+    lifecycle?.({ id: instanceId, occurredAt: new Date().toISOString(), action: 'WORKER_STARTED',
+      details: { component: 'import-worker', result: 'ready' } });
+  });
   child.on('disconnect', () => { ready = false; });
-  const drained = new Promise<void>(resolve => child.once('close', () => {
+  const drained = new Promise<void>(resolve => child.once('close', (code, signal) => {
     clearTimeout(stopTimer);
+    if (observedReady) lifecycle?.({ id: instanceId, occurredAt: new Date().toISOString(), action: 'WORKER_STOPPED',
+      details: { component: 'import-worker', result: workerStopResult(code, signal, cleanDrain), exitCode: code, signal } });
     resolve();
   }));
   child.once('error', () => {

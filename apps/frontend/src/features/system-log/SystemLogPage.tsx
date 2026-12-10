@@ -20,7 +20,7 @@ const outcomeNames: Record<Outcome, string> = {
   success: 'สำเร็จ', failure: 'ไม่สำเร็จ', partial: 'สำเร็จบางส่วน', progress: 'กำลังดำเนินการ',
   stopped: 'ยกเลิกหรือหยุด', unknown: 'ไม่ทราบผล', context: 'เหตุการณ์บริบท',
 };
-const sources = { activity: 'activity_logs', lifecycle: 'บันทึกการทำงานของบริการ', import: 'user_import_batches',
+const sources = { activity: 'activity_logs', archive: 'activity_logs · บันทึกถาวร', import: 'user_import_batches',
   run: 'ประวัติ Sync Worker', setting: 'บันทึกการตั้งค่าซิงค์', error: 'system_error_logs' };
 const all = { value: '', label: 'ทั้งหมด' };
 const outcomeOptions = [all, ...outcomes.map(value => ({ value, label: outcomeNames[value] }))];

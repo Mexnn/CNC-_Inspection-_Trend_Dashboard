@@ -3,10 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { factorySyncWorkBudgetMs } from './config/factory-latest-read.js';
 import type { SyncCommand, SyncCommandResult, SyncControlStatus, SyncHistory } from './config/sync-pipeline.js';
+import { workerStopResult, type LifecycleSink } from './modules/system-log/durable-event.js';
 
 export type SyncSnapshot = { status: SyncControlStatus; history: SyncHistory };
 export type SyncWorkerUpdate = { kind: 'snapshot'; snapshot: SyncSnapshot }
   | { kind: 'reply'; id: string; result: SyncCommandResult }
+  | { kind: 'drained' }
   | { kind: 'failed'; error: string };
 export type SyncWorkerRequest = { kind: 'shutdown' } | { kind: 'command'; id: string; command: SyncCommand };
 const restartDelays = [1_000, 2_000, 4_000, 8_000, 16_000];
@@ -14,7 +16,7 @@ const restartDelays = [1_000, 2_000, 4_000, 8_000, 16_000];
 const shutdownBudgetMs = 4 * factorySyncWorkBudgetMs + 30_000;
 const entry = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './sync-worker.ts' : './sync-worker.js', import.meta.url));
 
-export function createManagedSyncWorker(options: { fingerprint: string; enabled: boolean;
+export function createManagedSyncWorker(options: { fingerprint: string; enabled: boolean; lifecycle?: LifecycleSink;
   log?: (event: object) => void; entry?: string }) {
   let child: ChildProcess | undefined, restart: NodeJS.Timeout | undefined, stopping = false, started = false, failures = 0;
   let ready = false, last: SyncSnapshot | null = null, drained = Promise.resolve();
@@ -42,27 +44,38 @@ export function createManagedSyncWorker(options: { fingerprint: string; enabled:
       });
     } catch { scheduleRestart(); return; }
     child = instance;
+    const instanceId = randomUUID();
+    let observedReady = false, cleanDrain = false;
     let shutdownLimit: NodeJS.Timeout | undefined;
     const startupLimit = setTimeout(() => { if (!ready && child === instance) instance.kill(); }, 15_000);
     instance.on('message', (message: SyncWorkerUpdate) => {
-      if (instance !== child || !message || stopping) return;
+      if (instance !== child || !message) return;
+      if (message.kind === 'drained') cleanDrain = true;
+      if (stopping) return;
       if (message.kind === 'snapshot') {
         const wasReady = ready;
         ready = true;
         clearTimeout(startupLimit);
         last = message.snapshot;
+        if (!observedReady) {
+          observedReady = true;
+          options.lifecycle?.({ id: instanceId, occurredAt: new Date().toISOString(), action: 'WORKER_STARTED',
+            details: { component: 'sync-worker', result: 'ready' } });
+        }
         if (!wasReady) log({ event: 'sync_worker_ready', controlsEnabled: last.status.controlsEnabled });
       } else if (message.kind === 'reply') requests.get(message.id)?.(message.result);
       else if (message.kind === 'failed') log({ event: 'sync_worker_start_failed', error: message.error });
     });
     instance.on('error', () => { if (instance === child) { ready = false; failRequests(); } });
     instance.once('disconnect', () => { if (instance === child) { ready = false; failRequests(); } });
-    drained = new Promise<void>(resolve => instance.once('close', () => {
+    drained = new Promise<void>(resolve => instance.once('close', (code, signal) => {
       clearTimeout(startupLimit);
       clearTimeout(shutdownLimit);
       ready = false;
       child = undefined;
       failRequests();
+      if (observedReady) options.lifecycle?.({ id: instanceId, occurredAt: new Date().toISOString(), action: 'WORKER_STOPPED',
+        details: { component: 'sync-worker', result: workerStopResult(code, signal, cleanDrain), exitCode: code, signal } });
       resolve();
       scheduleRestart();
     }));

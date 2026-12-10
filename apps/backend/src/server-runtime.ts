@@ -34,6 +34,9 @@ import { syncManagementRouter } from './modules/sync-management-router.js';
 import { systemLogRouter } from './modules/system-log/router.js';
 import { createLogDatabase } from './modules/system-log/database.js';
 import { createSystemLogRepository } from './modules/system-log/repository.js';
+import { createDurableCapture } from './modules/system-log/durable-capture.js';
+import { createDurableStore } from './modules/system-log/durable-store.js';
+import type { LifecycleSink } from './modules/system-log/durable-event.js';
 
 let startupStep = 'configuration';
 async function main(env:Record<string,string|undefined>,config:RuntimeConfig,builtWeb:boolean,syncManagementEnabled:boolean) {
@@ -72,10 +75,16 @@ async function main(env:Record<string,string|undefined>,config:RuntimeConfig,bui
   const errors=createSystemErrorRepository(db);
   const systemHealth={...errors,overview:async()=>({...await errors.overview!(),
     ...(!syncManagementEnabled&&{factorySync:{source:'disabled' as const,stations:[]}})})};
+  const archive = createDurableCapture(createDurableStore(db));
+  let shutdownWorkerFault = false;
+  const workerLifecycle: LifecycleSink = event => {
+    if (stopping && event.action === 'WORKER_STOPPED' && event.details.result !== 'graceful') shutdownWorkerFault = true;
+    archive.capture(event);
+  };
   const fingerprint = runtimeFingerprint(env);
-  const syncWorker = createManagedSyncWorker({ fingerprint, enabled: syncManagementEnabled });
+  const syncWorker = createManagedSyncWorker({ fingerprint, enabled: syncManagementEnabled, lifecycle: workerLifecycle });
   const dashboardDatabase=createWebsiteDashboardReadDatabase((work,options)=>db.$transaction(work,options));
-  const log = createSystemLogRepository(createLogDatabase(dashboardDatabase), () => syncWorker.snapshot());
+  const log = createSystemLogRepository(createLogDatabase(dashboardDatabase), () => syncWorker.snapshot(), archive.status);
   const app = createApp([userImportRouter(config, auth.lookup, imports), syncManagementRouter(config, auth.lookup, syncWorker), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, dashboardDatabase, createWebsiteDashboardReadiness(dashboardDatabase)), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, systemHealth), systemLogRouter(config, auth.lookup, log), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, publicOrigin: config.origin, trustedProxyIps: config.trustedProxyIps, builtWebRoot: builtWebRoot });
   app.locals.systemIncidentWriter = incidentWriter;
   const healthId = randomUUID();
@@ -86,12 +95,18 @@ async function main(env:Record<string,string|undefined>,config:RuntimeConfig,bui
   startupStep = 'http-listener';
   // Backend is private; LAN browsers access it through the Frontend's same-origin /api proxy.
   let worker: ReturnType<typeof startManagedWorker> | undefined;
+  const instanceId = randomUUID();
+  let listenerReady = false, ownershipLost = false;
   const server = app.listen(config.port, config.apiBindHost, () => {
     if(stopping)return;
     try { apiLock.assertAlive(); }
     catch { process.exitCode = 1; shutdown(); return; }
+    listenerReady = true;
+    archive.capture({ id: instanceId, occurredAt: new Date().toISOString(), action: 'SERVICE_STARTED',
+      details: { component: 'backend', result: 'ready' } });
+    archive.start();
     process.stdout.write(`Backend listening on port ${config.port}\n`);
-    try { worker = startManagedWorker(undefined, fingerprint); }
+    try { worker = startManagedWorker(undefined, fingerprint, workerLifecycle); }
     catch {
       void incidentWriter({source:'worker',severity:'critical',errorCode:'IMPORT_WORKER_START_FAILED'});
       process.stderr.write('User import worker could not start; user import confirmation is unavailable.\n');
@@ -106,8 +121,17 @@ async function main(env:Record<string,string|undefined>,config:RuntimeConfig,bui
     if(stopped)return stopped;
     stopping=true;
     stopIncidentRecovery();
-    const listening = new Promise<void>(resolve => server.close(() => resolve()));
-    stopped = Promise.allSettled([listening, syncWorker.stop(), worker?.stop()]).then(() => apiLock.close()).finally(() => db.$disconnect())
+    const listening = new Promise<boolean>(resolve => server.close(error => resolve(!error)));
+    stopped = Promise.allSettled([listening, syncWorker.stop(), worker?.stop()]).then(async results => {
+      try {
+        await apiLock.close();
+        if (listenerReady) archive.capture({ id: instanceId, occurredAt: new Date().toISOString(), action: 'SERVICE_STOPPED',
+          details: { component: 'backend', result: !ownershipLost && !shutdownWorkerFault && results[0].status === 'fulfilled' && results[0].value &&
+            results.every(result => result.status === 'fulfilled') ? 'graceful' : 'failed' } });
+      } finally {
+        await archive.stop();
+      }
+    }).finally(() => db.$disconnect())
       .catch(() => { process.exitCode = 1; }).finally(() => {
         resolveFinished();
         if(process.connected)process.disconnect?.();
@@ -115,6 +139,7 @@ async function main(env:Record<string,string|undefined>,config:RuntimeConfig,bui
     return stopped;
   };
   apiLock.onLost(() => {
+    ownershipLost = true;
     void incidentWriter({source:'backend',severity:'critical',errorCode:'API_PROCESS_LOCK_LOST'});
     process.stderr.write('API process lock lost; stopping.\n');
     process.exitCode = 1;

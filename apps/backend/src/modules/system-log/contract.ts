@@ -2,7 +2,7 @@ import type { ErrorRecord } from '../system-errors/repository.js';
 
 export const categories = ['auth', 'users', 'imports', 'sync', 'system', 'errors'] as const;
 export const outcomes = ['success', 'failure', 'partial', 'progress', 'stopped', 'unknown', 'context'] as const;
-export const sources = ['activity', 'import', 'run', 'setting', 'lifecycle', 'error'] as const;
+export const sources = ['activity', 'import', 'run', 'setting', 'archive', 'error'] as const;
 export const pageSize = 15;
 
 export type Category = typeof categories[number];

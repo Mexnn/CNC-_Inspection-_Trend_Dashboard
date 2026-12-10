@@ -1,24 +1,22 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { SyncSnapshot } from '../../managed-sync-worker.js';
-import { actorText, pageSize, sources, type Actor, type Category, type Coverage, type Event, type EventDetail,
-  type EventPage, type Filters, type Outcome, type Source } from './contract.js';
+import { actorText, pageSize, sources, type Category, type Coverage, type Event, type EventDetail,
+  type EventPage, type Filters, type Source } from './contract.js';
 import { bangkokEnd, bangkokStart, databaseId, namedActor, type createLogDatabase, type DatabaseSource, type Position } from './database.js';
+import { canonicalTimestamp, eventUuid } from './durable-event.js';
+import { projectRun, projectSetting, systemActor } from './sync-event-detail.js';
 
 const lifetime = 15 * 60_000;
 const maxSnapshots = 32;
 const unfinishedLimit = 100;
-const databaseSources = ['activity', 'import', 'error'] as const;
+const databaseSources = ['activity', 'import', 'error', 'archive'] as const;
 const suppliedCategories = {
-  activity: ['auth', 'users'], import: ['imports'], error: ['errors'],
+  activity: ['auth', 'users'], import: ['imports'], error: ['errors'], archive: ['system', 'sync'],
 } satisfies Record<DatabaseSource, Category[]>;
-const system: Actor = { kind: 'system', id: null, displayName: null };
-const runOutcomes: Record<SyncSnapshot['history']['runs'][number]['outcome'], Outcome> = {
-  RUNNING: 'progress', COMPLETE: 'success', FAILED: 'failure', PARTIAL: 'partial', BUSY: 'stopped', INTERRUPTED: 'stopped',
-};
 const baseCoverage: Coverage[] = [
   { category: 'auth', state: 'partial', reason: 'การเข้าสู่ระบบที่ไม่สำเร็จบางกรณีอาจไม่มีบันทึกหรือข้อมูลผู้ดำเนินการ' },
-  { category: 'system', state: 'partial', reason: 'ยังไม่มีบันทึกการเริ่มและหยุดบริการแบบถาวรที่ใช้แสดงย้อนหลังได้' },
-  { category: 'sync', state: 'partial', reason: 'แสดงประวัติที่ยังเก็บอยู่ใน Sync Worker รอบและการตั้งค่าที่หมุนออกแล้วอาจไม่พร้อมให้ดู' },
+  { category: 'system', state: 'partial', reason: 'แสดงการเริ่มและหยุดบริการที่ตรวจยืนยันได้ตั้งแต่เปิดการบันทึก เครื่องดับอาจไม่มีเหตุการณ์หยุด' },
+  { category: 'sync', state: 'partial', reason: 'รวมประวัติที่บันทึกถาวรและประวัติจาก Sync Worker รายการที่หมุนออกก่อนเริ่มบันทึกหรือระหว่างขัดข้องอาจขาดหาย' },
   { category: 'errors', state: 'partial', reason: 'แสดงเหตุการณ์ที่บันทึกแล้ว สถานะการแก้ไขย้อนหลังอาจไม่มีข้อมูล' },
 ];
 type Entry = { position: Position; detail: EventDetail };
@@ -30,12 +28,17 @@ type Snapshot = {
 type Cursor = { snapshot: string; position: Position };
 const uuidPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 const settingPattern = /^[\da-f]{64}\.[0-9]{1,3}$/;
-const fixedTimestamp = (value: string) => value.replace(/(?:\.(\d+))?Z$/, (_, fraction?: string) => '.' + (fraction ?? '').padEnd(6, '0') + 'Z');
 const opaque = (value: string) => Buffer.from(value).toString('base64url');
 
+function canonicalId(detail: EventDetail) {
+  if (detail.source === 'archive' && detail.category === 'sync') {
+    return (detail.actionCode.startsWith('AUTO_') ? 'setting:' : 'run:') + detail.reference;
+  }
+  return detail.id;
+}
 function entry(detail: EventDetail): Entry {
   const key = detail.id.slice(detail.source.length + 1);
-  return { detail: { ...detail, id: opaque(detail.id) }, position: { at: fixedTimestamp(detail.occurredAt), source: detail.source, key } };
+  return { detail: { ...detail, id: opaque(canonicalId(detail)) }, position: { at: canonicalTimestamp(detail.occurredAt), source: detail.source, key } };
 }
 function compare(a: Position, b: Position) {
   if (a.at !== b.at) return a.at > b.at ? -1 : 1;
@@ -77,50 +80,26 @@ async function syncEntries(
   for (const run of runs) {
     const id = run.id.toLowerCase();
     if (result.has(id)) continue;
-    const actor = run.trigger === 'AUTO' ? system : namedActor(run.actor, run.actor && names.get(run.actor));
-    const direct = run.direct !== undefined;
-    const fields = [{ label: 'เวลาเริ่ม', value: run.startedAt }];
-    if (run.endedAt) fields.push(
-      { label: 'เวลาสิ้นสุด', value: run.endedAt },
-      { label: 'ระยะเวลา (วินาที)', value: String(Math.max(0, Date.parse(run.endedAt) - Date.parse(run.startedAt)) / 1000) },
-    );
-    fields.push({ label: 'ต้นทาง → ปลายทาง', value: direct ? 'ฐานข้อมูลโรงงาน → ฐานข้อมูลเว็บไซต์ (Direct)'
-      : 'ฐานข้อมูลโรงงาน → ฐานข้อมูลกลาง → ฐานข้อมูลเว็บไซต์ (Sync 1 / Sync 2)' });
-    if (run.trigger === 'MANUAL') fields.push({ label: 'ผู้ริเริ่ม', value: actorText(actor) },
-      { label: 'ผู้ประมวลผล', value: 'System / Sync Worker' });
-    if (run.error) fields.push({ label: 'รหัสผลการซิงค์', value: run.error });
-    const stages = [['Direct', run.direct], ['Sync 1', run.sync1], ['Sync 2', run.sync2]] as const;
-    const stations = stages.flatMap(([stage, status]) => status?.stations.map(
-      ({ station, scanned, persisted, held, insert, update, skip }) =>
-        ({ stage, station, scanned, persisted, held, inserted: insert, updated: update, skipped: skip })) ?? []);
-    for (const [stage, status] of stages) {
-      if (status?.error && status.error !== run.error) fields.push({ label: 'รหัสผล ' + stage, value: status.error });
-    }
-    result.set(id, {
-      id: 'run:' + id, reference: id, occurredAt: run.endedAt ?? run.startedAt, source: 'run', category: 'sync',
-      actionCode: run.trigger, labelTh: run.trigger === 'AUTO' ? 'ซิงค์ข้อมูลอัตโนมัติ' : 'สั่งซิงค์ข้อมูลทันที',
-      actor, outcome: run.error === 'SYNC_RUN_RECOVERY_PENDING' ? 'unknown' : runOutcomes[run.outcome], fields, stations,
-    });
+    const actor = run.trigger === 'AUTO' ? systemActor : namedActor(run.actor, run.actor && names.get(run.actor));
+    result.set(id, projectRun(run, id, actor, 'run'));
   }
   const occurrences = new Map<string, number>();
   const settings = [...audit].reverse().map(change => {
+    const actor = namedActor(change.actor, names.get(change.actor));
+    const id = change.id?.toLowerCase();
+    if (id && eventUuid.safeParse(id).success) return projectSetting(change.automatic, change.at, id, actor, 'setting', id);
     const hash = createHash('sha256').update(JSON.stringify([change.at, change.actor, change.automatic])).digest('hex');
     const occurrence = (occurrences.get(hash) ?? 0) + 1;
     occurrences.set(hash, occurrence);
-    const label = change.automatic ? 'เปิดการซิงค์อัตโนมัติ' : 'ปิดการซิงค์อัตโนมัติ';
-    return {
-      id: 'setting:' + hash + '.' + occurrence, reference: null, occurredAt: change.at,
-      source: 'setting', category: 'sync', actionCode: change.automatic ? 'AUTO_ENABLED' : 'AUTO_DISABLED', labelTh: label,
-      actor: namedActor(change.actor, names.get(change.actor)), outcome: 'success',
-      fields: [{ label: 'สถานะอัตโนมัติที่ยืนยัน', value: change.automatic ? 'เปิดอยู่' : 'ปิดอยู่' }],
-    } satisfies EventDetail;
+    return projectSetting(change.automatic, change.at, hash + '.' + occurrence, actor, 'setting', null);
   });
-  return [...result.values(), ...settings];
+  return [...result.values(), ...new Map(settings.map(detail => [detail.id, detail])).values()];
 }
 
 export class SnapshotExpired extends Error {}
 
-export function createSystemLogRepository(db: ReturnType<typeof createLogDatabase>, readSync: () => SyncSnapshot | null) {
+export function createSystemLogRepository(db: ReturnType<typeof createLogDatabase>, readSync: () => SyncSnapshot | null,
+  captureStatus?: () => 'waiting' | 'ready' | 'partial') {
   const snapshots = new Map<string, Snapshot>();
   const secret = randomBytes(32);
   const sign = (body: string) => createHmac('sha256', secret).update(body).digest();
@@ -148,7 +127,8 @@ export function createSystemLogRepository(db: ReturnType<typeof createLogDatabas
       delete watermarks[source];
       for (const category of suppliedCategories[source]) {
         if (!filters.category || category === filters.category) {
-          coverage.push({ category, state: 'unavailable', reason: 'ไม่สามารถอ่านแหล่งบันทึกนี้ได้' });
+          coverage.push({ category, state: 'unavailable', reason: source === 'archive'
+            ? 'ไม่สามารถอ่านบันทึกถาวรได้' : 'ไม่สามารถอ่านแหล่งบันทึกนี้ได้' });
         }
       }
     };
@@ -157,6 +137,14 @@ export function createSystemLogRepository(db: ReturnType<typeof createLogDatabas
       if (mark.status === 'fulfilled') watermarks[source] = mark.value;
       else missing(source);
     });
+    if (watermarks.archive !== undefined && !(await db.archiveIndexAvailable().catch(() => false))) missing('archive');
+    if (watermarks.archive !== undefined && captureStatus && captureStatus() !== 'ready') {
+      for (const category of suppliedCategories.archive) {
+        if (!filters.category || filters.category === category) {
+          coverage.push({ category, state: 'partial', reason: 'การบันทึกถาวรยังรอยืนยันบางรายการ' });
+        }
+      }
+    }
     const [sync, unfinished] = await Promise.all([
       !filters.category || filters.category === 'sync' ? syncEntries(db, readSync(), coverage) : [],
       watermarks.import === undefined ? [] : db.read('import', filters, {
@@ -166,8 +154,26 @@ export function createSystemLogRepository(db: ReturnType<typeof createLogDatabas
     if (unfinished.length > unfinishedLimit) {
       coverage.push({ category: 'imports', state: 'partial', reason: 'แสดงเฉพาะรายการนำเข้าที่ยังไม่สิ้นสุด 100 รายการล่าสุด' });
     }
-    const fixed = [...sync.filter(detail => matches(detail, filters)), ...unfinished.slice(0, unfinishedLimit)].map(entry);
-    return { snapshot: { owner, expiresAt: Date.now() + lifetime, at, filters, coverage, fixed, watermarks }, missing };
+    const overlap = new Set<string>();
+    if (watermarks.archive !== undefined && sync.length) {
+      const runs = sync.filter(detail => detail.source === 'run' && detail.reference).map(detail => detail.reference!);
+      const settings = sync.filter(detail => detail.source === 'setting' && detail.reference).map(detail => detail.reference!);
+      try {
+        const groups = await Promise.all([
+          runs.length ? db.read('archive', {}, { through: watermarks.archive, asOf: at, limit: runs.length,
+            references: { action: 'SYNC_RUN_ARCHIVED', ids: runs } }) : [],
+          settings.length ? db.read('archive', {}, { through: watermarks.archive, asOf: at, limit: settings.length,
+            references: { action: 'SYNC_AUTO_CHANGED', ids: settings } }) : [],
+        ]);
+        for (const detail of groups.flat()) overlap.add(canonicalId(detail));
+      } catch { missing('archive'); }
+    }
+    const matching = sync.filter(detail => matches(detail, filters));
+    const fixed = [...matching.filter(detail => !overlap.has(detail.id)), ...unfinished.slice(0, unfinishedLimit)].map(entry);
+    return {
+      snapshot: { owner, expiresAt: Date.now() + lifetime, at, filters, coverage, fixed, watermarks },
+      missing, fallback: matching.filter(detail => overlap.has(detail.id)).map(entry),
+    };
   }
 
   return {
@@ -185,7 +191,13 @@ export function createSystemLogRepository(db: ReturnType<typeof createLogDatabas
       const rows = [...fixed];
       for (const [index, read] of reads.entries()) {
         if (read.status === 'fulfilled') rows.push(...read.value.map(entry));
-        else if (initial) initial.missing(streams[index]);
+        else if (initial) {
+          initial.missing(streams[index]);
+          if (streams[index] === 'archive') {
+            snapshot.fixed.push(...initial.fallback);
+            rows.push(...initial.fallback);
+          }
+        }
         else throw read.reason; // Keep the cursor intact when a previously available stream cannot be read.
       }
       rows.sort((a, b) => compare(a.position, b.position));
@@ -207,15 +219,21 @@ export function createSystemLogRepository(db: ReturnType<typeof createLogDatabas
       const [source, key] = raw.split(':') as [Source, string | undefined];
       if (!key || raw !== source + ':' + key || opaque(raw) !== id) return null;
       const snapshot = snapshotId ? getSnapshot(snapshotId, owner) : undefined;
-      if ((source === 'run' && uuidPattern.test(key)) || (source === 'setting' && settingPattern.test(key))) {
-        if (snapshot) return snapshot.fixed.find(item => item.detail.id === id)?.detail ?? null;
+      const fixed = snapshot?.fixed.find(item => item.detail.id === id);
+      if (fixed) return fixed.detail;
+      if ((source === 'run' && uuidPattern.test(key)) || (source === 'setting' && (settingPattern.test(key) || uuidPattern.test(key)))) {
+        if (uuidPattern.test(key) && (!snapshot || snapshot.watermarks.archive !== undefined)) {
+          const action = source === 'run' ? 'SYNC_RUN_ARCHIVED' : 'SYNC_AUTO_CHANGED';
+          const [detail] = await db.read('archive', {}, { through: snapshot?.watermarks.archive, asOf: snapshot?.at,
+            references: { action, ids: [key] }, limit: 1 });
+          if (detail) return entry(detail).detail;
+        }
+        if (snapshot) return null;
         const events = await syncEntries(db, readSync(), []);
         const detail = events.find(event => event.id === raw);
         return detail ? entry(detail).detail : null;
       }
       if (!databaseSources.some(value => value === source) || !databaseId(key)) return null;
-      const fixed = snapshot?.fixed.find(item => item.detail.id === id);
-      if (fixed) return fixed.detail;
       const [detail] = await db.read(source as DatabaseSource, {}, { id: key, limit: 1 });
       return detail ? entry(detail).detail : null;
     },

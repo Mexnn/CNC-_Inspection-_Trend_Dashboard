@@ -164,7 +164,7 @@ export function startCoordinatedSyncSchedulers(options: {
       if (command.action === 'run') return start('MANUAL', command.actor, state.revision);
       try {
         save({ ...state, revision: randomUUID(), automatic: command.automatic,
-          audit: [{ at: now(), actor: command.actor, automatic: command.automatic }, ...state.audit] });
+          audit: [{ id: randomUUID(), at: now(), actor: command.actor, automatic: command.automatic }, ...state.audit] });
       } catch { publish(); return { status: 'UNAVAILABLE' }; }
       if (command.automatic !== state.automatic) {
         if (command.automatic) arm(busy ? clock.now() + schedule.intervalMs : clock.now());

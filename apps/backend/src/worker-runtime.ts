@@ -26,6 +26,7 @@ async function main(env:Record<string,string|undefined>,config:RuntimeConfig) {
   const report=createSystemErrorLogger(db,incidentSpool);
   let stopRecovery:undefined|(()=>void);
   let identityAccepted=false;
+  let drained=false;
   const interruption = new AbortController();
   const stop = () => interruption.abort();
   if (process.connected) {
@@ -39,6 +40,7 @@ async function main(env:Record<string,string|undefined>,config:RuntimeConfig) {
     startupStep='user-import';
     stopRecovery=startIncidentRecovery(report);
     await runImportWorker(db, config.databaseUrl, await createImportStorage(env.CNC_IMPORT_DIRECTORY), sharedPassword, interruption.signal);
+    drained=true;
   } catch (error) {
     workerFailureReported=identityAccepted;
     // If PostgreSQL is down, incident persistence itself may reject or never resolve.
@@ -47,7 +49,8 @@ async function main(env:Record<string,string|undefined>,config:RuntimeConfig) {
     throw error;
   } finally {
     stopRecovery?.();
-    await settleWorkerOperation(() => db.$disconnect());
+    const disconnected = await settleWorkerOperation(() => db.$disconnect());
+    if (drained && disconnected && process.connected) process.send?.('import-drained', () => undefined);
     if (process.connected) process.disconnect?.();
   }
 }

@@ -2,6 +2,8 @@ import type { ReadDatabase } from '../dashboard/contracts.js';
 import { routineAuthCheck } from '../system-errors/classification.js';
 import { serializeSystemError } from '../system-errors/repository.js';
 import { actorText, pageSize, sources, type Actor, type EventDetail, type Filters, type Outcome } from './contract.js';
+import { actionListSql, durableActions, durableEvent, durableTarget, lifecycleActions, syncActions } from './durable-event.js';
+import { projectRun, projectSetting, runOutcomes, systemActor } from './sync-event-detail.js';
 
 const authActions = {
   LOGIN_SUCCESS: 'เข้าสู่ระบบ', LOGIN_FAILED: 'เข้าสู่ระบบไม่สำเร็จ', LOGOUT: 'ออกจากระบบ',
@@ -35,12 +37,21 @@ const definitions = {
     outcome: `CASE WHEN ${routine} THEN 'context' ELSE 'failure' END`,
     columns: 'l.severity, l.source, l.error_code, l.request_id, l.page_path, l.http_status, l.safe_context',
   },
+  archive: {
+    table: 'activity_logs', key: 'activity_id', at: 'l.occurred_at', user: 'l.user_id',
+    outcome: `CASE l.action WHEN 'SYNC_RUN_ARCHIVED' THEN ${outcomeSql("l.details->>'outcome'", runOutcomes)}
+      WHEN 'SYNC_AUTO_CHANGED' THEN 'success' ELSE ${outcomeSql("l.details->>'result'", {
+        ready: 'success', graceful: 'success', failed: 'failure', unknown: 'unknown',
+      })} END`,
+    columns: 'l.action AS durable_action, l.target_id AS target, l.details',
+  },
 } as const;
 export type DatabaseSource = keyof typeof definitions;
 export type Position = { at: string; source: typeof sources[number]; key: string };
 type DbRow = {
   key: string; at: string; actor_id: string | null; display_name: string | null; outcome: Outcome;
   action?: keyof typeof authActions | keyof typeof userActions; target?: string; batch?: string;
+  durable_action?: string; details?: unknown;
   status?: string; started_at?: Date; finished_at?: Date | null;
   total_rows?: number; valid_rows?: number; invalid_rows?: number; inserted_count?: number;
   skipped_count?: number; failed_count?: number; unprocessed_count?: number;
@@ -55,7 +66,32 @@ export const namedActor = (id: string | null, name: string | null | undefined): 
 export const bangkokStart = (date: string) => new Date(date + 'T00:00:00+07:00').toISOString();
 export const bangkokEnd = (date: string) => new Date(Date.parse(bangkokStart(date)) + 86_400_000).toISOString();
 
+function mapArchive(row: DbRow): EventDetail {
+  const event = durableEvent.parse({ action: row.durable_action, id: row.target, occurredAt: row.at, details: row.details });
+  if (event.action === 'SYNC_RUN_ARCHIVED') {
+    const actor = event.details.trigger === 'AUTO' ? systemActor : namedActor(event.details.actor, row.display_name);
+    return projectRun(event.details, event.id, actor, 'archive', row.key);
+  }
+  if (event.action === 'SYNC_AUTO_CHANGED') {
+    return projectSetting(event.details.automatic, event.occurredAt, row.key, namedActor(event.details.actor, row.display_name), 'archive', event.id);
+  }
+  const component = { backend: 'Backend', 'sync-worker': 'Sync Worker', 'import-worker': 'Import Worker' }[event.details.component];
+  const lifecycle = {
+    ready: 'พร้อมรับงาน', graceful: 'หยุดหลังจบงานที่รับไว้', failed: 'สิ้นสุดผิดปกติ', unknown: 'ยังยืนยันการหยุดอย่างสมบูรณ์ไม่ได้',
+  }[event.details.result];
+  const fields = [{ label: 'องค์ประกอบ', value: component }, { label: 'ผลการทำงาน', value: lifecycle }];
+  if (event.details.exitCode != null) fields.push({ label: 'รหัสออก', value: String(event.details.exitCode) });
+  if (event.details.signal) fields.push({ label: 'สัญญาณสิ้นสุด', value: event.details.signal });
+  return {
+    id: 'archive:' + row.key, reference: event.id, occurredAt: row.at, source: 'archive', category: 'system',
+    actionCode: event.action, labelTh: event.action.endsWith('STARTED') ? 'เริ่มบริการ ' + component
+      : event.details.result === 'failed' ? component + ' สิ้นสุดผิดปกติ' : 'หยุดบริการ ' + component,
+    outcome: row.outcome, actor: systemActor, fields,
+  };
+}
+
 function map(source: DatabaseSource, row: DbRow): EventDetail {
+  if (source === 'archive') return mapArchive(row);
   const actor = namedActor(row.actor_id, row.display_name);
   const base = { id: source + ':' + row.key, source, occurredAt: row.at, actor, outcome: row.outcome, reference: row.key };
   if (source === 'activity' && row.action) {
@@ -105,6 +141,7 @@ function map(source: DatabaseSource, row: DbRow): EventDetail {
 export function createLogDatabase(db: Pick<ReadDatabase, 'query'>) {
   async function read(source: DatabaseSource, filters: Filters, options: {
     id?: string; through?: string; before?: Position; asOf?: string; imports?: 'finished' | 'unfinished'; limit?: number;
+    references?: { action: 'SYNC_RUN_ARCHIVED' | 'SYNC_AUTO_CHANGED'; ids: string[] };
   }) {
     const d = definitions[source];
     const values: unknown[] = [];
@@ -116,6 +153,12 @@ export function createLogDatabase(db: Pick<ReadDatabase, 'query'>) {
         ? Object.keys(userActions) : [...Object.keys(authActions), ...Object.keys(userActions)];
       where.push(`l.action IN (${actions.map(action => parameter(action)).join(', ')})`);
     }
+    if (source === 'archive') {
+      const actions = options.references ? [options.references.action] : filters.category === 'sync' ? syncActions
+        : filters.category === 'system' ? lifecycleActions : durableActions;
+      where.push(`l.action IN (${actionListSql(actions)})`, 'l.target_table = ' + parameter(durableTarget));
+      if (options.references) where.push(`l.target_id = ANY(${parameter(options.references.ids)}::text[])`);
+    }
     if (options.id) where.push(`${key} = ${parameter(options.id)}::bigint`);
     if (options.through) where.push(`${key} <= ${parameter(options.through)}::bigint`);
     if (options.asOf) where.push(`${d.at} <= ${parameter(options.asOf)}::timestamptz`);
@@ -124,7 +167,11 @@ export function createLogDatabase(db: Pick<ReadDatabase, 'query'>) {
     if (filters.from) where.push(`${d.at} >= ${parameter(bangkokStart(filters.from))}::timestamptz`);
     if (filters.to) where.push(`${d.at} < ${parameter(bangkokEnd(filters.to))}::timestamptz`);
     if (filters.actor) {
-      const actor = d.user ? `coalesce(nullif(btrim(regexp_replace(u.display_name, '[[:cntrl:]]', '', 'g')), ''), 'ผู้ใช้ #' || ${d.user}::text, 'ไม่ทราบ')`
+      const name = "nullif(btrim(regexp_replace(u.display_name, '[[:cntrl:]]', '', 'g')), '')";
+      const actor = source === 'archive'
+        ? `CASE WHEN l.action IN (${actionListSql(lifecycleActions)}) OR l.details->>'trigger'='AUTO' THEN 'System'
+          ELSE coalesce(${name}, 'ผู้ใช้ #' || (l.details->>'actor'), 'ไม่ทราบ') END`
+        : d.user ? `coalesce(${name}, 'ผู้ใช้ #' || ${d.user}::text, 'ไม่ทราบ')`
         : "'ไม่ทราบ'";
       where.push(`strpos(lower(${actor}), lower(${parameter(filters.actor)})) > 0`);
     }
@@ -154,6 +201,12 @@ export function createLogDatabase(db: Pick<ReadDatabase, 'query'>) {
       const { key, table } = definitions[source];
       const [row] = await db.query<{ id: string }>(`SELECT coalesce(max(${key}), 0)::text AS id FROM public.${table}`, []);
       return row.id;
+    },
+    async archiveIndexAvailable() {
+      const [row] = await db.query<{ ready: boolean }>(`
+        SELECT EXISTS (SELECT FROM pg_index WHERE indexrelid=to_regclass('public.activity_logs_durable_event_key')
+          AND indrelid='public.activity_logs'::regclass AND indisunique AND indisvalid AND indisready) AS ready`, []);
+      return row?.ready === true;
     },
     async actorNames(ids: string[]) {
       if (!ids.length) return new Map<string, string>();

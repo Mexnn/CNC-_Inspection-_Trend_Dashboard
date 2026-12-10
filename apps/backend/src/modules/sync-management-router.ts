@@ -60,7 +60,8 @@ export function syncManagementRouter(config: AuthConfig, lookup: SessionLookup, 
     const page = input.data.page;
     const history = control.snapshot()?.history;
     const items = history?.runs.slice((page - 1) * pageSize, page * pageSize) ?? [];
-    return send(res, { items, page, pageSize, total: history?.runs.length ?? 0, audit: history?.audit.slice(0, 5) ?? [] });
+    const audit = history?.audit.slice(0, 5).map(({ at, actor, automatic }) => ({ at, actor, automatic })) ?? [];
+    return send(res, { items, page, pageSize, total: history?.runs.length ?? 0, audit });
   });
   for (const action of ['automatic', 'run'] as const) {
     router[action === 'automatic' ? 'patch' : 'post'](base + (action === 'automatic' ? '/automatic' : '/runs'), async (req, res) => {

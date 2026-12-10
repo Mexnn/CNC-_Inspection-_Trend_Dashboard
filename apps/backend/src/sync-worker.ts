@@ -47,9 +47,11 @@ async function main() {
     const drain = coordinator.stop(lost);
     if (stopping) return;
     stopping = true;
-    try { await drain; }
+    let cleanDrain = false;
+    try { await drain; cleanDrain = !owner.lost; }
     finally {
-      await ownership?.close().catch(() => undefined);
+      await ownership?.close().catch(() => { cleanDrain = false; });
+      if (cleanDrain) send({ kind: 'drained' });
       if (process.connected) process.disconnect?.();
     }
   }
