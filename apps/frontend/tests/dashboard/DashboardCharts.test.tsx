@@ -64,11 +64,11 @@ it('renders 15 choice records per page without a focused Recharts selection rect
  expect(html).toContain('aria-label="เลือกดู NG 10 คัน"');
  expect(html).not.toContain('recharts-wrapper');
 });
-it('formats Actual, MIN and MAX at exactly four decimals in the measurement table', () => {
- const html=renderToStaticMarkup(<MeasurementChart items={[{...item,actual:'12.340056',min:'12.33',max:'12.35',spec_issue:null,outlier:false}]} />);
+it('formats MIN/MAX at three decimals while keeping Actual at four in the measurement table', () => {
+ const html=renderToStaticMarkup(<MeasurementChart items={[{...item,actual:'12.340056',min:'12.33049',max:'12.3505',spec_issue:null,outlier:false}]} />);
  expect(html).toContain('title="12.340056">12.3401</td>');
- expect(html).toContain('title="12.33">12.3300</td>');
- expect(html).toContain('title="12.35">12.3500</td>');
+ expect(html).toContain('title="12.33049">12.330</td>');
+ expect(html).toContain('title="12.3505">12.351</td>');
  expect(html).toContain('STD (0,+0.1)');
 });
 it('shows only the source STD in the measurement table and omits the aggregate notice',()=>{

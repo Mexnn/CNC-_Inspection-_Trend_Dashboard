@@ -19,3 +19,19 @@ it('fixes measurement display to exactly four places without modifying raw value
  expect(formatChartTick(380.004)).toBe('380.0040');
  expect(formatChartTick(380.005)).toBe('380.0050');
 });
+
+it('formats only specification limits to exactly three places with exact decimal rounding', async()=>{
+ const {formatSpecificationLimit, formatMeasurementValue, chartNumber}=await import('../../src/features/dashboard/chart-display');
+ expect(formatSpecificationLimit('1')).toBe('1.000');
+ expect(formatSpecificationLimit('12.34000000')).toBe('12.340');
+ expect(formatSpecificationLimit('1.2345')).toBe('1.235');
+ expect(formatSpecificationLimit('-1.2345')).toBe('-1.235');
+ expect(formatSpecificationLimit('49.9995000000')).toBe('50.000');
+ expect(formatSpecificationLimit('-4.99e-4')).toBe('0.000');
+ expect(formatSpecificationLimit('100000000.0014999999')).toBe('100000000.001');
+ expect(formatSpecificationLimit(null)).toBe('N/A');
+ expect(formatSpecificationLimit('')).toBe('');
+ expect(formatSpecificationLimit('not recorded')).toBe('not recorded');
+ expect(formatMeasurementValue('1.2345')).toBe('1.2345');
+ expect(chartNumber('1.2345')).toBe(1.2345);
+});
