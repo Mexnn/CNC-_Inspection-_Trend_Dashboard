@@ -55,7 +55,7 @@ it('discards the old role during a cross-tab change even when an older check fin
  const app=fixture(current);
  try {
   await app.show();
-  expect(app.host.textContent).toContain('Sync Management');
+  expect(app.host.textContent).toContain('จัดการการซิงค์ข้อมูล');
   await act(async()=>window.dispatchEvent(new Event('focus')));
   await act(async()=>window.dispatchEvent(new StorageEvent('storage',{key:'cnc-dashboard-session-change-v1'})));
   expect(app.host.querySelector('.app-shell')?.closest('[inert]')).not.toBeNull();
@@ -64,7 +64,7 @@ it('discards the old role during a cross-tab change even when an older check fin
   expect(current).toHaveBeenCalledTimes(3);
   expect(app.host.textContent).toContain('Viewer fixture');
   expect(app.host.textContent).not.toContain('Admin fixture');
-  expect(app.host.textContent).not.toContain('Sync Management');
+  expect(app.host.textContent).not.toContain('จัดการการซิงค์ข้อมูล');
  }finally{await app.close();}
 });
 

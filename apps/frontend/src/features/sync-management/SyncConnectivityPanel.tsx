@@ -12,7 +12,7 @@ const reasons = {
   CONNECTION_FAILED: 'เปิดการเชื่อมต่อไม่สำเร็จ', ACCESS_DENIED: 'ฐานข้อมูลปฏิเสธสิทธิ์',
   VERIFICATION_FAILED: 'ตรวจสอบการเชื่อมต่อไม่ผ่าน', TIMEOUT: 'ตรวจสอบเกินเวลาที่กำหนด',
   CLEANUP_UNCONFIRMED: 'ยังยืนยันการปิดการเชื่อมต่อไม่ได้', UNAVAILABLE: 'ตรวจสอบไม่ได้ในขณะนี้',
-  NOT_CHECKED: 'ยังไม่มีผลตรวจสอบ', STALE: 'ผลตรวจสอบหมดอายุ', SYNC_BUSY: 'รอจนกว่าระบบซิงก์จะพร้อม',
+  NOT_CHECKED: 'ยังไม่มีผลตรวจสอบ', STALE: 'ผลตรวจสอบหมดอายุ', SYNC_BUSY: 'รอจนกว่าระบบซิงค์จะพร้อม',
 };
 type Target = ConnectivitySnapshot['targets'][keyof ConnectivitySnapshot['targets']];
 type View = { targets: ConnectivitySnapshot['targets'] | null; checking: boolean; unavailable: boolean };

@@ -1,5 +1,6 @@
+import { pageLabels } from '../../lib/page-labels';
 import { ArrowRight, ChevronLeft, ChevronRight, Clock3, RefreshCw } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ApiError } from '../../lib/account-service';
 import {
   confirmAutomaticOff, syncManagementService, type RunHistory, type SyncControlStatus, type SyncRun, type SyncStage,
@@ -11,19 +12,22 @@ import './sync-management.css';
 const number = new Intl.NumberFormat('th-TH');
 const value = (n: number | null) => n === null ? '—' : number.format(n);
 const states: Record<string, string> = {
-  OFF: 'ปิดใช้งานการซิงก์อัตโนมัติ', IDLE: 'พร้อมซิงก์ข้อมูล', RUNNING: 'กำลังซิงก์', WAITING: 'รอเริ่ม Sync 2',
-  FAILED: 'ไม่สำเร็จ', UNAVAILABLE: 'ติดต่อ Worker ไม่ได้', COMPLETE: 'สำเร็จ',
+  OFF: 'ปิดใช้งานการซิงค์อัตโนมัติ', IDLE: 'พร้อมซิงค์ข้อมูล', RUNNING: 'กำลังซิงค์', WAITING: 'รอเริ่ม Sync 2',
+  FAILED: 'ไม่สำเร็จ', UNAVAILABLE: 'ไม่สามารถติดต่อบริการซิงค์', COMPLETE: 'สำเร็จ',
   PARTIAL: 'สำเร็จบางส่วน', BUSY: 'มีงานกำลังทำอยู่', UNCONFIRMED: 'ยังยืนยันผลไม่ได้', INTERRUPTED: 'หยุดระหว่างรัน',
-  UNKNOWN: 'ยังยืนยันผลไม่ได้', NOT_STARTED: 'ยังไม่เริ่ม', ON: 'เปิดใช้งานการซิงก์อัตโนมัติ', DISABLED: 'เปิดดูประวัติได้อย่างเดียว',
+  UNKNOWN: 'ยังยืนยันผลไม่ได้', NOT_STARTED: 'ยังไม่เริ่ม', ON: 'เปิดใช้งานการซิงค์อัตโนมัติ', DISABLED: 'เปิดดูประวัติได้อย่างเดียว',
 };
 const tones: Record<string, string> = {
   COMPLETE: 'success', FAILED: 'failure', INTERRUPTED: 'failure', PARTIAL: 'warning', UNCONFIRMED: 'warning',
   RUNNING: 'progress', WAITING: 'progress', BUSY: 'progress', IDLE: 'success', ON: 'success', OFF: 'neutral',
   DISABLED: 'neutral', NOT_STARTED: 'neutral', UNAVAILABLE: 'warning',
 };
-const columns = [
-  ['scanned', 'ตรวจสอบ'], ['persisted', 'ปลายทาง'], ['insert', 'เพิ่ม'], ['update', 'อัปเดต'], ['skip', 'ไม่เปลี่ยนแปลง'],
-] as const;
+const stageColumns = {
+  direct: ['ข้อมูลจากโรงงาน', 'ข้อมูลในเว็บไซต์'],
+  sync1: ['ข้อมูลจากโรงงาน', 'ข้อมูลในฐานกลาง'],
+  sync2: ['ข้อมูลจากฐานกลาง', 'ข้อมูลในเว็บไซต์'],
+} as const;
+type StageKey = keyof typeof stageColumns;
 
 function SyncBadge({state, label}: {state: string; label?: string}) {
   return <span className="status-badge sync-badge" data-state={state} data-tone={tones[state]??'unknown'}>{label??states[state]??states.UNKNOWN}</span>;
@@ -31,30 +35,37 @@ function SyncBadge({state, label}: {state: string; label?: string}) {
 
 const interruptionCodes = ['SYNC_SHUTDOWN', 'SYNC_WORKER_INTERRUPTED', 'SYNC_RUN_RECOVERY_PENDING'];
 
-function Stage({ title, stage, state, interrupted }: {
-  title: string; stage: SyncStage | null; state: string; interrupted?: boolean;
+function Stage({ kind, title, stage, state, interrupted }: {
+  kind: StageKey; title: string; stage: SyncStage | null; state: string; interrupted?: boolean;
 }) {
+  const descriptionId = useId();
   const rows = stage?.stations ?? [];
+  const [source, destination] = stageColumns[kind];
+  const columns = [
+    ['scanned', source], ['persisted', destination], ['insert', 'เพิ่มใหม่'], ['update', 'แก้ไขข้อมูล'], ['skip', 'ข้อมูลเดิม'],
+  ] as const;
   return <section className="sync-stage">
     <div className="sync-heading"><h3>{title}</h3><SyncBadge state={state}/></div>
-    {interrupted && !stage && <p className="muted">รอบซิงก์หยุดก่อนมีผลของขั้นนี้</p>}
+    {interrupted && !stage && <p className="muted">รอบซิงค์หยุดก่อนมีผลของขั้นนี้</p>}
     {stage?.error && <p className="error">{states[state]} · <code>{stage.error}</code></p>}
     {stage && <p className="muted">เริ่ม {time(stage.attempt)} · ใช้เวลา {duration(stage.elapsedMs)}
       {state === 'COMPLETE' && stage.success && <> · ยืนยันผลแล้ว {time(stage.success)}</>}
     </p>}
     {rows.some(row => row.held > 0) && <p className="sync-draining">มีความขัดแย้งของข้อมูลต้นทางที่ระบบยังยืนยันไม่ได้ จึงระงับการเปลี่ยนแปลงรายการที่เกี่ยวข้อง</p>}
-    {rows.length > 0 && <div className="sync-table" tabIndex={0} role="region" aria-label={'จำนวนเอกสาร ' + title}>
-      <table><thead><tr><th scope="col">สถานี</th>{columns.map(([key, label]) => <th key={key} scope="col">{label}</th>)}</tr></thead>
+    {rows.length > 0 && <><div className="sync-table" tabIndex={0} role="region" aria-label={'จำนวนเอกสาร ' + title}>
+      <table aria-describedby={descriptionId}><thead><tr><th scope="col">สถานี</th>{columns.map(([key, label]) => <th key={key} scope="col">{label}</th>)}</tr></thead>
         <tbody>{rows.map(row => <tr key={row.station}><th scope="row">{row.station}</th>
           {columns.map(([key]) => <td key={key}>{value(row[key])}</td>)}</tr>)}</tbody>
         <tfoot><tr><th scope="row">รวม</th>{columns.map(([key]) => <td key={key}>{value(rows.some(row => row[key] === null)
           ? null : rows.reduce((total, row) => total + (row[key] ?? 0), 0))}</td>)}</tr></tfoot>
       </table>
-    </div>}
+    </div>
+      <p id={descriptionId} className="muted">นับเป็นเอกสารและอาจรวมหลายเวอร์ชันของรถคันเดียว · ข้อมูลต้นทางอาจมากกว่าข้อมูลปลายทางตามเงื่อนไขการนำเข้า</p>
+    </>}
   </section>;
 }
 
-function stageState(run: SyncRun | null, key: 'direct' | 'sync1' | 'sync2') {
+function stageState(run: SyncRun | null, key: StageKey) {
   if (!run) return 'NOT_STARTED';
   const stage = run[key];
   if (stage) return stage.status === 'COMPLETE' && !stage.success ? 'UNCONFIRMED' : stage.status;
@@ -77,6 +88,7 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
   const [loading, setLoading] = useState(true);
   const [pollError, setPollError] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [automaticUnconfirmed, setAutomaticUnconfirmed] = useState(false);
   const [sending, setSending] = useState<'off' | 'change' | null>(null);
   const mutating = useRef<AbortController | null>(null);
   const poll = useRef<AbortController | null>(null);
@@ -96,12 +108,13 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
         const [current, recent] = await Promise.all([service.status(signal), service.history(page, signal)]);
         if (signal.aborted) return;
         setStatus(current); setHistory(recent); setPollError('');
+        if (current && current.effective !== 'UNAVAILABLE') setAutomaticUnconfirmed(false);
         const lastPage = Math.max(1, Math.ceil(recent.total / recent.pageSize));
         if (page > lastPage) setPage(lastPage);
       } catch (error) {
         if (controller.signal.aborted || request.signal.aborted) return;
         if (error instanceof ApiError && error.status === 401) onExpired();
-        setPollError('โหลดสถานะ Sync ไม่สำเร็จ กำลังรอตรวจสอบอีกครั้ง');
+        setPollError('โหลดสถานะการซิงค์ไม่สำเร็จ กำลังรอตรวจสอบอีกครั้ง');
       } finally {
         if (active === request) active = null;
         if (!controller.signal.aborted && visible() && !mutating.current) {
@@ -131,18 +144,23 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
         const confirmed = await confirmAutomaticOff(service, mutation.signal);
         if (mutation.signal.aborted) return;
         setStatus(confirmed);
-        setFeedback('ยืนยันปิดการซิงก์อัตโนมัติแล้ว');
+        setAutomaticUnconfirmed(false);
+        setFeedback('ยืนยันปิดการซิงค์อัตโนมัติแล้ว');
       } else {
         const data = await service.change(status.revision, automatic, mutation.signal);
         if (mutation.signal.aborted) return;
         setStatus(data.status);
-        setFeedback(data.runId ? 'รับคำขอซิงก์ข้อมูลแล้ว' : 'บันทึกการตั้งค่าแล้ว');
+        const unconfirmed = automatic === true && (!data.status?.automatic || data.status.effective === 'UNAVAILABLE');
+        if (automatic === true) setAutomaticUnconfirmed(unconfirmed);
+        setFeedback(unconfirmed ? 'ยังยืนยันการเปิดซิงค์อัตโนมัติไม่ได้ กำลังโหลดสถานะล่าสุด'
+          : data.runId ? 'รับคำขอซิงค์ข้อมูลแล้ว' : 'บันทึกการตั้งค่าแล้ว');
       }
       setSelected(null);
     } catch (error) {
       if (mutation.signal.aborted) return;
       if (error instanceof ApiError && error.status === 401) onExpired();
-      setFeedback(automatic === false ? 'ยังยืนยันการปิดซิงก์อัตโนมัติไม่ได้ กำลังโหลดสถานะล่าสุด' : error instanceof ApiError && error.status === 409
+      if (automatic !== null) setAutomaticUnconfirmed(true);
+      setFeedback(automatic === false ? 'ยังยืนยันการปิดซิงค์อัตโนมัติไม่ได้ กำลังโหลดสถานะล่าสุด' : error instanceof ApiError && error.status === 409
         ? 'มีงานกำลังทำอยู่หรือสถานะเปลี่ยนแล้ว กำลังโหลดข้อมูลล่าสุด'
         : 'ยืนยันผลคำขอไม่ได้ โปรดตรวจสอบสถานะและประวัติก่อนลองอีกครั้ง');
     } finally {
@@ -160,6 +178,10 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
   const workerState = pollError || !status || status.effective==='UNAVAILABLE' ? 'UNAVAILABLE'
     : !status.controlsEnabled ? 'DISABLED' : hasPendingRun ? 'RUNNING'
     : status.canRun ? 'IDLE' : 'UNKNOWN';
+  const automatic = status?.effective === 'UNAVAILABLE' ? undefined : status?.automatic;
+  const automaticLabel = automatic === undefined ? loading ? 'กำลังโหลด' : 'ยังยืนยันสถานะไม่ได้'
+    : automatic ? 'เปิดอยู่' : 'ปิดอยู่';
+  const showLastAutomatic = automatic !== undefined && Boolean(pollError || automaticUnconfirmed);
   const progress = (!selected && status?.active?.id === run?.id && run) ? duration(Math.max(0, Date.now() - Date.parse(run.startedAt)))
     : run?.endedAt ? duration(Date.parse(run.endedAt) - Date.parse(run.startedAt)) : '—';
   const totalPages = history ? Math.max(1, Math.ceil(history.total / history.pageSize)) : 1;
@@ -177,59 +199,64 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
   }
 
   return <main className="content sync-management">
-    <h1>Sync Management</h1>
+    <h1>{pageLabels['sync-management']}</h1>
     <SyncConnectivityPanel load={service.connectivity} onExpired={onExpired} />
-    <section className="sync-panel sync-summary" aria-label="การควบคุม Sync">
+    <section className="sync-panel sync-summary" aria-label="การควบคุมการซิงค์">
       <div className="sync-heading">
-        <div><h2>การซิงก์ข้อมูลอัตโนมัติ</h2>
+        <div><h2>การซิงค์ข้อมูลอัตโนมัติ</h2>
           <div className="sync-summary-states">
-            <SyncBadge state={status ? status.automatic ? 'ON' : 'OFF' : 'UNKNOWN'} />
             <SyncBadge state={loading ? 'UNKNOWN' : workerState} label={loading ? 'กำลังโหลด' : undefined}/>
             {status && <span className="sync-schedule"><Clock3 size={15} aria-hidden="true"/> ทุก {number.format(status.schedule.intervalMs/60_000)} นาที</span>}
           </div>
         </div>
         <div className="sync-controls">
-          <button type="button" className="button secondary" role="switch" aria-label="การซิงก์ข้อมูลอัตโนมัติ"
-            aria-checked={status?.automatic ?? false} disabled={!ready} onClick={() => void change(!status?.automatic)}>
-            {status?.automatic ? 'ปิดการซิงก์อัตโนมัติ' : 'เปิดการซิงก์อัตโนมัติ'}</button>
+          <button type="button" className="sync-automatic-switch"
+            role={automatic === undefined ? undefined : 'switch'}
+            aria-label={automatic === undefined ? 'การซิงค์ข้อมูลอัตโนมัติ · ' + automaticLabel : 'การซิงค์ข้อมูลอัตโนมัติ'}
+            aria-checked={automatic} aria-describedby={showLastAutomatic ? 'sync-automatic-previous' : undefined}
+            disabled={!ready} onClick={() => void change(!status?.automatic)}>
+            {automatic !== undefined && <span className="sync-switch-thumb" aria-hidden="true" />}
+            {automaticLabel}
+          </button>
           <button type="button" className="button primary" disabled={!ready || !status?.canRun} onClick={() => void change(null)}>
-            <RefreshCw size={16} aria-hidden="true" /> ซิงก์ข้อมูลทันที</button>
+            <RefreshCw size={16} aria-hidden="true" /> ซิงค์ข้อมูลทันที</button>
         </div>
       </div>
-      {!loading && status && !status.controlsEnabled && <p className="muted">การควบคุม Sync ยังไม่เปิดใช้งาน</p>}
+      {showLastAutomatic && <p id="sync-automatic-previous" className="muted">แสดงสถานะอัตโนมัติล่าสุดที่ยืนยันได้</p>}
+      {!loading && status && !status.controlsEnabled && <p className="muted">การควบคุมการซิงค์ยังไม่เปิดใช้งาน</p>}
       {status?.automatic === false && hasPendingRun && <p className="sync-draining">ปิดรอบอัตโนมัติใหม่แล้ว · รอบที่รับไว้ยังดำเนินต่อ</p>}
       {status?.diagnostic && <p className="muted">สถานะระบบ <code>{status.diagnostic}</code></p>}
       {pollError && <p className="error" role="alert">{pollError}</p>}
-      <p role="status" aria-live="polite">{sending === 'off' ? 'กำลังปิดการซิงก์อัตโนมัติ' : sending ? 'กำลังส่งคำขอ' : feedback}</p>
+      <p role="status" aria-live="polite">{sending === 'off' ? 'กำลังปิดการซิงค์อัตโนมัติ' : sending ? 'กำลังส่งคำขอ' : feedback}</p>
       <dl className="sync-timestamps">
-        <div><dt>เริ่มรอบล่าสุด</dt><dd>{time(status?.lastAttempt)}</dd></div>
-        <div><dt>Direct Sync สำเร็จล่าสุด</dt><dd>{time(status?.directSuccess)}</dd></div>
-        <div><dt>รอบอัตโนมัติถัดไป</dt><dd>{time(status?.nextDue)}</dd></div>
+        <div><dt>เริ่มซิงค์ล่าสุด</dt><dd>{time(status?.lastAttempt)}</dd></div>
+        <div><dt>ซิงค์ข้อมูลสำเร็จล่าสุด</dt><dd>{time(status?.directSuccess)}</dd></div>
+        <div><dt>ซิงค์อัตโนมัติครั้งถัดไป</dt><dd>{time(status?.nextDue)}</dd></div>
       </dl>
     </section>
     <section className="sync-panel" aria-labelledby="sync-run-title">
-      <div className="sync-heading"><h2 id="sync-run-title">{selected ? 'ผลการซิงก์จากประวัติ' : 'ผลการซิงก์รอบล่าสุด'}</h2>
+      <div className="sync-heading"><h2 id="sync-run-title">{selected ? 'ผลการซิงค์จากประวัติ' : 'ผลการซิงค์รอบล่าสุด'}</h2>
         <div className="sync-controls">{run && <SyncBadge state={run.outcome}/>}
           {selected && <button type="button" className="button secondary" onClick={() => setSelected(null)}>กลับไปรอบล่าสุด</button>}</div>
       </div>
       {run ? <div className="sync-run"><span>เริ่ม {time(run.startedAt)}{run.endedAt && <> · สิ้นสุด {time(run.endedAt)}</>}
         {' · '}{run.trigger === 'AUTO' ? 'อัตโนมัติ' : 'สั่งโดย Admin'} · {progress}</span>
-        {run.error && <span>{interrupted && 'รอบซิงก์ถูกหยุด · '}<code>{run.error}</code></span>}</div>
-        : <p className="muted">ยังไม่มีผลการซิงก์</p>}
+        {run.error && <span>{interrupted && 'รอบซิงค์ถูกหยุด · '}<code>{run.error}</code></span>}</div>
+        : <p className="muted">ยังไม่มีผลการซิงค์</p>}
       {run && run.direct === undefined ? <>
-        <Stage title="Sync 1 เดิม · โรงงาน → ฐานกลาง" stage={run.sync1} state={stageState(run, 'sync1')} interrupted={interrupted} />
-        <Stage title="Sync 2 เดิม · ฐานกลาง → เว็บไซต์" stage={run.sync2} state={stageState(run, 'sync2')} interrupted={interrupted} />
-      </> : <Stage title="ฐานข้อมูลโรงงาน → ฐานข้อมูลเว็บไซต์" stage={run?.direct ?? null}
+        <Stage kind="sync1" title="Sync 1 เดิม · โรงงาน → ฐานกลาง" stage={run.sync1} state={stageState(run, 'sync1')} interrupted={interrupted} />
+        <Stage kind="sync2" title="Sync 2 เดิม · ฐานกลาง → เว็บไซต์" stage={run.sync2} state={stageState(run, 'sync2')} interrupted={interrupted} />
+      </> : <Stage kind="direct" title="ฐานข้อมูลโรงงาน → ฐานข้อมูลเว็บไซต์" stage={run?.direct ?? null}
         state={stageState(run, 'direct')} interrupted={interrupted} />}
     </section>
     <section className="sync-panel" aria-labelledby="sync-history-title">
-      <div className="sync-heading"><div><h2 id="sync-history-title">ประวัติการซิงก์</h2>
+      <div className="sync-heading"><div><h2 id="sync-history-title">ประวัติการซิงค์</h2>
         <p className="muted">แสดงหน้าละ 8 รายการ · เลือกเวลาเพื่อดูรายละเอียด</p>
       </div><span className="muted">เวลา Asia/Bangkok</span></div>
       <div className="sync-history-body" ref={historyBody} aria-busy={historyBusy}
         style={totalPages > 1 && historyMinHeight ? { minHeight: historyMinHeight } : undefined}>
-      {historyPending ? <p className="sync-history-message" role="status">{pollError ? 'โหลดประวัติไม่สำเร็จ กำลังลองใหม่อีกครั้ง' : 'กำลังโหลดประวัติการซิงก์…'}</p>
-        : !history?.items.length ? <p className="sync-history-message">ยังไม่มีประวัติการซิงก์</p>
+      {historyPending ? <p className="sync-history-message" role="status">{pollError ? 'โหลดประวัติไม่สำเร็จ กำลังลองใหม่อีกครั้ง' : 'กำลังโหลดประวัติการซิงค์…'}</p>
+        : !history?.items.length ? <p className="sync-history-message">ยังไม่มีประวัติการซิงค์</p>
         : <ul className="sync-history">{history.items.map(item => <li key={item.id}>
           <button type="button" className="button secondary" aria-pressed={selected?.id === item.id} onClick={() => setSelected(item)}>
             {time(item.startedAt)} <ArrowRight size={15} aria-hidden="true" />
@@ -242,7 +269,7 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
         <p className="muted" role="status">{historyPending ? `หน้า ${number.format(page)} / ${number.format(totalPages)}`
           : history.total ? `แสดง ${number.format((page - 1) * history.pageSize + 1)}–${number.format((page - 1) * history.pageSize + history.items.length)} จากทั้งหมด ${number.format(history.total)} รายการ`
           : 'ทั้งหมด 0 รายการ'}</p>
-        {totalPages > 1 && <nav className="sync-pagination" aria-label="หน้าประวัติการซิงก์">
+        {totalPages > 1 && <nav className="sync-pagination" aria-label="หน้าประวัติการซิงค์">
           <button type="button" className="button secondary" disabled={historyBusy || page === 1} onClick={() => changeHistoryPage(page - 1)}>
             <ChevronLeft size={16} aria-hidden="true"/><span>ก่อนหน้า</span></button>
           <div className="sync-page-numbers">{pageNumbers.map((item, index) => <span className="sync-page-slot" key={item}>
@@ -255,10 +282,10 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
             <span>ถัดไป</span><ChevronRight size={16} aria-hidden="true"/></button>
         </nav>}
       </div>}
-      {Boolean(history?.audit.length) && <details className="sync-settings-audit"><summary>ประวัติการเปิด-ปิดซิงก์อัตโนมัติ</summary>
+      {Boolean(history?.audit.length) && <details className="sync-settings-audit"><summary>ประวัติการเปิด-ปิดซิงค์อัตโนมัติ</summary>
         <ul>{history?.audit.map((audit, index) => <li key={audit.at + index}>
           <time dateTime={audit.at}>{time(audit.at)}</time>{' '}
-          <SyncBadge state={audit.automatic ? 'ON' : 'OFF'} label={audit.automatic ? 'เปิดการซิงก์อัตโนมัติ' : 'ปิดการซิงก์อัตโนมัติ'} />
+          <SyncBadge state={audit.automatic ? 'ON' : 'OFF'} label={audit.automatic ? 'เปิดการซิงค์อัตโนมัติ' : 'ปิดการซิงค์อัตโนมัติ'} />
         </li>)}</ul>
       </details>}
     </section>

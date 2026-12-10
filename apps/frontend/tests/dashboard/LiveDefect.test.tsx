@@ -372,7 +372,7 @@ it('shows BOOM with the other stations and explains the confirmed sync refresh',
   expect(page).toContain('ARM');
   expect(page).toContain('BOOM');
   expect(page).not.toContain('Waiting for Data');
-  expect(page).toContain('เมื่อยืนยันการซิงก์สำเร็จ');
+  expect(page).toContain('เมื่อยืนยันการซิงค์สำเร็จ');
   expect(page).toContain('รวมทุก Model');
   expect(page).toContain('แสดงสูงสุด 30 คู่ Model และ Serial ล่าสุดต่อไลน์');
   expect(page).not.toContain('เลือกผลตรวจล่าสุดต่อเบอร์รถ (Serial)');

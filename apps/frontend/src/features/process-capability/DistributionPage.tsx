@@ -1,3 +1,4 @@
+import { pageLabels } from '../../lib/page-labels';
 import { useEffect, useState } from 'react';
 import { readPreference, writePreference, record, textValue } from '../../lib/ui-preferences';
 import { useDashboardQuery } from '../dashboard/use-dashboard-query';
@@ -54,7 +55,7 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
   <div className="container">
    <header className="top">
     <div>
-     <h1>Process Capability Analysis</h1>
+     <h1>{pageLabels.distribution}</h1>
      <p>การกระจายค่าตรวจวัดจากรถสูงสุด 30 คันล่าสุดตามเวลาลงทะเบียน</p>
     </div>
     <FreshnessNotice {...freshness} refreshing={Boolean(snapshot&&loading&&!optionsError)} stale={Boolean(snapshot&&(error||optionsError))}/>

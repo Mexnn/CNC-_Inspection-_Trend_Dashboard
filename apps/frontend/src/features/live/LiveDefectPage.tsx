@@ -1,3 +1,4 @@
+import { pageLabels } from '../../lib/page-labels';
 import { usePreference } from '../../lib/ui-preferences';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Activity, AlertCircle, ArrowRight, ChevronDown, CircleHelp, Clock3, RefreshCw, X } from 'lucide-react';
@@ -356,7 +357,7 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {}, us
   return <main className="content live-page">
     <div className="live-page-head">
       <div><span className="live-eyebrow"><Activity size={15} aria-hidden="true"/> CNC MONITORING</span>
-        <h1>Live Defect Monitoring</h1>
+        <h1>{pageLabels.live}</h1>
         <p>ติดตามผล Defect ตามเบอร์รถ 30 เบอร์ล่าสุด · {sections.map(section => section.toUpperCase()).join(' / ')} · รวมทุก Model</p>
       </div>
       <div className="live-refresh-status">
@@ -384,7 +385,7 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {}, us
     {selection && <VehicleDetailDrawer item={displayItem} missing={!selectedItem}
       position={position} onClose={closeDrawer} onOpenDetailed={() => { closeDrawer(); onOpenDetailed(); }} />}
     <footer className="live-data-note"><Clock3 size={14} aria-hidden="true"/>
-      ผลตรวจจะอัปเดตเมื่อยืนยันการซิงก์สำเร็จ · แสดงสูงสุด 30 คู่ Model และ Serial ล่าสุดต่อไลน์
+      ผลตรวจจะอัปเดตเมื่อยืนยันการซิงค์สำเร็จ · แสดงสูงสุด 30 คู่ Model และ Serial ล่าสุดต่อไลน์
     </footer>
   </main>;
 }

@@ -1,3 +1,4 @@
+import { pageLabels } from '../../lib/page-labels';
 import { readPreference, writePreference, record, textValue, validDate } from '../../lib/ui-preferences';
 import { useEffect,useState } from 'react';
 import { AlertCircle,ArrowRight,RefreshCw,ShieldAlert,Activity,Database,Server,HardDrive } from 'lucide-react';
@@ -96,7 +97,7 @@ export function SystemErrorsPage({onExpired,userId}:{onExpired:()=>void;userId?:
   return {...previous,[field]:value||undefined};
  });
  return <main className="content system-errors-page">
-  <div className="system-errors-heading"><div><span className="eyebrow">OPERATIONS / SYSTEM HEALTH</span><h1>บันทึกข้อผิดพลาดระบบ</h1><p className="muted">ค้นหาเหตุการณ์ทางเทคนิคสำหรับ Admin · อ่านอย่างเดียว · แสดงข้อมูลที่ผ่านการจำกัดความอ่อนไหว</p></div><div className="system-errors-symbol"><ShieldAlert size={30}/></div></div>
+  <div className="system-errors-heading"><div><span className="eyebrow">OPERATIONS / SYSTEM HEALTH</span><h1>{pageLabels['system-errors']}</h1><p className="muted">ขณะนี้แสดงบันทึกข้อผิดพลาดและเหตุการณ์ทางเทคนิคสำหรับ Admin · อ่านอย่างเดียว · แสดงข้อมูลที่ผ่านการจำกัดความอ่อนไหว</p></div><div className="system-errors-symbol"><ShieldAlert size={30}/></div></div>
   <section className="system-health-summary" aria-label="ภาพรวมสุขภาพระบบ">
    <div className="system-health-statusline"><Activity size={17}/><strong>ภาพรวมจากหลักฐานที่ตรวจสอบได้</strong><span>{overview ? 'ตรวจล่าสุด '+new Intl.DateTimeFormat('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'short',timeStyle:'short'}).format(new Date(overview.checked_at)) : 'กำลังรอผลตรวจบริการ'}</span></div>
    {overviewError && <p className="system-health-unavailable" role="status">ไม่สามารถตรวจสถานะบริการและสรุปประวัติได้ในขณะนี้</p>}
@@ -108,8 +109,8 @@ export function SystemErrorsPage({onExpired,userId}:{onExpired:()=>void;userId?:
     <div className="system-health-card"><AlertCircle size={20}/><span>Critical ในประวัติ</span><strong>{overview?overview.critical.toLocaleString('th-TH'):'—'}</strong></div>
    </div>
    <p className="system-health-note">จำนวนเป็นประวัติสะสม ไม่ยืนยันว่าเหตุการณ์ยังดำเนินอยู่ · สถานะ Worker ตรวจจาก Leader + Readiness Lock ของ PostgreSQL ไม่ใช่การรับรองว่าทุก Import สำเร็จ · เวลาบันทึกก่อนการแก้ Prisma UTC อาจคลาดเคลื่อน 7 ชั่วโมง · ไม่ปรับประวัติย้อนหลังโดยอัตโนมัติ</p>
-   {overview?.factorySync&&<section aria-label="สถานะการซิงก์">
-    <h3>{overview.factorySync.source==='synthetic'?'การซิงก์ข้อมูลสังเคราะห์':overview.factorySync.source==='factory'?'สถานะการซิงก์ Factory'+(overview.factorySync.fixture?' · ข้อมูลทดสอบแยก (ไม่ใช่ Live)':''):'ปิดการซิงก์ Factory'}</h3>
+   {overview?.factorySync&&<section aria-label="สถานะการซิงค์">
+    <h3>{overview.factorySync.source==='synthetic'?'การซิงค์ข้อมูลสังเคราะห์':overview.factorySync.source==='factory'?'สถานะการซิงค์ Factory'+(overview.factorySync.fixture?' · ข้อมูลทดสอบแยก (ไม่ใช่ Live)':''):'ปิดการซิงค์ Factory'}</h3>
     <div className="system-health-cards">{overview.factorySync.stations.map(station=>{
      const time=(value:string|null)=>value?new Date(value).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'}):'—';
      return <article key={station.station} className="system-health-card">
@@ -117,7 +118,7 @@ export function SystemErrorsPage({onExpired,userId}:{onExpired:()=>void;userId?:
       <span>Sync Worker · {station.worker}</span><span>การเชื่อมต่อ · {station.connection}</span>
       <span>ข้อมูลล่าสุด · {station.freshness}</span>
       <span>Runtime phase · {station.phase??'unknown'}</span><span>Catch-up · {station.caughtUp===null?'ไม่ทราบ':station.caughtUp?'ตามทัน':'กำลังตามข้อมูล'}</span>
-      <span>ซิงก์สำเร็จ · {time(station.lastSuccess)}</span><span>พยายามล่าสุด · {time(station.lastAttempt)}</span>
+      <span>ซิงค์สำเร็จ · {time(station.lastSuccess)}</span><span>พยายามล่าสุด · {time(station.lastAttempt)}</span>
       <span>รอบถัดไปโดยประมาณ · {time(station.nextAttempt)}</span><span>Retry · {station.retryCount}</span>
       <span>Quarantine · {station.quarantine}</span><span>Mapping proposals · {station.mappingProposals}</span>
       <span>Mapping coverage · {station.coverage.verified}/{station.coverage.total}</span>

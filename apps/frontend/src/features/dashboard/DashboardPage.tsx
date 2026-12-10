@@ -1,3 +1,4 @@
+import { pageLabels } from '../../lib/page-labels';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useDashboardQuery } from './use-dashboard-query';
 import { readPreference, writePreference, record, textValue, validDate } from '../../lib/ui-preferences';
@@ -81,7 +82,7 @@ export function DashboardPage({onSessionExpired,userId,showDemoFooter=true}:{onS
    : 'พบข้อมูลบันทึก '+availability.days_with_data+' วันในช่วงที่เลือก · ต้องเลือก Model และจุดตรวจเพื่อประเมินความครบ'
   : '';
  return <main className="content dashboard">
-  <div className="dashboard-title-row"><div><h1>แดชบอร์ดแนวโน้มการตรวจ CNC</h1>
+  <div className="dashboard-title-row"><div><h1>{pageLabels.dashboard}</h1>
    <p>เลือกข้อมูลเพื่อดูผลตรวจรายคันและแนวโน้มของแต่ละจุดตรวจ</p></div></div>
   <section className="dashboard-workspace" aria-label="พื้นที่วิเคราะห์ผลตรวจ">
    <div className="workspace-intro"><div><span className="section-kicker">01 <span>/</span> กำหนดเงื่อนไข</span>
@@ -105,7 +106,7 @@ export function DashboardPage({onSessionExpired,userId,showDemoFooter=true}:{onS
      <strong>{result?.count??'—'} <small>{period==='day'&&result?.total_count!==undefined?'จาก '+result.total_count+' คัน':'คัน'}</small></strong></div></div>
    <FreshnessNotice {...freshness} refreshing={loading&&Boolean(result)} stale={Boolean(result&&error)}/>
    {error&&result&&<button className="button" type="button" onClick={()=>setRetry(x=>x+1)}>ลองอีกครั้ง</button>}
-   {error&&!result?<div className="empty" role="alert"><p>ไม่สามารถโหลดข้อมูล Dashboard ได้</p>
+   {error&&!result?<div className="empty" role="alert"><p>ไม่สามารถโหลดข้อมูลผลการตรวจได้</p>
      <p>{error.message}</p>{error instanceof DashboardError&&<p>รหัส {error.code}{error.requestId?' · Request ID '+error.requestId:''}</p>}
      <button className="button primary" type="button" onClick={()=>setRetry(x=>x+1)}>ลองอีกครั้ง</button></div>
    :!hasSelection?<div className="empty dashboard-empty" role="status"><span className="empty-icon"><ListFilter size={30} aria-hidden="true"/></span>

@@ -39,7 +39,7 @@ test('paginates history eight at a time and reserves space during loading and on
   const view = await mountOffControl(service);
   const body = view.host.querySelector<HTMLElement>('.sync-history-body')!;
   Object.defineProperty(body, 'offsetHeight', { value: 512 });
-  const nav = () => view.host.querySelector<HTMLElement>('[aria-label="หน้าประวัติการซิงก์"]')!;
+  const nav = () => view.host.querySelector<HTMLElement>('[aria-label="หน้าประวัติการซิงค์"]')!;
   const button = (label: string) => [...nav().querySelectorAll('button')].find(item => item.textContent?.includes(label))!;
   try {
     expect(view.host.querySelectorAll('.sync-history li')).toHaveLength(8);
@@ -50,7 +50,7 @@ test('paginates history eight at a time and reserves space during loading and on
     await act(async () => button('ถัดไป').click());
     expect(view.host.querySelectorAll('.sync-history li')).toHaveLength(0);
     expect(body.style.minHeight).toBe('512px');
-    expect(view.host.textContent).toContain('กำลังโหลดประวัติการซิงก์');
+    expect(view.host.textContent).toContain('กำลังโหลดประวัติการซิงค์');
     expect(button('ถัดไป').disabled).toBe(true);
     await act(async () => release());
     expect(view.host.querySelectorAll('.sync-history li')).toHaveLength(8);
@@ -62,7 +62,7 @@ test('paginates history eight at a time and reserves space during loading and on
     expect(view.host.textContent).toContain('แสดง 17–17 จากทั้งหมด 17 รายการ');
     expect(button('ถัดไป').disabled).toBe(true);
     await act(async () => view.host.querySelector<HTMLButtonElement>('.sync-history button')!.click());
-    expect(view.host.textContent).toContain('ผลการซิงก์จากประวัติ');
+    expect(view.host.textContent).toContain('ผลการซิงค์จากประวัติ');
     await act(async () => nav().querySelector<HTMLButtonElement>('[aria-label="หน้าที่ 1"]')!.click());
     expect(view.host.textContent).toContain('แสดง 1–8 จากทั้งหมด 17 รายการ');
     expect(service.change).not.toHaveBeenCalled();
@@ -93,15 +93,15 @@ test('limits the navigation to Admin and opening the page only reads status, his
     expect(service.history).toHaveBeenCalledOnce();
     expect(service.connectivity).toHaveBeenCalledOnce();
     expect(service.change).not.toHaveBeenCalled();
-    expect(host.textContent).toContain('ปิดใช้งานการซิงก์อัตโนมัติ');
+    expect(host.querySelector('[role="switch"][aria-checked="false"]')?.textContent).toBe('ปิดอยู่');
     expect(host.querySelector('[data-state="IDLE"][data-tone="success"]')).not.toBeNull();
     const buttons = [...host.querySelectorAll('button')];
-    const run = buttons.find(button => button.textContent?.includes('ซิงก์ข้อมูลทันที'));
+    const run = buttons.find(button => button.textContent?.includes('ซิงค์ข้อมูลทันที'));
     expect(run?.disabled).toBe(false);
     await act(async () => { run?.click(); });
     expect(service.change).toHaveBeenCalledOnce();
     expect(service.change).toHaveBeenCalledWith(status.revision, null, expect.any(AbortSignal));
-    expect(host.textContent).toContain('รับคำขอซิงก์ข้อมูลแล้ว');
+    expect(host.textContent).toContain('รับคำขอซิงค์ข้อมูลแล้ว');
     expect(host.textContent).not.toContain('562fdff3-cf0a-49b3-b1b9-56a3c01c9e40');
     status.controlsEnabled = false;
     await act(async () => root.render(<SyncManagementPage service={{ ...service }} onExpired={onExpired} />));
@@ -131,35 +131,123 @@ test('shows current and historical stage results and keeps internal counters and
   const at='2026-12-07T06:00:00.000Z';
   const stage:SyncStage={status:'COMPLETE',attempt:at,success:at,elapsedMs:1450,error:null,stations:[{
     station:'BOOM',scanned:12,persisted:9,insert:3,update:1,skip:5,excluded:3,deleteIneligible:1,held:1,reasons:{MODEL_MISSING:3},
-  }]};
+  }, {station:'ARM',scanned:8,persisted:null,insert:0,update:2,skip:7,excluded:0,deleteIneligible:0,held:0,reasons:{}}]};
   const active:SyncRun={id:'active',trigger:'AUTO',actor:null,phase:'DIRECT',outcome:'RUNNING',startedAt:at,
     endedAt:null,error:null,sync1:null,sync2:null,direct:null};
   const partial:SyncRun={...active,id:'partial',phase:'DONE',outcome:'PARTIAL',endedAt:at,direct:undefined,sync1:stage,
     sync2:{...stage,status:'FAILED',success:null,error:'SYNC_FIXTURE_FAILED'}};
   const unconfirmed:SyncRun={...partial,id:'unconfirmed',outcome:'FAILED',sync2:{...stage,status:'UNCONFIRMED',success:null}};
+  const completed:SyncRun={...active,id:'direct',trigger:'MANUAL',phase:'DONE',outcome:'COMPLETE',endedAt:at,direct:stage};
   const service={
-    status:vi.fn().mockResolvedValue({...snapshot(),active,effective:'RUNNING',canRun:false}),
-    history:vi.fn().mockResolvedValue({items:[partial,unconfirmed],total:2,page:1,pageSize:20,audit:[]}),
+    status:vi.fn().mockResolvedValue({...snapshot(),active,latest:completed,effective:'RUNNING',canRun:false}),
+    history:vi.fn().mockResolvedValue({items:[partial,unconfirmed,completed],total:3,page:1,pageSize:8,audit:[]}),
     change:vi.fn(),
   };
   const page=await mountOffControl(service);
   try {
-    expect(page.host.querySelector('[data-state="OFF"][data-tone="neutral"]')).not.toBeNull();
+    expect(page.button.getAttribute('aria-checked')).toBe('false');
+    expect(page.button.disabled).toBe(false);
     expect(page.host.querySelector('.sync-stage [data-state="RUNNING"][data-tone="progress"]')).not.toBeNull();
     expect(page.host.querySelectorAll('.sync-stage')).toHaveLength(1);
     expect(page.host.textContent).toContain('รอบที่รับไว้ยังดำเนินต่อ');
     expect(page.host.textContent).toContain('ทุก 15 นาที');
     expect(page.host.textContent).not.toContain('ไม่ผ่านเงื่อนไข');
     expect(page.host.textContent).not.toMatch(/ลบตามเงื่อนไข|พักไว้|MODEL_MISSING/);
+    function expectTable(table: HTMLTableElement, source: string, destination: string) {
+      const cells = (selector: string) => [...table.querySelectorAll(selector)].map(cell => cell.textContent);
+      expect(cells('thead th')).toEqual(['สถานี', source, destination, 'เพิ่มใหม่', 'แก้ไขข้อมูล', 'ข้อมูลเดิม']);
+      expect(cells('tbody tr:first-child > *')).toEqual(['BOOM', '12', '9', '3', '1', '5']);
+      expect(cells('tbody tr:last-child > *')).toEqual(['ARM', '8', '—', '0', '2', '7']);
+      expect(cells('tfoot tr > *')).toEqual(['รวม', '20', '—', '3', '3', '12']);
+      expect(document.getElementById(table.getAttribute('aria-describedby')!)?.textContent).toContain('หลายเวอร์ชันของรถคันเดียว');
+    }
     const items=page.host.querySelectorAll<HTMLButtonElement>('.sync-history button');
+    const tables = () => page.host.querySelectorAll<HTMLTableElement>('.sync-stage table');
     await act(async()=>items[0].click());
-    expect(page.host.textContent).toContain('ผลการซิงก์จากประวัติ');
+    expect(page.host.textContent).toContain('ผลการซิงค์จากประวัติ');
     expect(page.host.querySelector('[data-state="PARTIAL"][data-tone="warning"]')).not.toBeNull();
     expect(page.host.querySelector('.sync-stage [data-state="FAILED"][data-tone="failure"]')).not.toBeNull();
+    expectTable(tables()[0], 'ข้อมูลจากโรงงาน', 'ข้อมูลในฐานกลาง');
+    expectTable(tables()[1], 'ข้อมูลจากฐานกลาง', 'ข้อมูลในเว็บไซต์');
+    expect(page.host.textContent).toContain('ระงับการเปลี่ยนแปลงรายการที่เกี่ยวข้อง');
     expect(page.host.querySelectorAll('.sync-connectivity [data-tone="success"]')).toHaveLength(2);
     await act(async()=>items[1].click());
     expect(page.host.querySelector('.sync-stage [data-state="UNCONFIRMED"][data-tone="warning"]')).not.toBeNull();
+    await act(async()=>items[2].click());
+    expect(tables()).toHaveLength(1);
+    expectTable(tables()[0], 'ข้อมูลจากโรงงาน', 'ข้อมูลในเว็บไซต์');
+    expect(page.host.textContent).toContain('สั่งโดย Admin');
+    const latest = [...page.host.querySelectorAll('button')].find(button => button.textContent === 'กลับไปรอบล่าสุด')!;
+    await act(async()=>latest.click());
+    expect(page.host.textContent).toContain('ผลการซิงค์รอบล่าสุด');
+    expect(tables()).toHaveLength(0);
     expect(service.change).not.toHaveBeenCalled();
+  } finally { await page.unmount(); }
+});
+
+test.each([
+  { next: null, worker: 'ไม่สามารถติดต่อบริการซิงค์' },
+  { next: { ...snapshot('unavailable', true), effective: 'UNAVAILABLE' as const }, worker: 'ไม่สามารถติดต่อบริการซิงค์' },
+])('keeps the switch neutral while loading and when status is unavailable ($next)', async ({ next, worker }) => {
+  let resolveStatus!: (status: SyncControlStatus | null) => void;
+  const service = {
+    status: vi.fn(() => new Promise<SyncControlStatus | null>(resolve => { resolveStatus = resolve; })),
+    history: vi.fn(history),
+    change: vi.fn(),
+  };
+  const page = await mountOffControl(service);
+  const control = () => page.host.querySelector<HTMLButtonElement>('.sync-automatic-switch')!;
+  try {
+    expect(control().textContent).toBe('กำลังโหลด');
+    expect(control().disabled).toBe(true);
+    expect(control().hasAttribute('aria-checked')).toBe(false);
+    await act(async () => resolveStatus(next));
+    expect(control().textContent).toBe('ยังยืนยันสถานะไม่ได้');
+    expect(control().disabled).toBe(true);
+    expect(control().hasAttribute('aria-checked')).toBe(false);
+    expect(page.host.textContent).toContain(worker);
+    expect(service.change).not.toHaveBeenCalled();
+  } finally { await page.unmount(); }
+});
+
+test('keeps OFF during an ON request and shows ON only after the server confirms it', async () => {
+  let resolveChange!: (result: { status: SyncControlStatus; runId: null }) => void;
+  const on = snapshot('confirmed-on', true);
+  const status = vi.fn().mockResolvedValueOnce(snapshot()).mockResolvedValue(on);
+  const service = {
+    status, history: vi.fn(history),
+    change: vi.fn(() => new Promise<{ status: SyncControlStatus; runId: null }>(resolve => { resolveChange = resolve; })),
+  };
+  const page = await mountOffControl(service);
+  try {
+    await act(async () => page.button.click());
+    expect(page.button.getAttribute('aria-checked')).toBe('false');
+    expect(page.button.textContent).toBe('ปิดอยู่');
+    expect(page.button.disabled).toBe(true);
+    expect(page.host.textContent).toContain('กำลังส่งคำขอ');
+    await act(async () => resolveChange({ status: on, runId: null }));
+    expect(page.button.getAttribute('aria-checked')).toBe('true');
+    expect(page.button.textContent).toBe('เปิดอยู่');
+    expect(page.button.disabled).toBe(false);
+    expect(service.change).toHaveBeenCalledWith('initial', true, expect.any(AbortSignal));
+  } finally { await page.unmount(); }
+});
+
+test('failed ON and failed refresh identify the last confirmed setting without claiming success', async () => {
+  const service = {
+    status: vi.fn().mockResolvedValueOnce(snapshot()).mockRejectedValue(new TypeError('poll failed')),
+    history: vi.fn(history),
+    change: vi.fn().mockRejectedValue(new TypeError('lost response')),
+  };
+  const page = await mountOffControl(service);
+  try {
+    await act(async () => page.button.click());
+    expect(page.button.getAttribute('aria-checked')).toBe('false');
+    expect(page.button.disabled).toBe(true);
+    expect(page.host.textContent).toContain('แสดงสถานะอัตโนมัติล่าสุดที่ยืนยันได้');
+    expect(page.host.textContent).toContain('ยืนยันผลคำขอไม่ได้');
+    expect(page.host.textContent).toContain('โหลดสถานะการซิงค์ไม่สำเร็จ');
+    expect(page.host.textContent).not.toContain('บันทึกการตั้งค่าแล้ว');
   } finally { await page.unmount(); }
 });
 
@@ -178,7 +266,7 @@ test('explicit OFF refreshes the status and retries a single stale revision with
   try {
     await act(async () => { page.button.click(); page.button.click(); });
     expect(service.change.mock.calls.map(call => call.slice(0, 2))).toEqual([['fresh', false], ['accepted-auto', false]]);
-    expect(page.host.textContent).toContain('ยืนยันปิดการซิงก์อัตโนมัติแล้ว');
+    expect(page.host.textContent).toContain('ยืนยันปิดการซิงค์อัตโนมัติแล้ว');
     expect(page.button.getAttribute('aria-checked')).toBe('false');
   } finally { await page.unmount(); }
 });
@@ -193,7 +281,7 @@ test('leaving Sync Management cancels the pending OFF flow before a stale respon
   const page = await mountOffControl(service);
   await act(async () => { page.button.click(); });
   expect(page.button.disabled).toBe(true);
-  expect(page.host.textContent).toContain('กำลังปิดการซิงก์อัตโนมัติ');
+  expect(page.host.textContent).toContain('กำลังปิดการซิงค์อัตโนมัติ');
   await page.unmount();
   await act(async () => { rejectChange(new ApiError(409, 'SYNC_STALE')); });
   expect(service.change).toHaveBeenCalledTimes(1);
@@ -209,7 +297,7 @@ test('explicit OFF already confirmed by latest status performs no mutation', asy
   try {
     await act(async () => { page.button.click(); });
     expect(service.change).not.toHaveBeenCalled();
-    expect(page.host.textContent).toContain('ยืนยันปิดการซิงก์อัตโนมัติแล้ว');
+    expect(page.host.textContent).toContain('ยืนยันปิดการซิงค์อัตโนมัติแล้ว');
   } finally { await page.unmount(); }
 });
 
@@ -231,6 +319,6 @@ test.each([
     expect(service.change).toHaveBeenCalledTimes(attempts);
     expect(service.change.mock.calls.every(call => call[1] === false)).toBe(true);
     expect(page.onExpired).toHaveBeenCalledTimes(expired ? 1 : 0);
-    expect(page.host.textContent).toContain('ยังยืนยันการปิดซิงก์อัตโนมัติไม่ได้');
+    expect(page.host.textContent).toContain('ยังยืนยันการปิดซิงค์อัตโนมัติไม่ได้');
   } finally { await page.unmount(); }
 });

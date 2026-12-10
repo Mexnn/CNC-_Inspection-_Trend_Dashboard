@@ -71,7 +71,7 @@ afterEach(async()=>{await act(async()=>root.unmount());host.remove();sessionStor
 it('shows the confirmed website version beside station data and clears the previous station graph',async()=>{
  await selectReport('center');await waitForText('CENTER-FIXTURE');
  expect(notice()?.getAttribute('datetime')).toBe(localTime.center);
- expect(host.textContent).toContain('ยืนยันการซิงก์ล่าสุด');
+ expect(host.textContent).toContain('ยืนยันการซิงค์ล่าสุด');
  expect(host.querySelector('tbody')?.textContent).toContain('OK');
  await selectReport('arm');await waitForText('ARM-FIXTURE');
  expect(notice()?.getAttribute('datetime')).toBe(localTime.center);
