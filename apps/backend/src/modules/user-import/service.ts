@@ -15,8 +15,8 @@ export function importMessage(code: string, column?: string): string {
   if (code === 'IMPORT_FILE_INTEGRITY_FAILED') return 'ไฟล์นำเข้าไม่ตรงกับพรีวิว กรุณายกเลิกและอัปโหลดใหม่';
   if (code === 'INVALID_REQUEST') return 'คำขอไม่ถูกต้อง';
   if (code === 'INVALID_MULTIPART') return 'กรุณาอัปโหลดไฟล์เพียงหนึ่งไฟล์ในช่อง file';
-  if (code === 'EMPTY_IMPORT') return 'ไฟล์ Excel ยังไม่มีรายชื่อ กรุณากรอกข้อมูลตั้งแต่แถวที่ 2 ก่อนอัปโหลด';
-  if (code === 'INVALID_HEADERS') return 'หัวตารางต้องเป็น employee_id, first_name, last_name หรือไฟล์เดิม employee_id, full_name';
+  if (code === 'EMPTY_IMPORT') return 'ไฟล์ Excel ยังไม่มีรายชื่อ กรุณากรอกข้อมูลตั้งแต่แถวที่ 6 ในเทมเพลตภาษาไทย หรือแถวที่ 2 ในเทมเพลตภาษาอังกฤษเดิม';
+  if (code === 'INVALID_HEADERS') return 'กรุณาใช้เทมเพลตภาษาไทยที่มีหัวตาราง รหัสพนักงาน / ชื่อ / นามสกุล ในแถวที่ 5 หรือเทมเพลตภาษาอังกฤษเดิมที่มีหัวตาราง employee_id / full_name หรือ employee_id / first_name / last_name ในแถวที่ 1';
   if (code === 'INVALID_WORKSHEET_COUNT') return 'ไฟล์ต้องมีชีต Users เพียงหนึ่งชีต';
   if (code === 'FORMULA_NOT_ALLOWED') return 'ไฟล์มีสูตร Excel กรุณากรอกข้อมูลเป็นข้อความหรือค่าปกติเท่านั้น';
   if (code === 'UPLOAD_TIMEOUT') return 'หมดเวลารับไฟล์ กรุณาลองใหม่';

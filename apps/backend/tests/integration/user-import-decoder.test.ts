@@ -17,6 +17,12 @@ async function workbook(rows: unknown[][], headers: unknown[] = ['employee_id', 
 async function failure(bytes: Buffer, code: string) {
   await assert.rejects(decodeUserImportWorkbook(bytes), error => error instanceof InvalidImportWorkbook && error.code === code);
 }
+async function filledTemplate(edit: (sheet: ExcelJS.Worksheet) => void) {
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(await readFile(new URL('../../assets/user-import-template.xlsx', import.meta.url)) as unknown as Parameters<typeof book.xlsx.load>[0]);
+  edit(book.worksheets[0]);
+  return Buffer.from(await book.xlsx.writeBuffer());
+}
 
 test('reads text IDs and physical row numbers from a valid XLSX', async () => {
   const bytes = await workbook([['0001', 'สมชาย'], [], ['2', 'Jane']]);
@@ -33,16 +39,42 @@ test('reads separate name and surname, retaining the physical row number', async
   assert.deepEqual(rows, [{excel_row_number:2, employee_id:'0001', first_name:'สมชาย', last_name:'ใจดี'}]);
 });
 
-test('official template accepts a filled split-name row end to end', async () => {
-  const book = new ExcelJS.Workbook();
-  await book.xlsx.load(await readFile(new URL('../../assets/user-import-template.xlsx', import.meta.url)) as unknown as Parameters<typeof book.xlsx.load>[0]);
-  const sheet = book.getWorksheet('Users')!;
-  sheet.getCell('A2').value = '00001'; sheet.getCell('B2').value = 'สมชาย'; sheet.getCell('C2').value = 'ใจดี';
-  const rows = await decodeUserImportWorkbook(Buffer.from(await book.xlsx.writeBuffer()));
+test('official Thai template preserves leading zeros, physical rows and split-name validation', async () => {
+  const bytes = await filledTemplate(sheet => {
+    sheet.getRow(6).values = ['00001', 'สมชาย', 'ใจดี'];
+    sheet.getRow(7).values = ['00002', 'ขาดนามสกุล'];
+    sheet.getRow(5005).values = ['00003', 'สมหญิง', 'ทดสอบ'];
+  });
+  const rows = await decodeUserImportWorkbook(bytes);
+  assert.deepEqual(rows.map(row => row.excel_row_number), [6, 7, 5005]);
   const result = validateImportRows(rows, new Set());
-  assert.equal(result.valid_rows, 1);
+  assert.equal(result.valid_rows, 2);
   assert.equal(result.rows[0].employee_id, '00001');
   assert.equal(result.rows[0].full_name, 'สมชาย ใจดี');
+  assert.equal(result.rows[1].excel_row_number, 7);
+  assert.equal(result.rows[1].status, 'invalid');
+});
+
+test('Thai template counts only filled records at the 5000-row boundary', async () => {
+  const fill = (count: number) => filledTemplate(sheet => {
+    for (let i = 0; i < count; i++) sheet.getRow(i + 6).values = [String(i + 1), 'ชื่อทดสอบ', 'นามสกุลทดสอบ'];
+  });
+  const rows = await decodeUserImportWorkbook(await fill(5000));
+  assert.equal(rows.length, 5000);
+  assert.equal(rows.at(-1)?.excel_row_number, 5005);
+  await failure(await fill(5001), 'TOO_MANY_ROWS');
+});
+
+test('rejects changed Thai guide values, populated separators and mixed headers', async () => {
+  await failure(await filledTemplate(sheet => { sheet.getCell('A2').value = 'คำแนะนำที่แก้ไข'; }), 'INVALID_HEADERS');
+  await failure(await filledTemplate(sheet => { sheet.getRow(4).values = ['0123', 'ข้อมูลผิดแถว', 'ทดสอบ']; }), 'INVALID_HEADERS');
+  await failure(await filledTemplate(sheet => { sheet.getCell('B5').value = 'first_name'; }), 'INVALID_HEADERS');
+  await failure(await workbook([['1','One','Name'], [], [], ['รหัสพนักงาน','ชื่อ','นามสกุล']], ['employee_id','first_name','last_name']), 'INVALID_HEADERS');
+});
+
+test('rejects missing preamble merges and extra data merges in Thai template', async () => {
+  await failure(await filledTemplate(sheet => { sheet.unMergeCells('A3:C3'); }), 'INVALID_HEADERS');
+  await failure(await filledTemplate(sheet => { sheet.mergeCells('B6:C6'); }), 'INVALID_HEADERS');
 });
 
 test('rejects a fourth column in the separate-name workbook', async () => {

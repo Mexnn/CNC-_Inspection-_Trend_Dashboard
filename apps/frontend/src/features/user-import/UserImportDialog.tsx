@@ -31,16 +31,16 @@ export function UserImportDialog({userId,initialBatch,onClose,onHistory,onExpire
    <div className="import-template-card">
      <div className="import-template-header">
        <span className="import-template-icon"><FileSpreadsheet size={24} aria-hidden="true"/></span>
-       <div><strong>Excel Template สำหรับเพิ่มผู้ใช้</strong><p>กรอกทั้งรหัสพนักงาน ชื่อ และนามสกุลแยกคอลัมน์ โดยชื่อเต็มรวมกันไม่เกิน 150 ตัวอักษร บัญชีใหม่จะได้รับสิทธิ์ Viewer</p><p>ไฟล์ Template แบบเดิมที่รวมชื่อ-นามสกุลยังใช้งานได้</p></div>
+       <div><strong>Excel Template สำหรับเพิ่มผู้ใช้</strong><p>กรอกรหัสพนักงาน ชื่อ และนามสกุล ตั้งแต่แถวที่ 6 โดยชื่อเต็มรวมกันไม่เกิน 150 ตัวอักษร บัญชีใหม่จะได้รับสิทธิ์ Viewer</p><p>เทมเพลตภาษาอังกฤษเดิมยังใช้งานได้ (เริ่มแถวที่ 2)</p></div>
      </div>
      <button type="button" className="button secondary" disabled={busy} onClick={download}><Download size={17} aria-hidden="true"/>ดาวน์โหลด Template</button>
    </div>
    <div className="import-guidelines" aria-label="วิธีเตรียมไฟล์ Excel">
-     <div className="import-guideline"><strong>01 · เตรียมไฟล์</strong><span>ใช้ .xlsx จาก Template เดียวกัน และกรอกข้อมูลตั้งแต่แถวที่ 2</span></div>
+     <div className="import-guideline"><strong>01 · เตรียมไฟล์</strong><span>ใช้ไฟล์แม่แบบ .xlsx และกรอกข้อมูล 1 คนต่อแถว</span></div>
      <div className="import-guideline"><strong>02 · ตรวจสอบ</strong><span>ระบบตรวจข้อมูลซ้ำและรูปแบบก่อนบันทึกจริง</span></div>
      <div className="import-guideline"><strong>03 · ยืนยันนำเข้า</strong><span>ดูพรีวิวก่อนยืนยัน บัญชีที่ผ่านเท่านั้นจึงจะถูกสร้าง</span></div>
    </div>
-   <div className="import-template-note"><Info size={17} aria-hidden="true"/><span><strong>สำคัญ:</strong> Template ที่เพิ่งดาวน์โหลดจะยังไม่มีรายชื่อ หากอัปโหลดไฟล์เปล่าจะไม่มีข้อมูลให้นำเข้า ต้องกรอกอย่างน้อย 1 คนก่อน</span></div>
+   <div className="import-template-note"><Info size={17} aria-hidden="true"/><span>กรอกรายชื่ออย่างน้อย 1 คนก่อนอัปโหลด เทมเพลตภาษาไทยเริ่มแถวที่ 6 ส่วนเทมเพลตภาษาอังกฤษเดิมเริ่มแถวที่ 2</span></div>
    <label className={"import-upload-zone"+(dragging ? " is-dragging" : "")} htmlFor="import-file"
      onDragOver={event=>{event.preventDefault();if(!busy&&!uploadUncertain)setDragging(true);}}
      onDragLeave={event=>{event.preventDefault();setDragging(false);}}

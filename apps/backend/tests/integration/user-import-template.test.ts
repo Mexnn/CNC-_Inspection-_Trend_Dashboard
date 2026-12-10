@@ -34,25 +34,33 @@ for (const mode of ['source', 'compiled'] as const) {
   });
 }
 
-test('official Excel template is a visible bordered input grid and contains no user records', async () => {
+test('approved Thai template has the specified merged guidance, frozen header and 5000 blank text rows', async () => {
  const ExcelJS = (await import('exceljs')).default;
  const workbook = new ExcelJS.Workbook();
  await workbook.xlsx.readFile(fileURLToPath(new URL('../../assets/user-import-template.xlsx', import.meta.url)));
  assert.equal(workbook.worksheets.length, 1);
  const sheet=workbook.worksheets[0];
  assert.equal(sheet.name, 'Users');
- assert.equal(sheet.getCell('A1').value, 'employee_id');
- assert.equal(sheet.getCell('B1').value, 'first_name');
- assert.equal(sheet.getCell('C1').value, 'last_name');
- assert.equal(sheet.actualRowCount, 1);
- assert.equal(sheet.getCell('A1').border?.left?.style, 'medium');
- assert.equal(sheet.getCell('A2').border?.right?.style, 'thin');
- assert.equal(sheet.getCell('B2').border?.bottom?.style, 'thin');
- assert.equal(sheet.getCell('A5001').border?.left?.style, 'thin');
- assert.equal(sheet.getCell('B5001').border?.right?.style, 'thin');
- assert.equal(sheet.getCell('C5001').border?.right?.style, 'thin');
- assert.equal(sheet.getCell('A2').numFmt, '@');
- assert.equal(sheet.getCell('B2').numFmt, '@');
- assert.equal(sheet.getCell('C2').numFmt, '@');
+ assert.equal(sheet.getCell('A1').value, 'แบบฟอร์มเพิ่มพนักงาน');
+ assert.equal(sheet.getCell('A2').value, 'กรอกข้อมูลตั้งแต่แถวที่ 6  •  1 คนต่อแถว  •  กรอกครบทั้ง 3 ช่อง');
+ assert.equal(sheet.getCell('A3').value, 'รหัสพนักงานใช้ตัวเลขเท่านั้น  |  บัญชีใหม่ได้รับสิทธิ์ Viewer');
+ assert.equal(sheet.getRow(4).actualCellCount, 0);
+ assert.deepEqual([sheet.getCell('A5').value, sheet.getCell('B5').value, sheet.getCell('C5').value], ['รหัสพนักงาน', 'ชื่อ', 'นามสกุล']);
+ assert.deepEqual([...sheet.model.merges].sort(), ['A1:C1', 'A2:C2', 'A3:C3']);
+ const [view] = sheet.views;
+ assert.ok(view.state === 'frozen');
+ assert.equal(view.ySplit, 5);
+ assert.equal(view.topLeftCell, 'A6');
+ assert.equal(view.showGridLines, false);
+ assert.deepEqual(sheet.columns.map(column=>column.width), [25, 32, 36]);
+ assert.equal(sheet.actualRowCount, 4);
+ assert.equal(sheet.rowCount, 5005);
+ for (let row = 6; row <= 5005; row++) {
+   for (const column of [1, 2, 3]) {
+     const cell = sheet.getCell(row, column);
+     assert.equal(cell.value, null);
+     assert.equal(cell.numFmt, '@');
+   }
+ }
  assert.ok((await readFile(new URL('../../assets/user-import-template.xlsx', import.meta.url))).byteLength < 5*1024*1024);
 });
