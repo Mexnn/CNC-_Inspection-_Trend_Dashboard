@@ -251,6 +251,45 @@ test('failed ON and failed refresh identify the last confirmed setting without c
   } finally { await page.unmount(); }
 });
 
+test.each([null, { ...snapshot('unavailable', true), effective: 'UNAVAILABLE' as const }, new TypeError('offline')])(
+  'holds a lost ON request through deferred and unavailable confirmation (%s)',
+  async (unavailable) => {
+    vi.useFakeTimers();
+    let resolvePoll!: (status: SyncControlStatus | null) => void;
+    let rejectPoll!: (reason: unknown) => void;
+    const service = {
+      status: vi.fn().mockResolvedValueOnce(snapshot())
+        .mockImplementationOnce(() => new Promise<SyncControlStatus | null>((resolve, reject) => {
+          resolvePoll = resolve;
+          rejectPoll = reject;
+        })).mockResolvedValue(snapshot('fresh-opposite')),
+      history: vi.fn(history),
+      change: vi.fn().mockRejectedValue(new TypeError('lost response')),
+    };
+    const page = await mountOffControl(service);
+    try {
+      await act(async () => { page.button.click(); page.button.click(); });
+      expect(page.button.disabled).toBe(true);
+      expect(page.button.getAttribute('aria-checked')).toBe('false');
+      await act(async () => {
+        if (unavailable instanceof Error) rejectPoll(unavailable);
+        else resolvePoll(unavailable);
+      });
+      expect(page.button.disabled).toBe(true);
+      expect(page.button.getAttribute('aria-checked')).toBe('false');
+      await act(async () => { page.button.click(); });
+      expect(service.change).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+      expect(page.button.disabled).toBe(false);
+      expect(page.host.textContent).toContain('สถานะล่าสุดไม่ตรงกับคำขอ');
+      expect(service.change).toHaveBeenCalledTimes(1);
+    } finally {
+      await page.unmount();
+      vi.useRealTimers();
+    }
+  },
+);
+
 test('explicit OFF refreshes the status and retries a single stale revision with the same intent', async () => {
   const confirmed = snapshot('confirmed');
   const service = {
@@ -319,6 +358,8 @@ test.each([
     expect(service.change).toHaveBeenCalledTimes(attempts);
     expect(service.change.mock.calls.every(call => call[1] === false)).toBe(true);
     expect(page.onExpired).toHaveBeenCalledTimes(expired ? 1 : 0);
-    expect(page.host.textContent).toContain('ยังยืนยันการปิดซิงค์อัตโนมัติไม่ได้');
+    expect(page.host.textContent).toContain(expired
+      ? 'ยังยืนยันการปิดซิงค์อัตโนมัติไม่ได้' : 'สถานะล่าสุดไม่ตรงกับคำขอ');
+    expect(page.button.disabled).toBe(expired);
   } finally { await page.unmount(); }
 });

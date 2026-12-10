@@ -3,7 +3,7 @@ import { ArrowRight, ChevronLeft, ChevronRight, Clock3, RefreshCw } from 'lucide
 import { useEffect, useId, useRef, useState } from 'react';
 import { ApiError } from '../../lib/account-service';
 import {
-  confirmAutomaticOff, syncManagementService, type RunHistory, type SyncControlStatus, type SyncRun, type SyncStage,
+  confirmAutomaticOff, confirmsAutomatic, syncManagementService, type RunHistory, type SyncControlStatus, type SyncRun, type SyncStage,
 } from './sync-management-service';
 import { SyncConnectivityPanel } from './SyncConnectivityPanel';
 import { formatSyncDuration as duration, formatSyncTime as time } from './sync-management-time';
@@ -88,8 +88,11 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
   const [loading, setLoading] = useState(true);
   const [pollError, setPollError] = useState('');
   const [feedback, setFeedback] = useState('');
-  const [automaticUnconfirmed, setAutomaticUnconfirmed] = useState(false);
+  const [automaticIntent, setAutomaticIntent] = useState<boolean | null>(null);
+  const [lastAutomatic, setLastAutomatic] = useState<boolean>();
   const [sending, setSending] = useState<'off' | 'change' | null>(null);
+  const pendingAutomatic = useRef<boolean | null>(null);
+  const expired = useRef(false);
   const mutating = useRef<AbortController | null>(null);
   const poll = useRef<AbortController | null>(null);
   useEffect(() => () => mutating.current?.abort(), []);
@@ -99,25 +102,35 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
     let active: AbortController | null = null;
     const visible = () => document.visibilityState !== 'hidden';
     async function check() {
-      if (controller.signal.aborted || active || !visible() || mutating.current) return;
+      if (controller.signal.aborted || active || !visible() || mutating.current || expired.current) return;
       const request = new AbortController();
       active = request;
       poll.current = request;
       try {
         const signal = AbortSignal.any([controller.signal, request.signal, AbortSignal.timeout(10_000)]);
         const [current, recent] = await Promise.all([service.status(signal), service.history(page, signal)]);
-        if (signal.aborted) return;
-        setStatus(current); setHistory(recent); setPollError('');
-        if (current && current.effective !== 'UNAVAILABLE') setAutomaticUnconfirmed(false);
+        if (signal.aborted || expired.current) return;
+        setStatus(current);
+        setHistory(recent); setPollError('');
+        if (pendingAutomatic.current !== null && confirmsAutomatic(current)) {
+          setFeedback(current.automatic === pendingAutomatic.current
+            ? current.automatic ? 'ยืนยันเปิดการซิงค์อัตโนมัติแล้ว' : 'ยืนยันปิดการซิงค์อัตโนมัติแล้ว'
+            : 'สถานะล่าสุดไม่ตรงกับคำขอ · แสดงสถานะที่ระบบยืนยัน');
+          pendingAutomatic.current = null;
+          setAutomaticIntent(null);
+        }
         const lastPage = Math.max(1, Math.ceil(recent.total / recent.pageSize));
         if (page > lastPage) setPage(lastPage);
       } catch (error) {
         if (controller.signal.aborted || request.signal.aborted) return;
-        if (error instanceof ApiError && error.status === 401) onExpired();
+        if (error instanceof ApiError && error.status === 401) {
+          expired.current = true;
+          onExpired();
+        }
         setPollError('โหลดสถานะการซิงค์ไม่สำเร็จ กำลังรอตรวจสอบอีกครั้ง');
       } finally {
         if (active === request) active = null;
-        if (!controller.signal.aborted && visible() && !mutating.current) {
+        if (!controller.signal.aborted && visible() && !mutating.current && !expired.current) {
           if (!request.signal.aborted) setLoading(false);
           clearTimeout(timer);timer = setTimeout(check, request.signal.aborted ? 0 : 5_000);
         }
@@ -133,9 +146,15 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
   }, [service, page, refresh, onExpired]);
 
   async function change(automatic: boolean | null) {
-    if (!status || mutating.current) return;
+    if (!ready || !status || expired.current || mutating.current ||
+        (automatic === null ? !status.canRun : pendingAutomatic.current !== null)) return;
     const mutation = new AbortController();
     mutating.current = mutation;
+    if (automatic !== null) {
+      pendingAutomatic.current = automatic;
+      setAutomaticIntent(automatic);
+      setLastAutomatic(status.automatic);
+    }
     setSending(automatic === false ? 'off' : 'change');
     poll.current?.abort();
     setFeedback('');
@@ -144,22 +163,28 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
         const confirmed = await confirmAutomaticOff(service, mutation.signal);
         if (mutation.signal.aborted) return;
         setStatus(confirmed);
-        setAutomaticUnconfirmed(false);
+        pendingAutomatic.current = null;
+        setAutomaticIntent(null);
         setFeedback('ยืนยันปิดการซิงค์อัตโนมัติแล้ว');
       } else {
         const data = await service.change(status.revision, automatic, mutation.signal);
         if (mutation.signal.aborted) return;
-        setStatus(data.status);
-        const unconfirmed = automatic === true && (!data.status?.automatic || data.status.effective === 'UNAVAILABLE');
-        if (automatic === true) setAutomaticUnconfirmed(unconfirmed);
+        const unconfirmed = automatic === true && (!confirmsAutomatic(data.status) || !data.status.automatic);
+        if (!unconfirmed) setStatus(data.status);
+        if (automatic === true && !unconfirmed) {
+          pendingAutomatic.current = null;
+          setAutomaticIntent(null);
+        }
         setFeedback(unconfirmed ? 'ยังยืนยันการเปิดซิงค์อัตโนมัติไม่ได้ กำลังโหลดสถานะล่าสุด'
           : data.runId ? 'รับคำขอซิงค์ข้อมูลแล้ว' : 'บันทึกการตั้งค่าแล้ว');
       }
       setSelected(null);
     } catch (error) {
       if (mutation.signal.aborted) return;
-      if (error instanceof ApiError && error.status === 401) onExpired();
-      if (automatic !== null) setAutomaticUnconfirmed(true);
+      if (error instanceof ApiError && error.status === 401) {
+        expired.current = true;
+        onExpired();
+      }
       setFeedback(automatic === false ? 'ยังยืนยันการปิดซิงค์อัตโนมัติไม่ได้ กำลังโหลดสถานะล่าสุด' : error instanceof ApiError && error.status === 409
         ? 'มีงานกำลังทำอยู่หรือสถานะเปลี่ยนแล้ว กำลังโหลดข้อมูลล่าสุด'
         : 'ยืนยันผลคำขอไม่ได้ โปรดตรวจสอบสถานะและประวัติก่อนลองอีกครั้ง');
@@ -173,15 +198,16 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
   }
   const run = selected ?? status?.active ?? status?.latest ?? null;
   const interrupted = run?.outcome === 'INTERRUPTED' || interruptionCodes.includes(run?.error ?? '');
-  const ready = !loading && !pollError && status?.controlsEnabled && status.effective !== 'UNAVAILABLE' && !sending;
+  const ready = !loading && !pollError && confirmsAutomatic(status) && !sending && !expired.current;
   const hasPendingRun = Boolean(status?.active || status?.effective === 'RUNNING');
   const workerState = pollError || !status || status.effective==='UNAVAILABLE' ? 'UNAVAILABLE'
     : !status.controlsEnabled ? 'DISABLED' : hasPendingRun ? 'RUNNING'
     : status.canRun ? 'IDLE' : 'UNKNOWN';
-  const automatic = status?.effective === 'UNAVAILABLE' ? undefined : status?.automatic;
+  const automatic = automaticIntent !== null ? lastAutomatic
+    : status?.effective === 'UNAVAILABLE' ? undefined : status?.automatic;
   const automaticLabel = automatic === undefined ? loading ? 'กำลังโหลด' : 'ยังยืนยันสถานะไม่ได้'
     : automatic ? 'เปิดอยู่' : 'ปิดอยู่';
-  const showLastAutomatic = automatic !== undefined && Boolean(pollError || automaticUnconfirmed);
+  const showLastAutomatic = automatic !== undefined && Boolean(pollError || automaticIntent !== null);
   const progress = (!selected && status?.active?.id === run?.id && run) ? duration(Math.max(0, Date.now() - Date.parse(run.startedAt)))
     : run?.endedAt ? duration(Date.parse(run.endedAt) - Date.parse(run.startedAt)) : '—';
   const totalPages = history ? Math.max(1, Math.ceil(history.total / history.pageSize)) : 1;
@@ -214,7 +240,7 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
             role={automatic === undefined ? undefined : 'switch'}
             aria-label={automatic === undefined ? 'การซิงค์ข้อมูลอัตโนมัติ · ' + automaticLabel : 'การซิงค์ข้อมูลอัตโนมัติ'}
             aria-checked={automatic} aria-describedby={showLastAutomatic ? 'sync-automatic-previous' : undefined}
-            disabled={!ready} onClick={() => void change(!status?.automatic)}>
+            disabled={!ready || automaticIntent !== null} onClick={() => void change(!status?.automatic)}>
             {automatic !== undefined && <span className="sync-switch-thumb" aria-hidden="true" />}
             {automaticLabel}
           </button>
@@ -223,6 +249,7 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
         </div>
       </div>
       {showLastAutomatic && <p id="sync-automatic-previous" className="muted">แสดงสถานะอัตโนมัติล่าสุดที่ยืนยันได้</p>}
+      {automaticIntent !== null && !expired.current && <p role="status">กำลังยืนยันสถานะการซิงค์อัตโนมัติ…</p>}
       {!loading && status && !status.controlsEnabled && <p className="muted">การควบคุมการซิงค์ยังไม่เปิดใช้งาน</p>}
       {status?.automatic === false && hasPendingRun && <p className="sync-draining">ปิดรอบอัตโนมัติใหม่แล้ว · รอบที่รับไว้ยังดำเนินต่อ</p>}
       {status?.diagnostic && <p className="muted">สถานะระบบ <code>{status.diagnostic}</code></p>}

@@ -39,19 +39,23 @@ export const syncManagementService = {
   },
 };
 
+export function confirmsAutomatic(status: SyncControlStatus | null): status is SyncControlStatus {
+  return Boolean(status?.controlsEnabled && status.effective !== 'UNAVAILABLE' && typeof status.automatic === 'boolean');
+}
+
 export async function confirmAutomaticOff(service: Pick<typeof syncManagementService, 'status' | 'change'>, signal: AbortSignal) {
   let mayRetry = true;
   while (true) {
     signal.throwIfAborted();
     const current = await service.status(AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
     signal.throwIfAborted();
-    if (!current?.controlsEnabled) throw new ApiError(503, 'SYNC_OFF_UNCONFIRMED');
+    if (!confirmsAutomatic(current)) throw new ApiError(503, 'SYNC_OFF_UNCONFIRMED');
     if (!current.automatic) return current;
 
     try {
       const { status } = await service.change(current.revision, false, signal);
       signal.throwIfAborted();
-      if (status?.controlsEnabled && status.automatic === false) return status;
+      if (confirmsAutomatic(status) && status.automatic === false) return status;
       throw new ApiError(503, 'SYNC_OFF_UNCONFIRMED');
     } catch (error) {
       if (!mayRetry || signal.aborted || !(error instanceof ApiError) ||

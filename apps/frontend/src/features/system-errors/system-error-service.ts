@@ -12,7 +12,7 @@ type SyncStationHealth={
 export type SystemHealthOverview={total:number;attention:number;routine_auth:number;critical:number;checked_at:string;services:{backend:'responding'|'unknown';database:'responding'|'unknown';worker:'ready'|'not_ready'|'unknown'};sample_size:number;patterns:{error_code:string;source:string;path:string|null;count:number;category:string;priority:'context'|'review'|'urgent'}[];
  factorySync?:{source:'synthetic'|'factory'|'disabled';fixture?:boolean;stations:SyncStationHealth[]}};
 export class ReportError extends Error {constructor(public readonly status:number,public readonly code:string){super('ไม่สามารถโหลดรายงาน System Errors ได้ กรุณาลองอีกครั้ง');}}
-async function get<T>(path:string,params?:Record<string,string>,signal?:AbortSignal):Promise<T>{
+export async function getAdminReport<T>(path:string,params?:Record<string,string>,signal?:AbortSignal):Promise<T>{
  const query=new URLSearchParams(params),url=path+(query.size?'?'+query:'');
  const send=()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal});
  let response=await send();
@@ -28,10 +28,10 @@ async function get<T>(path:string,params?:Record<string,string>,signal?:AbortSig
 }
 const base='/api/v1/admin/system-errors';
 export const systemErrorService={
- list:(filters:ErrorFilters,signal:AbortSignal)=>get<ErrorListPage>(base,Object.fromEntries(
+ list:(filters:ErrorFilters,signal:AbortSignal)=>getAdminReport<ErrorListPage>(base,Object.fromEntries(
   Object.entries(filters).filter((entry):entry is [string,string|number]=>typeof entry[1]==='string'||typeof entry[1]==='number')
    .filter(([,value])=>value!=='' && value!==undefined).map(([key,value])=>[key,String(value)])
  ),signal),
- detail:(id:string,signal:AbortSignal)=>get<SystemErrorRecord>(base+'/'+encodeURIComponent(id),undefined,signal),
- overview:(signal:AbortSignal)=>get<SystemHealthOverview>(base+'/overview',undefined,signal)
+ detail:(id:string,signal:AbortSignal)=>getAdminReport<SystemErrorRecord>(base+'/'+encodeURIComponent(id),undefined,signal),
+ overview:(signal:AbortSignal)=>getAdminReport<SystemHealthOverview>(base+'/overview',undefined,signal)
 };

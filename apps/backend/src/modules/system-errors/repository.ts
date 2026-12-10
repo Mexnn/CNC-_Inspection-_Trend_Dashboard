@@ -21,7 +21,7 @@ function sanitizedContext(input:unknown):Record<string,string|boolean>|null {
  return Object.keys(output).length?output:null;
 }
 function safeText(input:string|null,max:number){return input && /^[A-Za-z0-9_-]+$/.test(input) ? input.slice(0,max):null;}
-function serialize(row:{errorLogId:bigint;occurredAt:Date;severity:string;source:string;errorCode:string|null;requestId:string|null;pagePath:string|null;httpStatus:number|null;safeContext:unknown}):ErrorRecord{
+export function serializeSystemError(row:{errorLogId:bigint;occurredAt:Date;severity:string;source:string;errorCode:string|null;requestId:string|null;pagePath:string|null;httpStatus:number|null;safeContext:unknown}):ErrorRecord{
  const safeCode=safeText(row.errorCode,100);
  const safePath=row.pagePath && /^\/[a-z0-9_/-]{1,120}$/i.test(row.pagePath)?row.pagePath:null;
  return {error_log_id:row.errorLogId.toString(),occurred_at:row.occurredAt.toISOString(),severity:row.severity,source:row.source,error_code:safeCode,message_th:'พบข้อผิดพลาดในระบบ โปรดใช้รหัสและเวลาในการตรวจสอบ',request_id:safeText(row.requestId,100),page_path:safePath,http_status:row.httpStatus,safe_context:sanitizedContext(row.safeContext),...classifyIncident({severity:row.severity,source:row.source,errorCode:safeCode,pagePath:safePath,httpStatus:row.httpStatus})};
@@ -42,13 +42,13 @@ export function createSystemErrorRepository(db:PrismaClient):SystemErrorStore{
     const rows=await db.systemErrorLog.findMany({
      where,select,orderBy:{errorLogId:'desc'},skip:(page-1)*pageSize,take:pageSize
     });
-    return {items:rows.map(serialize),next_cursor:null,total_items:total,total_pages:totalPages,page,page_size:pageSize};
+    return {items:rows.map(serializeSystemError),next_cursor:null,total_items:total,total_pages:totalPages,page,page_size:pageSize};
    }
    const rows=await db.systemErrorLog.findMany({where,select,orderBy:{errorLogId:'desc'},take:filters.limit+1});
    const page=rows.slice(0,filters.limit);
-   return {items:page.map(serialize),next_cursor:rows.length>filters.limit?page.at(-1)?.errorLogId.toString()??null:null};
+   return {items:page.map(serializeSystemError),next_cursor:rows.length>filters.limit?page.at(-1)?.errorLogId.toString()??null:null};
   },
-  async detail(id){const row=await db.systemErrorLog.findUnique({where:{errorLogId:BigInt(id)},select});return row?serialize(row):null;},
+  async detail(id){const row=await db.systemErrorLog.findUnique({where:{errorLogId:BigInt(id)},select});return row?serializeSystemError(row):null;},
   async overview(){
    // Persistent audit totals, NOT current incident resolution or worker liveness.
    const [total,attention,routine_auth,critical]=await Promise.all([

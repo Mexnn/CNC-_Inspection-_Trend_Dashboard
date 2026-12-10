@@ -1,0 +1,70 @@
+.system-log-page { max-width: 1440px; min-width: 0; }
+.system-log-intro, .system-log-table-heading, .system-log-dialog header {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+}
+.system-log-intro { margin-bottom: 16px; }
+.system-log-intro h1, .system-log-intro p { margin: 0; }
+.system-log-page .button { display: inline-flex; justify-content: center; align-items: center; gap: 5px; white-space: nowrap; }
+.system-log-panel { background: white; border: 1px solid #dbe6ef; border-radius: 12px; padding: 18px; }
+.system-log-tabs {
+  display: flex; gap: 6px; overflow-x: auto; padding: 4px 4px 10px; border-bottom: 1px solid #e4ebf3;
+}
+.system-log-tabs .button[aria-pressed=true] { background: #1e5279; border-color: #1e5279; color: white; }
+.system-log-filters { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; padding: 15px 0 6px; }
+.system-log-filters .system-filter-field { flex: 1 1 145px; min-width: 0; }
+.system-log-filters input {
+  width: 100%; min-height: 44px; border: 1px solid #cbd9e7; border-radius: 8px; padding: 7px 9px; background: white; color: #19324b;
+}
+.system-log-error-filters { border-top: 1px solid #e4ebf3; }
+.system-log-table-heading { margin: 14px 0 8px; }
+.system-log-table-heading h2 { margin: 0; }
+.system-log-scroll { overflow-x: auto; border: 1px solid #dbe6ef; border-radius: 8px; }
+.system-log-timeline { min-height: 240px; }
+.system-log-scroll table { width: 100%; min-width: 650px; border-collapse: collapse; text-align: left; }
+.system-log-scroll th, .system-log-scroll td { padding: 10px 12px; border-bottom: 1px solid #e7edf4; vertical-align: middle; }
+.system-log-scroll th { background: #edf4fa; color: #36516c; }
+.system-log-scroll time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.system-log-scroll time span { display: block; color: #64748b; font-size: .75rem; }
+.system-log-event {
+  border: 0; background: transparent; color: #235d8c; text-align: left; min-height: 34px; padding: 2px 0;
+  font: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.system-log-page :focus-visible, .system-log-dialog :focus-visible { outline: 2px solid #2977b5; outline-offset: 2px; }
+.system-log-result {
+  display: inline-block; font-weight: 650; font-size: .77rem; padding: 4px 9px; border-radius: 12px;
+  white-space: nowrap; background: #eef2f6; color: #546579;
+}
+.system-log-result.success { background: #e7f5ec; color: #166534; }
+.system-log-result.failure { background: #fce9eb; color: #a32437; }
+.system-log-result.partial { background: #fff4df; color: #844d0a; }
+.system-log-result.progress { background: #e7f1fc; color: #1e5798; }
+.system-log-scroll .system-log-empty { height: 190px; text-align: center; color: #52677a; }
+.system-log-pager { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 14px; }
+.system-log-pager [role=status] { margin-right: auto; }
+.system-log-coverage {
+  border-top: 1px solid #e4ebf3; padding: 10px 0 0 20px; margin: 14px 0 0; color: #52677a;
+  font-size: .82rem;
+}
+.system-log-dialog {
+  position: fixed; inset: 0; margin: auto; width: min(620px, calc(100% - 24px)); max-height: 88dvh; overflow: auto;
+  border: 1px solid #dbe6ef; border-radius: 14px; padding: 20px; box-shadow: 0 14px 60px #0f172a30;
+  background: white; color: #19324b;
+}
+.system-log-dialog::backdrop { background: #101e3069; }
+.system-log-dialog header { border-bottom: 1px solid #e3ebf3; padding-bottom: 12px; margin-bottom: 15px; }
+.system-log-dialog h2 { margin: 0; }
+.system-log-details { display: grid; grid-template-columns: minmax(100px, 35%) minmax(0, 1fr); gap: 8px 12px; }
+.system-log-details > div { display: contents; }
+.system-log-details dt { color: #52677a; }
+.system-log-details dd { margin: 0; overflow-wrap: anywhere; }
+.system-log-scroll .system-log-stations { min-width: 640px; }
+.system-log-stations td:nth-child(n+3), .system-log-stations th:nth-child(n+3) { text-align: right; }
+.system-log-debug summary { cursor: pointer; color: #235d8c; font-weight: 650; margin-bottom: 10px; }
+.system-log-debug pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .system-log-panel, .system-log-dialog { padding: 12px; }
+  .system-log-filters { gap: 8px; }
+  .system-log-filters .system-filter-field { flex-basis: 130px; }
+  .system-log-details { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .system-log-details dd { margin-bottom: 6px; }
+}

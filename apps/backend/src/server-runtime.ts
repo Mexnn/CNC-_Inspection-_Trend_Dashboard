@@ -31,6 +31,9 @@ import { acquireImportProcessLock } from './modules/user-import/process-lock.js'
 import { IMPORT_API_LOCK, reconcileValidating } from './modules/user-import/reconcile.js';
 import { runtimeFingerprint } from '../../../config/managed-config.mjs';
 import { syncManagementRouter } from './modules/sync-management-router.js';
+import { systemLogRouter } from './modules/system-log/router.js';
+import { createLogDatabase } from './modules/system-log/database.js';
+import { createSystemLogRepository } from './modules/system-log/repository.js';
 
 let startupStep = 'configuration';
 async function main(env:Record<string,string|undefined>,config:RuntimeConfig,builtWeb:boolean,syncManagementEnabled:boolean) {
@@ -72,7 +75,8 @@ async function main(env:Record<string,string|undefined>,config:RuntimeConfig,bui
   const fingerprint = runtimeFingerprint(env);
   const syncWorker = createManagedSyncWorker({ fingerprint, enabled: syncManagementEnabled });
   const dashboardDatabase=createWebsiteDashboardReadDatabase((work,options)=>db.$transaction(work,options));
-  const app = createApp([userImportRouter(config, auth.lookup, imports), syncManagementRouter(config, auth.lookup, syncWorker), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, dashboardDatabase, createWebsiteDashboardReadiness(dashboardDatabase)), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, systemHealth), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, publicOrigin: config.origin, trustedProxyIps: config.trustedProxyIps, builtWebRoot: builtWebRoot });
+  const log = createSystemLogRepository(createLogDatabase(dashboardDatabase), () => syncWorker.snapshot());
+  const app = createApp([userImportRouter(config, auth.lookup, imports), syncManagementRouter(config, auth.lookup, syncWorker), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, dashboardDatabase, createWebsiteDashboardReadiness(dashboardDatabase)), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, systemHealth), systemLogRouter(config, auth.lookup, log), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, publicOrigin: config.origin, trustedProxyIps: config.trustedProxyIps, builtWebRoot: builtWebRoot });
   app.locals.systemIncidentWriter = incidentWriter;
   const healthId = randomUUID();
   app.locals.launchHealthId = (request: Parameters<typeof resolvePublicRequest>[0]) => {
