@@ -7,6 +7,7 @@ import {
 } from './sync-management-service';
 import { SyncConnectivityPanel } from './SyncConnectivityPanel';
 import { formatSyncDuration as duration, formatSyncTime as time } from './sync-management-time';
+import { stageColumns, type StageKey } from './sync-station-columns';
 import './sync-management.css';
 
 const number = new Intl.NumberFormat('th-TH');
@@ -22,12 +23,6 @@ const tones: Record<string, string> = {
   RUNNING: 'progress', WAITING: 'progress', BUSY: 'progress', IDLE: 'success', ON: 'success', OFF: 'neutral',
   DISABLED: 'neutral', NOT_STARTED: 'neutral', UNAVAILABLE: 'warning',
 };
-const stageColumns = {
-  direct: ['ข้อมูลจากโรงงาน', 'ข้อมูลในเว็บไซต์'],
-  sync1: ['ข้อมูลจากโรงงาน', 'ข้อมูลในฐานกลาง'],
-  sync2: ['ข้อมูลจากฐานกลาง', 'ข้อมูลในเว็บไซต์'],
-} as const;
-type StageKey = keyof typeof stageColumns;
 
 function SyncBadge({state, label}: {state: string; label?: string}) {
   return <span className="status-badge sync-badge" data-state={state} data-tone={tones[state]??'unknown'}>{label??states[state]??states.UNKNOWN}</span>;
@@ -309,12 +304,6 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
             <span>ถัดไป</span><ChevronRight size={16} aria-hidden="true"/></button>
         </nav>}
       </div>}
-      {Boolean(history?.audit.length) && <details className="sync-settings-audit"><summary>ประวัติการเปิด-ปิดซิงค์อัตโนมัติ</summary>
-        <ul>{history?.audit.map((audit, index) => <li key={audit.at + index}>
-          <time dateTime={audit.at}>{time(audit.at)}</time>{' '}
-          <SyncBadge state={audit.automatic ? 'ON' : 'OFF'} label={audit.automatic ? 'เปิดการซิงค์อัตโนมัติ' : 'ปิดการซิงค์อัตโนมัติ'} />
-        </li>)}</ul>
-      </details>}
     </section>
   </main>;
 }

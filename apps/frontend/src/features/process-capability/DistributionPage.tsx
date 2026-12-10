@@ -127,16 +127,6 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
          samples={activeComponent.samples} cohort={snapshot.vehicles}/>
        </div>}
       </div>
-      <details className="cohort">
-       <summary>ดูรายชื่อรถ {snapshot.count} คันที่ใช้ร่วมกันทุกกราฟ</summary>
-       <p>เรียงตามเวลาลงทะเบียนจากเก่าไปใหม่</p>
-       <div className="identities">
-        {snapshot.vehicles.map((vehicle,index)=><div className="id-chip" key={vehicle.reportId}
-         title={`Report ID: ${vehicle.reportId} · ${vehicle.registeredAt}`}>
-         #{String(index+1).padStart(2,'0')}<br/>{vehicle.serial}<br/>Report ID: {vehicle.reportId}
-        </div>)}
-       </div>
-      </details>
      </div>:<div className="pc-empty" role="status">ยังไม่มีผลการคำนวณ</div>}
    </section>
   </div>

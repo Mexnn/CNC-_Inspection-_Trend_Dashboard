@@ -55,9 +55,6 @@
 .sync-table table { width: 100%; min-width: 580px; font-variant-numeric: tabular-nums; }
 .sync-table th, .sync-table td { padding: 10px; }
 .sync-table tfoot { font-weight: 700; background: #f3f7fb; }
-.sync-settings-audit { padding-top: 12px; font-size: .88rem; }
-.sync-settings-audit summary { cursor: pointer; color: #175b98; }
-.sync-settings-audit li { margin-block: 6px; }
 .sync-history-body { display: flow-root; }
 .sync-history { list-style: none; margin: 12px 0; padding: 0; }
 .sync-history li { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; border-top: 1px solid #e7eef5; padding: 8px 0; font-size: .88rem; }

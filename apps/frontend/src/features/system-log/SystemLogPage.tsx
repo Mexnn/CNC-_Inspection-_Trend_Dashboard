@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw, X } from 'lucide-react';
 import { actorText, categories, outcomes, pageSize, type Category, type Event, type EventDetail,
   type EventPage, type Filters, type Outcome } from '../../../../backend/src/modules/system-log/contract';
@@ -9,6 +9,7 @@ import { SystemErrorSelect } from '../system-errors/SystemErrorSelect';
 import { SystemErrorDebugReport } from '../system-errors/SystemErrorDebugModal';
 import { errorSeverityLabel, errorSourceLabel } from '../system-errors/system-error-diagnostics';
 import { ReportError } from '../system-errors/system-error-service';
+import { stageColumns } from '../sync-management/sync-station-columns';
 import { systemLogService } from './system-log-service';
 import '../system-errors/system-errors.css';
 import './system-log.css';
@@ -33,6 +34,50 @@ const date = new Intl.DateTimeFormat('en-GB', { ...zone, day: '2-digit', month: 
 const time = new Intl.DateTimeFormat('en-GB', { ...zone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 const number = new Intl.NumberFormat('th-TH');
 const fullTime = (value: string) => date.format(new Date(value)) + ' ' + time.format(new Date(value));
+const syncStages = [
+  { name: 'Direct', key: 'direct', route: 'โรงงาน → เว็บไซต์' },
+  { name: 'Sync 1', key: 'sync1', route: 'โรงงาน → ฐานกลาง' },
+  { name: 'Sync 2', key: 'sync2', route: 'ฐานกลาง → เว็บไซต์' },
+] as const;
+const syncTimeLabels: Record<string, string> = {
+  'เวลาเริ่ม': 'เวลาเริ่ม', 'เวลาสิ้นสุด': 'เวลาสิ้นสุด', 'ระยะเวลา (วินาที)': 'ใช้เวลา (วินาที)',
+};
+const syncRouteLabel = 'ต้นทาง → ปลายทาง';
+
+function DetailField({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
+  return <div className={wide ? 'system-log-field-wide' : undefined}><dt>{label}</dt><dd>{children}</dd></div>;
+}
+
+function DisplayField({ label, value }: EventDetail['fields'][number]) {
+  return <DetailField label={label}>{/^\d{4}-\d\d-\d\dT.*Z$/.test(value) ? fullTime(value) : value}</DetailField>;
+}
+
+function StationResults({ stations }: { stations: NonNullable<EventDetail['stations']> }) {
+  return <section className="system-log-detail-group">
+    <h3>สรุปผลรายสถานี</h3>
+    {syncStages.map(({ name, key, route }) => {
+      const rows = stations.filter(row => row.stage === name);
+      if (!rows.length) return null;
+      const [source, destination] = stageColumns[key];
+      return <div className="system-log-stage" key={key}>
+        <h4>{name} · {route}</h4>
+        <div className="system-log-scroll" role="region" aria-label={'จำนวนเอกสารตามสถานี ' + name} tabIndex={0}>
+          <table className="system-log-stations">
+            <thead><tr><th scope="col">สถานี</th><th scope="col">{source}</th><th scope="col">{destination}</th>
+              <th scope="col">เพิ่มใหม่</th><th scope="col">แก้ไขข้อมูล</th><th scope="col">ข้อมูลเดิม</th><th scope="col">ระงับ</th></tr></thead>
+            <tbody>{rows.map(row => <tr key={row.station}>
+              <th scope="row">{row.station}</th><td>{number.format(row.scanned)}</td>
+              <td>{row.persisted === null ? '—' : number.format(row.persisted)}</td><td>{number.format(row.inserted)}</td>
+              <td>{number.format(row.updated)}</td><td>{number.format(row.skipped)}</td><td>{number.format(row.held)}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </div>;
+    })}
+    {stations.some(row => row.held > 0) && <p className="muted">ระบบระงับการเปลี่ยนแปลงรายการที่ยังยืนยันไม่ได้</p>}
+    <p className="muted">หน่วยเป็นจำนวนเอกสาร รถหนึ่งคันอาจมีหลายเอกสาร</p>
+  </section>;
+}
 
 function Result({ outcome }: { outcome: Outcome }) {
   return <span className={'system-log-result ' + outcome}>{outcomeNames[outcome]}</span>;
@@ -68,46 +113,52 @@ function LogDetail({ event, snapshot, onClose, onExpired }: {
     return () => controller.abort();
   }, [event.id, snapshot, onExpired]);
 
+  const fields = detail?.fields ?? [];
+  const isSync = event.category === 'sync';
+  const workingTimes = isSync ? fields.filter(({ label }) => Object.hasOwn(syncTimeLabels, label)) : [];
+  const route = isSync ? fields.find(({ label }) => label === syncRouteLabel) : undefined;
+  const extraFields = isSync ? fields.filter(({ label }) => !Object.hasOwn(syncTimeLabels, label) && label !== syncRouteLabel) : fields;
+
   return <dialog className="system-log-dialog" ref={dialog} aria-labelledby="system-log-detail-title"
     onCancel={event => { event.preventDefault(); onClose(); }}>
     <header>
       <h2 id="system-log-detail-title">รายละเอียดเหตุการณ์</h2>
       <button ref={close} className="button secondary" type="button" aria-label="ปิดรายละเอียด" onClick={onClose}><X size={16} aria-hidden="true" /></button>
     </header>
-    <h3>{event.labelTh}</h3><Result outcome={event.outcome} />
-    <dl className="system-log-details">
-      <dt>ผู้ดำเนินการ</dt><dd>{actorText(event.actor)}</dd>
-      <dt>วันที่และเวลา</dt><dd>{fullTime(event.occurredAt)} · Asia/Bangkok</dd>
-      <dt>ประเภท</dt><dd>{categoryNames[event.category]}</dd>
-      <dt>แหล่งข้อมูล</dt><dd>{sources[event.source]}</dd>
-      {detail?.reference && <><dt>รหัสอ้างอิง</dt><dd>{detail.reference}</dd></>}
-      {detail?.incident && <>
-        <dt>ระดับความรุนแรง</dt><dd>{errorSeverityLabel(detail.incident.severity)}</dd>
-        <dt>แหล่งที่มา</dt><dd>{errorSourceLabel(detail.incident.source)}</dd>
-        {detail.incident.error_code && <><dt>รหัสเหตุการณ์</dt><dd>{detail.incident.error_code}</dd></>}
-      </>}
-      {detail?.fields.map(({ label, value }) => <div key={label}>
-        <dt>{label}</dt><dd>{/^\d{4}-\d\d-\d\dT.*Z$/.test(value) ? fullTime(value) : value}</dd>
-      </div>)}
-    </dl>
+    <div className="system-log-detail-event"><h3>{event.labelTh}</h3><Result outcome={event.outcome} /></div>
+    <section className="system-log-detail-group">
+      <h3>ข้อมูลทั่วไป</h3>
+      <dl className="system-log-details">
+        <DetailField label="ผู้ดำเนินการ">{actorText(event.actor)}</DetailField>
+        <DetailField label="วันที่และเวลา">{fullTime(event.occurredAt)} · Asia/Bangkok</DetailField>
+        <DetailField label="ประเภท">{categoryNames[event.category]}</DetailField>
+        <DetailField label="ที่มาของบันทึก">{sources[event.source]}</DetailField>
+        {detail?.reference && <DetailField label="เลขอ้างอิงเหตุการณ์" wide>{detail.reference}</DetailField>}
+      </dl>
+    </section>
     {failure ? <p className="error" role="alert">{failure}</p> : !detail && <p role="status">กำลังโหลดรายละเอียด…</p>}
-    {!!detail?.stations?.length && <>
-      <h3>ผลการดำเนินงาน</h3>
-      <div className="system-log-scroll" role="region" aria-label="จำนวนเอกสารตามสถานี" tabIndex={0}>
-        <table className="system-log-stations">
-          <thead><tr><th scope="col">ขั้นตอน</th><th scope="col">สถานี</th><th scope="col">เอกสารที่อ่าน</th>
-            <th scope="col">ข้อมูลปลายทาง</th><th scope="col">เพิ่มใหม่</th><th scope="col">แก้ไข</th>
-            <th scope="col">ข้อมูลเดิม</th><th scope="col">ระงับ</th></tr></thead>
-          <tbody>{detail.stations.map(row => <tr key={row.stage + row.station}>
-            <td>{row.stage}</td><td>{row.station}</td><td>{number.format(row.scanned)}</td>
-            <td>{row.persisted === null ? '—' : number.format(row.persisted)}</td>
-            <td>{number.format(row.inserted)}</td><td>{number.format(row.updated)}</td><td>{number.format(row.skipped)}</td><td>{number.format(row.held)}</td>
-          </tr>)}</tbody>
-        </table>
-      </div>
-      <p className="muted">หน่วยเป็นจำนวนเอกสาร รถหนึ่งคันอาจมีหลายเอกสาร</p>
-    </>}
-    {detail?.incident && <details className="system-log-debug">
+    {!!workingTimes.length && <section className="system-log-detail-group">
+      <h3>ช่วงเวลาการทำงาน</h3>
+      <dl className="system-log-details system-log-working-times">
+        {workingTimes.map(({ label, value }) => <DisplayField key={label} label={syncTimeLabels[label]} value={value} />)}
+      </dl>
+    </section>}
+    {route && <section className="system-log-detail-group">
+      <h3>เส้นทางการซิงค์</h3><p className="system-log-route">{route.value}</p>
+    </section>}
+    {!!detail?.stations?.length && <StationResults stations={detail.stations} />}
+    {(!!extraFields.length || detail?.incident) && <section className="system-log-detail-group">
+      <h3>ข้อมูลเหตุการณ์</h3>
+      <dl className="system-log-details">
+        {detail?.incident && <>
+          <DetailField label="ระดับความรุนแรง">{errorSeverityLabel(detail.incident.severity)}</DetailField>
+          <DetailField label="แหล่งที่มา">{errorSourceLabel(detail.incident.source)}</DetailField>
+          {detail.incident.error_code && <DetailField label="รหัสเหตุการณ์">{detail.incident.error_code}</DetailField>}
+        </>}
+        {extraFields.map(field => <DisplayField key={field.label} {...field} />)}
+      </dl>
+    </section>}
+    {detail?.incident && <details className="system-log-debug system-log-detail-group">
       <summary>ข้อมูลเพิ่มเติมสำหรับ Debug</summary>
       <SystemErrorDebugReport record={detail.incident} />
     </details>}

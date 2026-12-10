@@ -33,7 +33,8 @@ test('paginates history eight at a time and reserves space during loading and on
     status: vi.fn(async () => snapshot()), change: vi.fn(),
     history: vi.fn(async (page: number) => {
       if (page === 2) await new Promise<void>(resolve => { release = resolve; });
-      return { items: runs.slice((page - 1) * 8, page * 8), page, pageSize: 8, total: runs.length, audit: [] };
+      return { items: runs.slice((page - 1) * 8, page * 8), page, pageSize: 8, total: runs.length,
+        audit: [{ at: '2026-12-07T06:00:00.000Z', actor: '1', automatic: true }] };
     }),
   };
   const view = await mountOffControl(service);
@@ -43,6 +44,7 @@ test('paginates history eight at a time and reserves space during loading and on
   const button = (label: string) => [...nav().querySelectorAll('button')].find(item => item.textContent?.includes(label))!;
   try {
     expect(view.host.querySelectorAll('.sync-history li')).toHaveLength(8);
+    expect(view.host.textContent).not.toContain('ประวัติการเปิด-ปิดซิงค์อัตโนมัติ');
     expect(view.host.textContent).toContain('แสดง 1–8 จากทั้งหมด 17 รายการ');
     expect(button('ก่อนหน้า').disabled).toBe(true);
     await act(async () => nav().querySelector<HTMLButtonElement>('[aria-label="หน้าที่ 1"]')!.click());

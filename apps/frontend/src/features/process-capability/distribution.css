@@ -22,9 +22,11 @@
 .pc-ref .chart-header h3{font-size:17px;color:#1e3a55}
 .pc-ref .chart-header p,.pc-ref .pc-analysis-note{font-size:13px;line-height:1.6}
 .pc-ref .pc-analysis-note{color:#884410;margin:10px 0}
-.pc-ref .pc-direction{margin:12px 0;color:#36516c;font-size:13px;line-height:1.65}
-.pc-ref .pc-direction strong{display:block;color:var(--pc-direction-text);font-size:16px}
-.pc-ref .pc-direction-figure{max-width:540px;margin:16px auto 12px;min-width:0;border:1px solid #dbe6f2;border-radius:12px;background:#fff}
+.pc-ref .pc-direction{margin:12px 0 4px;color:#36516c;font-size:13px;line-height:1.65}
+.pc-ref .pc-direction strong{color:var(--pc-direction-text);font-size:16px}
+.pc-ref .pc-direction-meaning{font-weight:500}
+.pc-ref .pc-direction p{margin:4px 0 0}
+.pc-ref .pc-direction-figure{width:100%;max-width:600px;margin:12px auto;min-width:0;border:1px solid #dbe6f2;border-radius:12px;background:#fff}
 .pc-ref .pc-direction-figure figcaption{padding:10px 14px 0;color:#36516c;font-size:12px;overflow-wrap:anywhere}
 .pc-ref .pc-direction-chart{display:block;width:100%;height:auto}
 .pc-ref .pc-axis-line,.pc-ref .pc-direction-wave{stroke:var(--pc-wave-color);stroke-width:2.5;stroke-linecap:round;vector-effect:non-scaling-stroke}
@@ -36,18 +38,12 @@
 .pc-ref .pc-scale-note{color:#435e78;font-size:12px;padding:0 14px 8px}
 .pc-ref .pc-count-caption,.pc-ref .pc-quality{color:#435e78;font-size:12px;line-height:1.6}
 .pc-ref .pc-count-caption{margin:4px 0 8px}
-.pc-ref .pc-zone-counts{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 12px;font-size:13px}
-.pc-ref .pc-zone-counts div{min-width:92px}
+.pc-ref .pc-zone-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 12px;font-size:13px}
+.pc-ref .pc-zone-counts div{border-top:1px solid #e6edf4;padding-top:9px;text-align:center}
 .pc-ref .pc-zone-counts dt{color:#36516c}
 .pc-ref .pc-zone-counts dd{margin:2px 0 0;font-weight:700;color:#1e3a55;font-variant-numeric:tabular-nums}
 .pc-ref .pc-zone-counts dd span{font-weight:400}
-.pc-ref .pc-zone-counts [data-category="belowMin"] dt,.pc-ref .pc-zone-counts [data-category="aboveMax"] dt{color:#a52732}
 .pc-ref .pc-quality{border-top:1px solid #e6edf4;padding-top:10px;margin:0}
-.pc-ref .cohort{margin-top:14px;color:#435e78;font-size:13px}
-.pc-ref .cohort summary{cursor:pointer;color:#254766}
-.pc-ref .cohort summary:focus-visible{outline:3px solid #2879aa;outline-offset:4px}
-.pc-ref .identities{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(146px,100%),1fr));gap:8px;margin-top:8px}
-.pc-ref .id-chip{padding:8px;background:#f5f9ff;border:1px solid #dbe6f2;border-radius:8px;overflow-wrap:anywhere}
 @media(max-width:760px){.pc-ref .top{align-items:flex-start;flex-wrap:wrap}}
 @media(max-width:600px){
  .pc-ref .pc-axis-choice{flex-direction:column;align-items:flex-start}
@@ -55,5 +51,7 @@
  .pc-ref .pc-one-chart .chart-card{padding:16px 6px 12px}
  .pc-ref .chart-header{flex-wrap:wrap}
  .pc-ref .chart-header h3{font-size:15px}
+ .pc-ref .pc-direction-meaning{display:block}
+ .pc-ref .pc-zone-counts{gap:4px;font-size:12px}
  .pc-ref .pc-guide-label,.pc-ref .pc-spec-value{font-size:18px}
 }

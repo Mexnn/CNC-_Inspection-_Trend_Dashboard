@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { Event, EventPage } from '../../../backend/src/modules/system-log/contract';
+import type { Event, EventDetail, EventPage } from '../../../backend/src/modules/system-log/contract';
 import { SystemLogPage } from '../../src/features/system-log/SystemLogPage';
 import { systemLogService } from '../../src/features/system-log/system-log-service';
 import { ApiError } from '../../src/lib/account-service';
@@ -21,15 +21,22 @@ const first: EventPage = {
 const button = (label: string) => [...host.querySelectorAll('button')].find(el => el.textContent?.trim() === label)!;
 const onExpired = vi.fn();
 let root: ReturnType<typeof createRoot>;
+const dialogMethods = {
+  showModal(this: HTMLDialogElement) { this.open = true; },
+  close(this: HTMLDialogElement) { this.open = false; },
+};
+const missingDialogMethods = Object.entries(dialogMethods).filter(([name]) => !(name in HTMLDialogElement.prototype));
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   document.body.appendChild(host);
   root = createRoot(host);
+  for (const [name, value] of missingDialogMethods) Object.defineProperty(HTMLDialogElement.prototype, name, { value, configurable: true });
   vi.useFakeTimers();
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  for (const [name] of missingDialogMethods) Reflect.deleteProperty(HTMLDialogElement.prototype, name);
   host.remove();
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -37,6 +44,65 @@ afterEach(async () => {
 });
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
 const mount = () => act(async () => root.render(<SystemLogPage onExpired={onExpired} />));
+
+async function openDetail(detail: EventDetail) {
+  vi.spyOn(systemLogService, 'list').mockResolvedValue({ ...first, items: [detail] });
+  vi.spyOn(systemLogService, 'detail').mockResolvedValue(detail);
+  await mount();
+  await flush();
+  const trigger = button(detail.labelTh);
+  trigger.focus();
+  await act(async () => trigger.click());
+  return { dialog: host.querySelector('dialog')!, trigger };
+}
+
+it.each([
+  { stages: ['Direct'], destinations: [['ข้อมูลจากโรงงาน', 'ข้อมูลในเว็บไซต์']] },
+  { stages: ['Sync 1', 'Sync 2'], destinations: [['ข้อมูลจากโรงงาน', 'ข้อมูลในฐานกลาง'], ['ข้อมูลจากฐานกลาง', 'ข้อมูลในเว็บไซต์']] },
+] as const)('groups Sync details and renders only actual stages ($stages)', async ({ stages, destinations }) => {
+  const { dialog, trigger } = await openDetail({
+    ...event, category: 'sync', source: 'archive', outcome: 'success', labelTh: 'ซิงค์ข้อมูลอัตโนมัติ',
+    reference: 'f3412ce6-ce5d-40e2-b3d0-48103205d778',
+    fields: [
+      { label: 'เวลาเริ่ม', value: '2026-12-09T17:00:00.000Z' },
+      { label: 'เวลาสิ้นสุด', value: '2026-12-09T17:00:08.125Z' },
+      { label: 'ระยะเวลา (วินาที)', value: '8.125' },
+      { label: 'ต้นทาง → ปลายทาง', value: 'ฐานข้อมูลโรงงาน → ฐานข้อมูลเว็บไซต์' },
+      { label: 'รหัสผลการซิงค์', value: 'SYNC_DETAIL' },
+    ],
+    stations: stages.map(stage => ({ stage, station: 'ARM', scanned: 27, persisted: null, inserted: 3, updated: 2, skipped: 19, held: 3 })),
+  });
+  expect(dialog.open).toBe(true);
+  expect(dialog.querySelector('button')).toBe(document.activeElement);
+  for (const text of ['ข้อมูลทั่วไป', 'ช่วงเวลาการทำงาน', 'ใช้เวลา (วินาที)', '8.125', 'เส้นทางการซิงค์', 'สรุปผลรายสถานี',
+    'ที่มาของบันทึก', 'เลขอ้างอิงเหตุการณ์', '10/12/2026 00:00:00', 'Asia/Bangkok', 'SYNC_DETAIL']) {
+    expect(dialog.textContent).toContain(text);
+  }
+  expect(dialog.querySelectorAll('table')).toHaveLength(stages.length);
+  [...dialog.querySelectorAll('table')].forEach((table, index) => {
+    expect(table.closest('[role=region]')?.getAttribute('aria-label')).toContain(stages[index]);
+    expect([...table.querySelectorAll('thead th')].map(node => node.textContent)).toEqual([
+      'สถานี', ...destinations[index], 'เพิ่มใหม่', 'แก้ไขข้อมูล', 'ข้อมูลเดิม', 'ระงับ',
+    ]);
+    expect([...table.querySelectorAll('tbody tr > *')].map(node => node.textContent)).toEqual(['ARM', '27', '—', '3', '2', '19', '3']);
+  });
+  await act(async () => dialog.dispatchEvent(new Event('cancel', { cancelable: true })));
+  expect(host.querySelector('dialog')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});
+
+it('keeps sanitized error detail without empty Sync groups', async () => {
+  const { dialog } = await openDetail({
+    ...event, category: 'errors', source: 'error', reference: '5', fields: [],
+    incident: { error_log_id: '5', occurred_at: event.occurredAt, severity: 'error', source: 'worker',
+      error_code: 'IMPORT_FAILED', message_th: 'ดำเนินการไม่สำเร็จ', request_id: null, page_path: null,
+      http_status: null, safe_context: null, category: 'worker', priority: 'urgent' },
+  });
+  expect(dialog.textContent).toContain('IMPORT_FAILED');
+  expect(dialog.textContent).toContain('ข้อมูลเพิ่มเติมสำหรับ Debug');
+  expect(dialog.textContent).not.toMatch(/ช่วงเวลาการทำงาน|สรุปผลรายสถานี/);
+  expect(dialog.querySelector('table')).toBeNull();
+});
 
 it('shows the seven tabs, ICT, unknown actor, partial coverage, and uses a snapshot for next and previous', async () => {
   const list = vi.spyOn(systemLogService, 'list').mockResolvedValueOnce(first)

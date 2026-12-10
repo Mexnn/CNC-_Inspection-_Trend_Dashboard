@@ -108,7 +108,8 @@ it('keeps the same BOOM cohort when switching between mixed and matching axes', 
   await act(async () => choose('#pc-point','b1'));
   expect(host.textContent).toContain('MIN/MAX หรือหน่วยต่างกัน');
   expect(host.querySelector('.pc-direction-chart')).toBeNull();
-  expect(host.textContent).toContain('QA-1');
+  expect(host.querySelector('.cohort')).toBeNull();
+  expect(host.textContent).not.toContain('QA-1');
   expect(host.textContent).toContain('ยังยืนยันข้อมูลรุ่นล่าสุดไม่ได้');
   const axis = [...host.querySelectorAll('button')].find(button=>button.textContent==='LH · Y')!;
   await act(async () => axis.click());
@@ -117,8 +118,8 @@ it('keeps the same BOOM cohort when switching between mixed and matching axes', 
   expect(host.querySelector('.chart-card')?.hasAttribute('data-direction')).toBe(false);
   expect(host.textContent).toContain('ผลเบื้องต้น');
   expect(host.textContent).toContain('ใช้วิเคราะห์ 2/30 คัน');
-  expect(host.textContent).toContain('QA-1');
-  expect(host.textContent).toContain('QA-2');
+  expect(host.textContent).not.toMatch(/QA-[12]/);
+  expect(host.querySelectorAll('[data-category]')).toHaveLength(3);
   expect(api).toHaveBeenCalledTimes(1);
 });
 

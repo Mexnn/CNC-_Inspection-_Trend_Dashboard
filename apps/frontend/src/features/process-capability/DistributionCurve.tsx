@@ -2,15 +2,15 @@ import { analyzeDistribution, formatMeasurement } from './distribution-math';
 import type { DistributionAnalysis } from './distribution-math';
 import type { DistributionVehicle, MeasurementSample } from './distribution-types';
 
-const width = 470;
-const height = 172;
-const minGuide = 46;
+const width = 440;
+const height = 196;
+const minGuide = 70;
 const maxGuide = width - minGuide;
-const baseline = 134;
+const baseline = 158;
 // The mountain is a direction symbol, never a measurement or density curve.
 const third = (maxGuide - minGuide) / 3;
 const anchors = { min: minGuide + third / 2, middle: width / 2, max: maxGuide - third / 2 };
-const mountain = 'M-100 134 C-72 134 -61 128 -47 109 C-31 87 -21 36 0 36 C21 36 31 87 47 109 C61 128 72 134 100 134';
+const mountain = 'M-112 158 C-83 158 -69 150 -51 123 C-33 96 -22 44 0 44 C22 44 33 96 51 123 C69 150 83 158 112 158';
 const percentFormat = new Intl.NumberFormat('th-TH', { style: 'percent', maximumFractionDigits: 1 });
 
 const labels = {
@@ -18,6 +18,11 @@ const labels = {
   middle: 'กระจายอยู่ช่วงกลาง',
   max: 'เอนเอียงทาง MAX',
   tie: 'ไม่พบฝั่งเด่นชัด',
+};
+const meanings = {
+  min: 'ค่อนไปทางต่ำของมาตรฐาน',
+  middle: 'อยู่ใกล้ช่วงกลางของมาตรฐาน',
+  max: 'ค่อนไปทางสูงของมาตรฐาน',
 };
 const issues = {
   cohort: 'ยืนยันชุดรถกับข้อมูลจุดตรวจไม่ได้',
@@ -28,8 +33,6 @@ const categories = [
   ['minSide', 'ช่วงใกล้ MIN'],
   ['middle', 'ช่วงกลาง'],
   ['maxSide', 'ช่วงใกล้ MAX'],
-  ['belowMin', 'ต่ำกว่า MIN (NG)'],
-  ['aboveMax', 'สูงกว่า MAX (NG)'],
 ] as const;
 
 function DirectionPlot({ specification, leader, label, count }: {
@@ -56,7 +59,7 @@ function DirectionPlot({ specification, leader, label, count }: {
       {guides.map(({ key, x, value }) => <g key={key} className="pc-plot-guide">
         <line className="pc-spec-line" data-ref={key} x1={x} x2={x} y1={30} y2={baseline}/>
         <text className="pc-guide-label" x={x} y={22} textAnchor="middle">{key}</text>
-        <text className="pc-spec-value" x={x} y={baseline + 24} textAnchor="middle">{value}</text>
+        <text className="pc-spec-value" x={x} y={184} textAnchor="middle">{value}</text>
       </g>)}
       {translation && <path className="pc-direction-wave" d={mountain} transform={translation}/>}
       <line className="pc-axis-line" x1={8} x2={width - 8} y1={baseline} y2={baseline}/>
@@ -83,19 +86,24 @@ export function DistributionCurve({ label, samples, cohort }: {
         {!complete && ' · ข้อมูลไม่ครบ'}
       </p>
     </div></div>
-    {direction && <p className="pc-direction">
+    {direction && <div className="pc-direction">
       <strong>{complete ? '' : 'ผลเบื้องต้น · '}{labels[direction.leader]}</strong>
-    </p>}
+      {direction.leader !== 'tie' && <span className="pc-direction-meaning"> ({meanings[direction.leader]})</span>}
+      <p>แสดงแนวโน้ม ไม่ใช่การตัดสิน OK/NG</p>
+    </div>}
     {issue && <p className="pc-analysis-note" role="status">{issues[issue]}</p>}
     {specification && direction && <DirectionPlot specification={specification} leader={direction.leader} label={label} count={valid}/>}
     {valid > 0 && <>
-      <p className="pc-count-caption">สัดส่วนจากรถที่ใช้วิเคราะห์ {valid} คัน</p>
+      <p className="pc-count-caption">สัดส่วนภายในช่วงมาตรฐาน · จากรถที่ใช้วิเคราะห์ {valid} คัน</p>
       <dl className="pc-zone-counts">
         {categories.map(([key, name]) => <div key={key} data-category={key}>
           <dt>{name}</dt>
           <dd data-count={counts[key]}>{counts[key]} คัน <span>({percentFormat.format(counts[key] / valid)})</span></dd>
         </div>)}
       </dl>
+      {(counts.belowMin > 0 || counts.aboveMax > 0) && <p className="pc-count-caption">
+        สัดส่วนที่แสดงอาจรวมไม่ถึง 100% เพราะแสดงเฉพาะค่าภายในช่วงมาตรฐาน
+      </p>}
     </>}
     <p className="pc-quality">
       ผลตรวจจาก Check Sheet

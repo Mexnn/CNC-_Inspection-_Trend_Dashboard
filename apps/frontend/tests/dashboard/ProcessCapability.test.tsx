@@ -100,8 +100,11 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(result.direction).toEqual({ min: 15, middle: 0, max: 15, leader: 'tie' });
     expect(result.quality).toEqual({ ok: 28, ng: 2, unknown: 0 });
     const html = render(data);
-    expect(html).toContain('ต่ำกว่า MIN (NG)</dt><dd data-count="1">1 คัน <span>(3.3%)</span>');
-    expect(html).toContain('สูงกว่า MAX (NG)</dt><dd data-count="1">1 คัน <span>(3.3%)</span>');
+    expect(result.counts).toMatchObject({ belowMin: 1, aboveMax: 1 });
+    expect([...html.matchAll(/data-category="([^"]+)"><dt>[^<]+<\/dt><dd data-count="(\d+)"/g)]
+      .map(match => match.slice(1))).toEqual([['minSide', '14'], ['middle', '0'], ['maxSide', '14']]);
+    expect(html).toContain('14 คัน <span>(46.7%)</span>');
+    expect(html).toContain('สัดส่วนที่แสดงอาจรวมไม่ถึง 100%');
     expect(html).not.toMatch(/-15\.000|20\.000/);
     expect(html).not.toContain('class="pc-direction-wave"');
     expect(html).toContain('<p class="pc-quality">ผลตรวจจาก Check Sheet</p>');
@@ -202,15 +205,20 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     ].map(render);
     const guides = charts.map(html => [...html.matchAll(/class="pc-spec-line"[^>]*x1="([^"]+)"[^>]*x2="([^"]+)"/g)]);
     const [min, max] = guides[0].map(match => Number(match[1]));
-    expect(min).toBeLessThan(max);
+    expect([min, max]).toEqual([70, 370]);
+    expect(charts.every(html => html.includes('viewBox="0 0 440 196"') && html.includes('x1="8" x2="432" y1="158"'))).toBe(true);
     for (const pair of guides) expect(pair.map(match => match.slice(1))).toEqual([[String(min), String(min)], [String(max), String(max)]]);
     const waves = charts.map(html => html.match(/class="pc-direction-wave" d="([^"]+)" transform="translate\(([^ )]+) 0\)"/));
     expect(waves.every(wave => wave && wave[1] === waves[0]![1])).toBe(true);
-    expect(waves[0]?.[1]).toContain(' C');
+    expect(waves[0]?.[1]).toBe('M-112 158 C-83 158 -69 150 -51 123 C-33 96 -22 44 0 44 C22 44 33 96 51 123 C69 150 83 158 112 158');
     [1, 3, 5, 1, 1].forEach((sixth, index) => {
       expect(Number(waves[index]?.[2])).toBeCloseTo(min + (max - min) * sixth / 6);
     });
     expect(charts.map(html => html.match(/data-direction="([^"]+)"/)?.[1])).toEqual(['min', 'middle', 'max', 'min', 'min']);
+    expect(charts[0]).toContain('(ค่อนไปทางต่ำของมาตรฐาน)');
+    expect(charts[1]).toContain('(อยู่ใกล้ช่วงกลางของมาตรฐาน)');
+    expect(charts[2]).toContain('(ค่อนไปทางสูงของมาตรฐาน)');
+    expect(charts[2]).toContain('แสดงแนวโน้ม ไม่ใช่การตัดสิน OK/NG');
     expect(charts[4]).toContain('>239.000</text>');
   });
 
@@ -223,7 +231,7 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(numbers.map(match => match.slice(1))).toEqual([[guides[0][2], '0.000'], [guides[1][2], '9.000']]);
     expect(html).toContain('12 คัน <span>(40%)</span>');
     expect(html).not.toContain('class="pc-scale-note"');
-    expect(html).not.toMatch(/<rect|clipPath|mean|target|normal fit|histogram|ความหนาแน่น|แนะนำ/i);
+    expect(html).not.toMatch(/<rect|clipPath|\bmean\b|target|normal fit|histogram|ความหนาแน่น|แนะนำ/i);
   });
 
   it('moves peaks inside the same winning third and adapts width to actual spread', () => {
@@ -265,7 +273,9 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(Math.max(...plot.points.map(point => point.y))).toBeLessThan(0.001);
     const html = render(rows(repeat(30, 100)));
     expect(html).toContain('class="pc-direction-wave"');
-    expect(html).toContain('สูงกว่า MAX (NG)</dt><dd data-count="30">30 คัน <span>(100%)</span>');
+    expect(html).not.toContain('สูงกว่า MAX (NG)');
+    expect(html).toContain('สัดส่วนภายในช่วงมาตรฐาน · จากรถที่ใช้วิเคราะห์ 30 คัน');
+    expect(html).toContain('สัดส่วนที่แสดงอาจรวมไม่ถึง 100%');
     expect(html).toContain('<p class="pc-quality">ผลตรวจจาก Check Sheet</p>');
   });
 
@@ -295,7 +305,7 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(html).toContain('ผลเบื้องต้น · กระจายอยู่ช่วงกลาง');
     expect(html).not.toContain('MIN 2/6 · กลาง 3/6 · MAX 1/6 คัน');
     expect(html).toContain('class="pc-direction-wave"');
-    expect(html).toContain('transform="translate(235 0)"');
+    expect(html).toContain('transform="translate(220 0)"');
     expect(html).not.toContain('data-direction=');
   });
 
