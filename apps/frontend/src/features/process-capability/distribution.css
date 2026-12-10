@@ -1,8 +1,8 @@
-.pc-ref{min-width:0}
-.pc-ref .container{max-width:1250px;margin:0 auto;padding:24px clamp(12px,3vw,28px)}
+.dashboard.pc-ref{width:100%;max-width:1680px;margin-inline:auto;padding:24px clamp(16px,2vw,32px) 30px;min-width:0}
+.pc-ref .container{width:100%;max-width:none;margin:0 auto;padding:0}
 .pc-ref .top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
 .pc-ref .top h1{font-size:clamp(20px,3vw,28px);font-weight:750;line-height:1.3}
-.pc-ref .top p,.pc-ref .point-hd p{font-size:13px;line-height:1.65;color:#435e78}
+.pc-ref .top p{font-size:13px;line-height:1.65;color:#435e78}
 .pc-ref .top .dashboard-date-notice{margin:0}
 .pc-ref .panel{padding:clamp(12px,2.5vw,22px);background:#fff;border:1px solid #dbe6f2;border-radius:14px;margin-bottom:14px}
 .pc-ref .section-title,.pc-ref .point-hd h2{font-size:16px;font-weight:750;margin-bottom:6px}
@@ -14,7 +14,7 @@
 .pc-ref .pc-axis-choice .tabs button{min-height:44px;padding:6px 12px;border:1px solid #cbd8e6;border-radius:8px;background:#f5f9ff;color:#254766}
 .pc-ref .pc-axis-choice .tabs button[aria-pressed="true"]{background:#e7f2fb;border-color:#6393bd;font-weight:750}
 .pc-ref .pc-axis-choice .tabs button:focus-visible{outline:3px solid #2879aa;outline-offset:2px}
-.pc-ref .pc-one-chart{max-width:880px;width:100%;margin:0 auto;min-width:0}
+.pc-ref .pc-one-chart{max-width:1120px;width:calc(100% - 32px);margin:0 auto;min-width:0}
 .pc-ref .pc-one-chart .chart-card{padding:22px 24px;min-width:0;border:1px solid #dbe6f2;border-radius:12px;--pc-direction-text:#536477;--pc-wave-color:#64748b;--pc-wave-fill:#e2e8f0}
 .pc-ref .chart-card[data-direction="min"]{--pc-direction-text:#8a6104;--pc-wave-color:#a16b00;--pc-wave-fill:#ffedab}
 .pc-ref .chart-card[data-direction="middle"]{--pc-direction-text:#167646;--pc-wave-color:#167646;--pc-wave-fill:#ccefdc}
@@ -25,8 +25,7 @@
 .pc-ref .pc-direction{margin:12px 0 4px;color:#36516c;font-size:13px;line-height:1.65}
 .pc-ref .pc-direction strong{color:var(--pc-direction-text);font-size:16px}
 .pc-ref .pc-direction-meaning{font-weight:500}
-.pc-ref .pc-direction p{margin:4px 0 0}
-.pc-ref .pc-direction-figure{width:100%;max-width:600px;margin:12px auto;min-width:0;border:1px solid #dbe6f2;border-radius:12px;background:#fff}
+.pc-ref .pc-direction-figure{width:100%;max-width:680px;margin:12px auto;min-width:0;border:1px solid #dbe6f2;border-radius:12px;background:#fff}
 .pc-ref .pc-direction-figure figcaption{padding:10px 14px 0;color:#36516c;font-size:12px;overflow-wrap:anywhere}
 .pc-ref .pc-direction-chart{display:block;width:100%;height:auto}
 .pc-ref .pc-axis-line,.pc-ref .pc-direction-wave{stroke:var(--pc-wave-color);stroke-width:2.5;stroke-linecap:round;vector-effect:non-scaling-stroke}
@@ -44,10 +43,14 @@
 .pc-ref .pc-zone-counts dd{margin:2px 0 0;font-weight:700;color:#1e3a55;font-variant-numeric:tabular-nums}
 .pc-ref .pc-zone-counts dd span{font-weight:400}
 .pc-ref .pc-quality{border-top:1px solid #e6edf4;padding-top:10px;margin:0}
-@media(max-width:760px){.pc-ref .top{align-items:flex-start;flex-wrap:wrap}}
+@media(max-width:760px){
+ .dashboard.pc-ref{padding:16px 12px 24px}
+ .pc-ref .top{align-items:flex-start;flex-wrap:wrap}
+}
 @media(max-width:600px){
  .pc-ref .pc-axis-choice{flex-direction:column;align-items:flex-start}
  .pc-ref .filter-grid{grid-template-columns:minmax(0,1fr)}
+ .pc-ref .pc-one-chart{width:100%}
  .pc-ref .pc-one-chart .chart-card{padding:16px 6px 12px}
  .pc-ref .chart-header{flex-wrap:wrap}
  .pc-ref .chart-header h3{font-size:15px}

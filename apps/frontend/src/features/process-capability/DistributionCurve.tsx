@@ -89,7 +89,6 @@ export function DistributionCurve({ label, samples, cohort }: {
     {direction && <div className="pc-direction">
       <strong>{complete ? '' : 'ผลเบื้องต้น · '}{labels[direction.leader]}</strong>
       {direction.leader !== 'tie' && <span className="pc-direction-meaning"> ({meanings[direction.leader]})</span>}
-      <p>แสดงแนวโน้ม ไม่ใช่การตัดสิน OK/NG</p>
     </div>}
     {issue && <p className="pc-analysis-note" role="status">{issues[issue]}</p>}
     {specification && direction && <DirectionPlot specification={specification} leader={direction.leader} label={label} count={valid}/>}

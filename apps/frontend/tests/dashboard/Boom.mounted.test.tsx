@@ -118,6 +118,7 @@ it('keeps the same BOOM cohort when switching between mixed and matching axes', 
   expect(host.querySelector('.chart-card')?.hasAttribute('data-direction')).toBe(false);
   expect(host.textContent).toContain('ผลเบื้องต้น');
   expect(host.textContent).toContain('ใช้วิเคราะห์ 2/30 คัน');
+  expect(host.textContent).not.toContain('ทุกแกนของจุดตรวจใช้รถชุดเดียวกัน');
   expect(host.textContent).not.toMatch(/QA-[12]/);
   expect(host.querySelectorAll('[data-category]')).toHaveLength(3);
   expect(api).toHaveBeenCalledTimes(1);

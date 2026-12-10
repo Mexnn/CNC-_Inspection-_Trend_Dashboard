@@ -218,7 +218,7 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(charts[0]).toContain('(ค่อนไปทางต่ำของมาตรฐาน)');
     expect(charts[1]).toContain('(อยู่ใกล้ช่วงกลางของมาตรฐาน)');
     expect(charts[2]).toContain('(ค่อนไปทางสูงของมาตรฐาน)');
-    expect(charts[2]).toContain('แสดงแนวโน้ม ไม่ใช่การตัดสิน OK/NG');
+    for (const chart of charts) expect(chart).not.toContain('แสดงแนวโน้ม ไม่ใช่การตัดสิน OK/NG');
     expect(charts[4]).toContain('>239.000</text>');
   });
 

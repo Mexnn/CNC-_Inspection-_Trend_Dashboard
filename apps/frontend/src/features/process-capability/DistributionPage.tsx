@@ -102,7 +102,6 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
     <div className="point-hd">
      <div>
       <h2>{selected?.label??'จุดตรวจ Measurement'}</h2>
-      <p>ทุกแกนของจุดตรวจใช้รถชุดเดียวกัน</p>
      </div>
     </div>
     {error&&selected&&<button type="button" onClick={()=>setRetry(x=>x+1)}>ลองอีกครั้ง</button>}
