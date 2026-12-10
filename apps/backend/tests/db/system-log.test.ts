@@ -36,10 +36,11 @@ test('isolated PostgreSQL matches time, actor, category and outcome before pagin
           VALUES (7,8,'USER_CREATED_BY_IMPORT','users','8','{"batch_id":"22","password":"CANNOT_LEAK"}','2026-12-09 17:00:00.000100+00');
         INSERT INTO public.user_import_batches(user_import_batch_id,uploaded_by_user_id,file_name,started_at,finished_at,status,total_rows,inserted_count)
           VALUES (22,8,'CANNOT_LEAK.xlsx','2026-12-09 16:59:00+00','2026-12-09 17:00:00.000100+00','partial',3,1),
-          (23,8,'CANNOT_LEAK.xlsx','2026-12-09 18:00:00+00',NULL,'importing',3,1);
+          (23,8,'CANNOT_LEAK.xlsx','2026-12-09 18:00:00+00',NULL,'importing',3,0);
         INSERT INTO public.system_error_logs(error_log_id,occurred_at,source,error_code,message_th,technical_detail,request_id,page_path,http_status,safe_context)
           VALUES (6,'2026-12-09 17:00:00.000100+00','backend','UNAUTHENTICATED','CANNOT_LEAK','CANNOT_LEAK_STACK','req_fixture','/api/v1/auth/me',401,'{"section":"center","cookie":"CANNOT_LEAK"}'),
-          (7,'2026-12-09 17:00:00.000100+00','database','DB_UNAVAILABLE','CANNOT_LEAK','CANNOT_LEAK_STACK',NULL,NULL,503,NULL);
+          (7,'2026-12-09 17:00:00.000100+00','database','DB_UNAVAILABLE','CANNOT_LEAK','CANNOT_LEAK_STACK',NULL,NULL,503,NULL),
+          (8,'2026-12-09 17:00:00.000099+00','backend','UNAUTHENTICATED','CANNOT_LEAK',NULL,NULL,'/api/v1/auth/refresh',401,NULL);
       `);
       await reader.connect();
       const db = createLogDatabase({ query: async (sql, params) => (await reader.query(sql, params)).rows });
@@ -58,11 +59,14 @@ test('isolated PostgreSQL matches time, actor, category and outcome before pagin
       assert.equal(new Set([...start.items, ...end.items].map(item => item.id)).size, 17);
       assert.equal((await repo.list('1', { category: 'auth', actor: "' OR 1=1 --" })).items.length, 0);
       const errors = await repo.list('1', { category: 'errors', outcome: 'context', errorSource: 'backend', errorCode: 'UNAUTHENTICATED', severity: 'error' });
-      assert.equal(errors.items.length, 1);
+      assert.equal(errors.items.length, 2);
       assert.ok(!('incident' in errors.items[0]));
       const error = await repo.detail('1', errors.items[0].id, errors.snapshot);
       assert.deepEqual(error?.incident?.safe_context, { section: 'center' });
       assert.equal(error?.incident?.request_id, 'req_fixture');
+      const refresh = await repo.detail('1', errors.items[1].id, errors.snapshot);
+      assert.equal(refresh?.outcome, 'context');
+      assert.equal(refresh?.incident?.priority, 'context');
       const imports = await repo.list('1', { category: 'imports', outcome: 'partial' });
       assert.equal(imports.items.length, 1);
       const batch = await repo.detail('1', imports.items[0].id);
@@ -72,7 +76,7 @@ test('isolated PostgreSQL matches time, actor, category and outcome before pagin
       assert.equal(users.items.length, 1);
       const user = await repo.detail('1', users.items[0].id);
       assert.equal(user?.reference, '7');
-      assert.ok(!JSON.stringify([error, batch, user]).includes('CANNOT_LEAK'));
+      assert.ok(!JSON.stringify([error, refresh, batch, user]).includes('CANNOT_LEAK'));
       const timeline = await repo.list('1', {});
       assert.deepEqual(timeline.items.slice(0, 4).map(item => item.category), ['imports', 'errors', 'errors', 'imports']);
       const noWorker = timeline.coverage.find(item => item.category === 'sync' && item.state === 'unavailable');
@@ -80,6 +84,7 @@ test('isolated PostgreSQL matches time, actor, category and outcome before pagin
       await owner.query("UPDATE public.user_import_batches SET finished_at=now(), status='success' WHERE user_import_batch_id=23");
       const oldActive = await repo.detail('1', timeline.items[0].id, timeline.snapshot);
       assert.equal(oldActive?.outcome, 'progress');
+      assert.ok(oldActive?.fields.some(field => field.label === 'บริการที่รับผิดชอบ'));
       assert.equal((await repo.detail('1', timeline.items[0].id))?.outcome, 'success');
     } finally {
       await reader.end();

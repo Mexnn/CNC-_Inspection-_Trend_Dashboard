@@ -16,7 +16,9 @@ const importOutcomes: Record<string, Outcome> = {
 };
 const outcomeSql = (column: string, mapping: Record<string, Outcome>) =>
   `CASE ${column} ${Object.entries(mapping).map(([key, value]) => `WHEN '${key}' THEN '${value}'`).join(' ')} ELSE 'unknown' END`;
-const routine = `(l.error_code = '${routineAuthCheck.errorCode}' AND l.page_path = '${routineAuthCheck.pagePath}' AND l.http_status = ${routineAuthCheck.httpStatus}) IS TRUE`;
+const refreshPath = '/api/v1/auth/refresh';
+const routine = `(l.error_code = '${routineAuthCheck.errorCode}' AND l.http_status = ${routineAuthCheck.httpStatus}
+  AND l.page_path IN ('${routineAuthCheck.pagePath}', '${refreshPath}')) IS TRUE`;
 const definitions = {
   activity: {
     table: 'activity_logs', key: 'activity_id', at: 'l.occurred_at', user: 'l.user_id',
@@ -75,7 +77,9 @@ function map(source: DatabaseSource, row: DbRow): EventDetail {
     ];
     if (row.finished_at) fields.push({ label: 'เวลาสิ้นสุด', value: row.finished_at.toISOString() });
     if (row.status === 'importing' || row.status === 'success' || row.status === 'partial') {
-      fields.push({ label: 'ผู้ประมวลผล', value: 'System / Import Worker' });
+      const processed = (row.inserted_count ?? 0) + (row.skipped_count ?? 0) + (row.failed_count ?? 0);
+      fields.push({ label: row.status === 'importing' && !processed ? 'บริการที่รับผิดชอบ' : 'ผู้ประมวลผล',
+        value: 'System / Import Worker' });
     }
     for (const [label, value] of [
       ['แถวทั้งหมด', row.total_rows], ['แถวที่ผ่านการตรวจสอบ', row.valid_rows], ['แถวที่ไม่ผ่านการตรวจสอบ', row.invalid_rows],
@@ -90,11 +94,12 @@ function map(source: DatabaseSource, row: DbRow): EventDetail {
     errorCode: row.error_code ?? null, requestId: row.request_id ?? null, pagePath: row.page_path ?? null,
     httpStatus: row.http_status ?? null, safeContext: row.safe_context,
   });
-  const labelTh = row.outcome === 'context' ? 'ตรวจสอบ session ก่อนเข้าสู่ระบบ'
+  const labelTh = row.outcome === 'context' ? row.page_path === refreshPath ? 'ตรวจสอบการต่ออายุ session' : 'ตรวจสอบ session ก่อนเข้าสู่ระบบ'
     : { authentication: 'เหตุการณ์เกี่ยวกับการยืนยันตัวตน', authorization: 'เหตุการณ์เกี่ยวกับสิทธิ์การเข้าถึง',
       database: 'ข้อผิดพลาดฐานข้อมูล', worker: 'ข้อผิดพลาดของ Worker', frontend: 'ข้อผิดพลาดหน้าเว็บ',
       application: 'ข้อผิดพลาดของระบบ' }[incident.category];
-  return { ...base, category: 'errors', actionCode: incident.error_code ?? 'INCIDENT', labelTh, fields: [], incident };
+  return { ...base, category: 'errors', actionCode: incident.error_code ?? 'INCIDENT', labelTh, fields: [],
+    incident: row.outcome === 'context' ? { ...incident, priority: 'context' } : incident };
 }
 
 export function createLogDatabase(db: Pick<ReadDatabase, 'query'>) {
