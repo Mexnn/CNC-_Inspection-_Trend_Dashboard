@@ -19,13 +19,8 @@
 .live-line-heading h2{font-size:1.48rem!important;margin:1px 0 0!important;color:#fff!important;letter-spacing:.02em}
 .live-line-small-meta{font-size:.72rem;color:#d6e4f0;text-align:right}
 .live-line-warning{display:flex;align-items:center;gap:7px;color:#a83a42;font-size:.75rem;padding:10px 17px;background:#fff2f3}
-.live-legend-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
-.live-legend-dot.is-ok{background:#65b994}
-.live-legend-dot.is-ng{background:#e5444b}
-.live-legend-dot.is-unknown{background:#d5a33b}
 .live-line-meta{padding:9px 18px;border-top:1px solid #eef1f5;display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:.8rem;color:#49657a}
 .live-line-meta strong{color:#c63a44}
-.live-line-meta .live-amber{color:#9f762a}
 .live-line-fetch-time{margin-left:auto;color:#49657a}
 .live-loading.live-load-failed{color:#9f303b;background:#fff7f7}
 .live-ranking-stale{border-bottom:1px solid #f2d5d7;padding:10px 18px;background:#fff5f5;color:#a43d46;font-size:.73rem}
@@ -115,41 +110,7 @@
 .live-drawer-expired p{margin:0;line-height:1.7;font-size:.84rem;color:#667a8c}
 @media(max-width:540px){.live-drawer-overlay{background:rgba(6,20,36,.55)}.live-drawer{width:min(100%,100vw)}}
 
-/* Live 0/1 trend: real Serial IDs on X, never ordinal window positions. */
-.live-trend-wrap{padding:9px 16px 5px}
-.live-trend-intro{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:.78rem;color:#1b405c;padding:0 4px 8px}
-.live-trend-intro strong{font-weight:800}
-.live-trend-intro>span{font-size:.72rem;color:#668098}
-.live-trend-frame{display:flex;align-items:flex-start;gap:0;width:100%;min-width:0;overflow:hidden;padding:6px 13px 0 7px;border:1px solid #e7edf4;border-radius:11px;background:linear-gradient(180deg,#f7fbfe 0%,#fff 73%)}
-.live-trend-y-labels{position:relative;flex:0 0 27px;font-weight:800;font-size:.84rem;color:#24445f}
-.live-trend-y-labels span{position:absolute;right:6px;transform:translateY(-50%)}
-.live-trend-body{flex:1;min-width:0}
-.live-trend-graph{position:relative;min-width:0;margin:0 18px}
-.live-trend-svg{display:block;width:100%;overflow:visible}
-.live-trend-x-labels{position:relative;height:105px;margin:0 18px}
-.live-trend-serial{position:absolute;top:7px;transform:translateX(-50%) rotate(10deg);transform-origin:50% 0;writing-mode:vertical-rl;white-space:nowrap;line-height:1.05;font-size:clamp(9px,.73vw,10.5px);font-weight:700;color:#4c637a;max-height:96px;overflow:visible}
-.live-trend-axis{stroke:#7b92a7;stroke-width:1.6}
-.live-trend-guide{stroke:#d3e0eb;stroke-width:1.2;stroke-dasharray:5 4}
-.live-trend-edge{stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;vector-effect:non-scaling-stroke}
-.live-trend-edge.is-ok{stroke:#62aa8d}
-.live-trend-edge.is-ng{stroke:#db5165;stroke-width:2.35}
-.live-trend-point{position:absolute;transform:translate(-50%,-50%);width:17px;height:17px;display:grid;place-items:center;border-radius:50%;font-size:.7rem;font-weight:850;cursor:pointer;border:1.8px solid;box-shadow:0 1px 4px #193d531a;transition:transform .15s ease,box-shadow .15s ease;z-index:1}
-.live-trend-point.is-ok{background:#e5f5ec;border-color:#56b287;color:#166843}
-.live-trend-point.is-ng{width:18px;height:18px;background:#ce344a;border-color:#b52d42;color:#fff;box-shadow:0 1px 6px #b7233d36}
-.live-trend-point.is-unknown{background:#fff0c6;border-color:#c6983c;color:#865d12}
-.live-trend-point:hover{transform:translate(-50%,-50%) scale(1.16);z-index:2}
-.live-trend-point:focus-visible{outline:3px solid #1c69ad;outline-offset:3px;z-index:3}
-.live-trend-point.is-selected{outline:3px solid #245a91;outline-offset:3px;z-index:2}
-.live-trend-legend{display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px;margin:7px 4px 3px;font-size:.72rem;color:#577084}
-.live-trend-legend>span{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
-.live-trend-legend small{font-size:.7rem;color:#7a8e9f;margin-left:auto}
-
-@media(max-width:700px){.live-trend-point{width:clamp(8px,2vw,12px);height:clamp(8px,2vw,12px);border-width:1px;font-size:.55rem}.live-trend-graph,.live-trend-x-labels{margin:0 12px}.live-trend-x-labels{height:86px}.live-trend-serial{transform:translateX(-50%);font-size:clamp(8px,1.45vw,10px)}.live-trend-frame{padding-right:6px;padding-left:2px}.live-trend-y-labels{flex-basis:23px}}
-@media(max-width:700px){.live-trend-point::after{content:'';position:absolute;left:-1px;right:-1px;top:50%;height:32px;transform:translateY(-50%)}}
-@media(max-width:540px){.live-trend-wrap{padding:10px}.live-trend-intro{padding:0 3px 8px}.live-trend-legend small{width:100%;margin-left:0}}
-@media(prefers-reduced-motion:reduce){.live-trend-point{transition:none}}
-
-/* Ranking Serial → chart focus. Keep the existing 30-Serial fit-width plot intact. */
+/* Ranking Serial → chart focus. */
 .live-line-card{scroll-margin-top:24px}
 .live-rank-serial-list li.is-clickable{display:block;padding:0;border:0;background:transparent}
 .live-rank-serial-list li.is-clickable::before{display:none}
@@ -158,8 +119,6 @@
 .live-rank-serial-button:hover{background:#edf6fc;border-color:#96b6d0}
 .live-rank-serial-button:focus-visible{outline:3px solid #1c69ad;outline-offset:2px}
 .live-rank-serial-button.is-active{background:#eaf2fa;border-color:#294f74;box-shadow:0 0 0 2px #244b7329}
-.live-trend-point.is-rank-highlighted{outline:3px solid #244e72;outline-offset:3px;z-index:4;box-shadow:0 0 0 6px #35658f36}
-.live-trend-serial.is-rank-highlighted{font-weight:900;color:#173d5c;background:#e6f0f8;border-radius:3px}
 .live-ranking-chart-summary{display:flex;align-items:flex-start;gap:11px;margin:8px 17px 5px;padding:12px 14px;border:1px solid #cbdceb;border-radius:9px;background:#f4f8fc;color:#304b62}
 .live-ranking-chart-summary>div{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:.79rem;line-height:1.5;overflow-wrap:anywhere}
 .live-ranking-chart-summary strong{font-size:.84rem;color:#193d5e}
@@ -168,16 +127,3 @@
 .live-ranking-chart-indicator{width:12px;height:12px;flex:none;margin-top:4px;border:3px solid #244e72;border-radius:50%;background:#cf3649}
 .live-ranking-chart-expired{margin:8px 17px 5px;padding:10px 14px;background:#fff8e6;border:1px solid #e8d6ac;border-radius:9px;color:#815d1b;font-size:.78rem;line-height:1.6}
 @media(max-width:540px){.live-ranking-chart-summary,.live-ranking-chart-expired{margin-inline:10px}.live-ranking-chart-summary{padding:10px}}
-@media(prefers-reduced-motion:reduce){.live-trend-point.is-rank-highlighted{transition:none}}
-
-/* Ranking focus mode: fade context, never alter the underlying OK/NG classifications. */
-.live-trend-wrap.is-ranking-focused .live-trend-svg{opacity:.23;transition:opacity .18s ease}
-.live-trend-wrap.is-ranking-focused .live-trend-point:not(.is-rank-highlighted){opacity:.2;filter:saturate(.35)}
-.live-trend-wrap.is-ranking-focused .live-trend-serial:not(.is-rank-highlighted){opacity:.28}
-.live-trend-wrap.is-ranking-focused .live-trend-point,
-.live-trend-wrap.is-ranking-focused .live-trend-serial{transition:opacity .18s ease,filter .18s ease,transform .18s ease,box-shadow .18s ease}
-.live-trend-wrap.is-ranking-focused .live-trend-point:not(.is-rank-highlighted):is(:hover,:focus-visible){opacity:1;filter:none;z-index:5}
-.live-trend-wrap.is-ranking-focused .live-trend-point.is-rank-highlighted{opacity:1;filter:none;transform:translate(-50%,-50%) scale(1.25);outline:4px solid #244e72;outline-offset:4px;box-shadow:0 0 0 10px #35658f38,0 4px 15px #1f405552;z-index:6}
-.live-trend-wrap.is-ranking-focused .live-trend-point.is-rank-highlighted:focus-visible{outline-color:#1c69ad;box-shadow:0 0 0 10px #35658f38,0 4px 15px #1f405552}
-.live-trend-wrap.is-ranking-focused .live-trend-serial.is-rank-highlighted{opacity:1;outline:2px solid #244e72;outline-offset:2px}
-@media(prefers-reduced-motion:reduce){.live-trend-wrap.is-ranking-focused .live-trend-svg,.live-trend-wrap.is-ranking-focused .live-trend-point,.live-trend-wrap.is-ranking-focused .live-trend-serial{transition:none}}

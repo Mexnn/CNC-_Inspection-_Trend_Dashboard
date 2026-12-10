@@ -25,75 +25,62 @@ it('shows a neutral refresh state before the first successful fetch',()=>{
   expect(html).toContain('กำลังตรวจสอบเวลาอัปเดต');
 });
 
-it('uses real Serial IDs on x axis, shows only 0 and 1 y ticks and does not use numbered tiles',()=>{
-  const html=renderToStaticMarkup(<DefectTrendChart section="center" vehicles={centerVehicles} onSelect={()=>{}}/>);
-  expect(html).toContain('แกน Y: 0 ปกติ / 1 พบ Defect');
-  expect(html).toContain('เบอร์รถ (Serial)');
-  expect(html).toContain('>S-NO-001</span>');
-  expect(html).toContain('>S-NO-002</span>');
-  expect(html).toContain('>S-NO-003</span>');
-  expect(html).toContain('>1</span>');
-  expect(html).toContain('>0</span>');
-  expect(html.indexOf('>S-NO-001</span>')).toBeLessThan(html.indexOf('>S-NO-003</span>'));
-  expect(html).not.toContain('live-bead-cell');
-});
-
-it('plots 30 clickable real Serial points, with first and newest in chronological order',()=>{
-  const rows=Array.from({length:30},(_,i)=>vehicle(i+1,i===29?'ng':'ok',i===29?[point]:[]));
+it('shows exactly 30 actual Serial buttons and labels in the supplied order',()=>{
+  const rows=Array.from({length:30},(_,i)=>vehicle(30-i,i===29?'ng':'ok',i===29?[point]:[]));
   const html=renderToStaticMarkup(<DefectTrendChart section="arm" vehicles={rows} onSelect={()=>{}}/>);
-  expect(html.match(/class="live-trend-point/g)).toHaveLength(30);
-  expect(html.match(/class="live-trend-serial"/g)).toHaveLength(30);
-  expect(html).toContain('>S-NO-001</span>');
-  expect(html).toContain('>S-NO-030</span>');
+  expect([...html.matchAll(/data-rep-top-id="([^"]+)"/g)].map(match=>match[1])).toEqual(rows.map(row=>row.rep_top_id));
+  expect([...html.matchAll(/class="live-trend-serial"[^>]*>([^<]+)</g)].map(match=>match[1])).toEqual(rows.map(row=>row.serial));
   expect(html).toContain('class="live-trend-frame"');
-  expect(html).toContain('width="100%"');
   expect(html).not.toContain('live-trend-scroll');
   expect(html).not.toContain('เลื่อนแนวนอนได้');
-  const buttons = [...html.matchAll(new RegExp('<button[^>]*>(.*?)</button>', 'gs'))];
-  expect(buttons).toHaveLength(30);
-  expect(buttons.every((match) => match[1].trim() === '')).toBe(true);
-  expect(html).toContain('ARM เบอร์รถ S-NO-030: 1 พบ Defect');
-  expect(html).toContain('ARM เบอร์รถ S-NO-001: 0 ปกติ');
+  expect(html).toContain('ARM เบอร์รถ S-NO-001: NG พบ Defect');
+  expect(html).toContain('ARM เบอร์รถ S-NO-030: OK ปกติ');
+  expect(html).toContain('OK 29 คัน');
+  expect(html).toContain('NG 1 คัน');
+  expect(html).not.toContain('แสดง 30 เบอร์รถ');
 });
 
-it('rises to 1 for NG and returns to 0 without reclassifying valid results',()=>{
-  const html=renderToStaticMarkup(<DefectTrendChart section="center"
-    vehicles={[vehicle(1,'ok'),vehicle(2,'ng',[point]),vehicle(3,'ok'),vehicle(4,'ok')]} onSelect={()=>{}}/>);
+it('preserves the internal OK/NG/unknown mapping',()=>{
   expect(defectValue('ok')).toBe(0);
   expect(defectValue('ng')).toBe(1);
-  expect(html.match(/live-trend-edge is-ng/g)).toHaveLength(2);
-  expect(html.match(/live-trend-edge is-ok/g)).toHaveLength(1);
-});
-
-it('draws A+ original diagonal segments with restrained NG emphasis and separate real markers',()=>{
-  const rows=[vehicle(1,'ok'),vehicle(2,'ng',[point]),vehicle(3,'ng',[point]),vehicle(4,'ok')];
-  const html=renderToStaticMarkup(<DefectTrendChart section="arm" vehicles={rows} onSelect={()=>{}}/>);
-  const edges=[...html.matchAll(/<line class="live-trend-edge [^"]+"[^>]*>/g)].map(match=>match[0]);
-  expect(edges).toHaveLength(3);
-  expect(edges[0]).toMatch(/class="live-trend-edge is-ng"[^>]*y1="118"[^>]*y2="22"/);
-  expect(edges[1]).toMatch(/class="live-trend-edge is-ng"[^>]*y1="22"[^>]*y2="22"/);
-  expect(edges[2]).toMatch(/class="live-trend-edge is-ng"[^>]*y1="22"[^>]*y2="118"/);
-  expect(html).not.toContain('live-trend-step-segment');
-  expect(html.match(/class="live-trend-point /g)).toHaveLength(4);
-  expect(html).not.toContain('live-trend-counts');
-});
-
-it('keeps unknown points separate from A+ line segments without adding summary chips',()=>{
-  const html=renderToStaticMarkup(<DefectTrendChart section="center"
-    vehicles={[vehicle(1,'ng',[point]),vehicle(2,'unknown'),vehicle(3,'ok')]} onSelect={()=>{}}/>);
-  expect(html).not.toContain('class="live-trend-edge');
-  expect(html).toContain('class="live-trend-point is-unknown"');
-  expect(html).toContain('! = ข้อมูลการตรวจผิดปกติ (ไม่ใช่ 0/1)');
-  expect(html).not.toContain('live-trend-counts');
-});
-
-it('leaves malformed MIN/MAX out of 0/1 and breaks chart lines across it',()=>{
-  const html=renderToStaticMarkup(<DefectTrendChart section="center"
-    vehicles={[vehicle(1,'ok'),vehicle(2,'unknown'),vehicle(3,'ng',[point])]} onSelect={()=>{}}/>);
   expect(defectValue('unknown')).toBeNull();
-  expect(html).toContain('! = ข้อมูลการตรวจผิดปกติ (ไม่ใช่ 0/1)');
-  expect(html).toContain('CENTER เบอร์รถ S-NO-002: ข้อมูลการตรวจผิดปกติ');
-  expect(html).not.toContain('live-trend-edge is-ng');
+});
+
+it('omits unknowns without reclassifying, replacing or mutating snapshot rows',()=>{
+  const longSerial='LONG-SERIAL-20261210-ASSEMBLY-A-1234567890-987654321';
+  const rows=Object.freeze([
+    Object.freeze(vehicle(9,'ng',[point])),
+    Object.freeze(vehicle(5,'unknown')),
+    Object.freeze({...vehicle(3,'ok'),serial:longSerial}),
+    Object.freeze(vehicle(2,'ok')),
+  ]);
+  const snapshot: LiveSnapshot={...snapshots.center!,count:4,ok_count:2,ng_count:1,unknown_count:1,vehicles:[...rows]};
+  const html=renderToStaticMarkup(<LineCard section="center" snapshot={snapshot} loading={false} error={null} onSelect={()=>{}}/>);
+  expect([...html.matchAll(/data-rep-top-id="([^"]+)"/g)].map(match=>match[1])).toEqual(['9','3','2']);
+  expect(html).toContain('Latest 4 / 30');
+  expect(html).toContain('แสดง 3 เบอร์รถ');
+  expect(html).toContain('OK 2 คัน');
+  expect(html).toContain('NG 1 คัน');
+  expect(html).toContain('>'+longSerial+'</span>');
+  expect(html).toContain('CENTER เบอร์รถ '+longSerial+': OK ปกติ');
+  expect(html).toContain('title="'+longSerial+' · Model A · OK"');
+  expect(html).not.toContain('S-NO-005');
+  expect(html).not.toContain('is-unknown');
+  expect(html).not.toContain('ข้อมูลการตรวจผิดปกติ');
+  expect(snapshot.vehicles).toEqual(rows);
+  expect(snapshot.vehicles[1]).toBe(rows[1]);
+  expect(snapshot.unknown_count).toBe(1);
+});
+
+it('shows an empty confirmed state for an all-unknown snapshot',()=>{
+  const snapshot: LiveSnapshot={...snapshots.arm!,ok_count:0,unknown_count:1,vehicles:[vehicle(7,'unknown')]};
+  const html=renderToStaticMarkup(<LineCard section="arm" snapshot={snapshot} loading={false} error={null} onSelect={()=>{}}/>);
+  expect(html).toContain('Latest 1 / 30');
+  expect(html).toContain('แสดง 0 เบอร์รถ');
+  expect(html).toContain('ไม่มีผลตรวจ OK/NG ในรอบนี้');
+  expect(html).not.toContain('data-rep-top-id');
+  expect(html).not.toContain('S-NO-007');
+  expect(html).not.toContain('ข้อมูลการตรวจผิดปกติ');
 });
 
 it('renders clickable per-line Ranking rows, initially collapsed without opening a Drawer',()=>{
@@ -234,7 +221,7 @@ it('unlocks Ranking focus even when navigating to another line or clicking the s
     .toEqual({section:'center',repTopId:'2',pointId:'p1'}); // can reselect Ranking later
 });
 
-it('highlights exactly the selected real Serial point and X label without changing NG or y ticks',()=>{
+it('highlights exactly the selected real Serial point and X label without changing its NG status',()=>{
   const html=renderToStaticMarkup(<DefectTrendChart section="center" vehicles={centerVehicles}
     rankingHighlightedId="2" rankingPointLabel="ตรวจสอบจุด 1" onSelect={()=>{}}/>);
   expect(html).toContain('class="live-trend-wrap is-ranking-focused"');
@@ -242,9 +229,7 @@ it('highlights exactly the selected real Serial point and X label without changi
   expect(html).toContain('data-rep-top-id="2"');
   expect(html).toContain('aria-current="true"');
   expect(html).toContain('เลือกจาก Ranking จุดตรวจ ตรวจสอบจุด 1');
-  expect(html).toContain('>1</span>');
-  expect(html).toContain('>0</span>');
-  expect(html).toContain('live-trend-edge is-ng');
+  expect(html).toContain('NG พบ Defect');
   expect(html).toContain('class="live-trend-point is-ng is-rank-highlighted"');
 });
 
@@ -262,8 +247,8 @@ it('does not dim or highlight a different or missing report ID',()=>{
     rankingHighlightedId="2" onSelect={()=>{}}/>);
   expect(unrelated).not.toContain('is-ranking-focused');
   expect(unrelated).not.toContain('is-rank-highlighted');
-  expect(unrelated).toContain('>1</span>');
-  expect(unrelated).toContain('>0</span>');
+  expect(unrelated).toContain('OK 1 คัน');
+  expect(unrelated).toContain('NG 1 คัน');
 });
 
 it('shows the exact selected inspection point beneath the Line chart without a Drawer',()=>{
@@ -338,12 +323,12 @@ it('prevents stale Defect details when a selected Serial leaves the latest windo
   expect(html).not.toContain('S-NO-002');
 });
 
-it('shows fetch time without a last inspection time or NG count on either line',()=>{
+it('shows fetch time and confirmed counts without a last inspection time',()=>{
   for (const section of ['center','arm'] as const) {
     const html=renderToStaticMarkup(<LineCard section={section} snapshot={snapshots[section]}
       loading={false} error={null} lastSuccessfulFetch={Date.parse('2026-11-04T09:00:00+07:00')} onSelect={()=>{}}/>);
     expect(html).not.toContain('บันทึกผลตรวจล่าสุด:');
-    expect(html).not.toMatch(/NG <strong>\d+ เบอร์รถ/);
+    expect(html).toContain('NG ' + snapshots[section]!.ng_count + ' คัน');
     expect(html).toContain('ดึงข้อมูลสำเร็จ:');
     expect(html).toContain('Defect Monitoring · ผลตรวจตามเบอร์รถ');
   }

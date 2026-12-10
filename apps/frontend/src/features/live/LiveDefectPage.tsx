@@ -75,25 +75,23 @@ export function LineCard({ section, snapshot, loading, error, lastSuccessfulFetc
           ? <div className="live-loading">ยังไม่ได้รับข้อมูลจากฐานข้อมูล</div>
           : snapshot.count === 0
             ? <div className="live-loading">ไม่พบเบอร์รถที่มีข้อมูลตรวจครบทุกจุด</div>
-            : <DefectTrendChart section={section} vehicles={snapshot.vehicles} selectedId={selectedId}
+            : <DefectTrendChart section={section} vehicles={snapshot.vehicles} snapshotCount={snapshot.count} selectedId={selectedId}
                 rankingHighlightedId={rankingSelection?.vehicle.rep_top_id} rankingPointLabel={rankingSelection?.point.label}
                 onSelect={onSelect} />}
     {rankingSelection && <div className="live-ranking-chart-summary" role="status">
       <span className="live-ranking-chart-indicator" aria-hidden="true" />
       <div><strong>เบอร์รถที่เลือก: {rankingSelection.vehicle.serial}</strong><span>Model: {rankingSelection.vehicle.model}</span>
         <span>จุดตรวจที่พบ Defect: <b>{rankingSelection.point.label}</b></span>
-        <small>จุดบนกราฟถูกไฮไลต์แล้ว · กดจุดบนกราฟเพื่อดู Defect ทั้งหมด</small>
+        <small>ไฮไลต์เบอร์รถแล้ว · กดสัญลักษณ์เพื่อดู Defect ทั้งหมด</small>
       </div>
     </div>}
     {rankingExpired && <div className="live-ranking-chart-expired" role="status">
       เบอร์รถที่เลือกไม่อยู่ใน 30 เบอร์ล่าสุด หรือไม่ได้พบ Defect ที่จุดตรวจเดิมแล้ว โปรดเลือกรายการใหม่จาก Ranking
     </div>}
-    <div className="live-line-meta">
-      {snapshot && snapshot.count > 0
-        ? snapshot.unknown_count > 0 && <span className="live-amber">ข้อมูลการตรวจผิดปกติ {snapshot.unknown_count} เบอร์รถ</span>
-        : <span>{snapshot ? 'ไม่มีรายการตรวจครบในรอบนี้' : error ? 'โหลดข้อมูลไม่สำเร็จ' : 'รอข้อมูลการตรวจ'}</span>}
+    {(!snapshot?.count || lastSuccessfulFetch) && <div className="live-line-meta">
+      {!snapshot?.count && <span>{snapshot ? 'ไม่มีรายการตรวจครบในรอบนี้' : error ? 'โหลดข้อมูลไม่สำเร็จ' : 'รอข้อมูลการตรวจ'}</span>}
       {lastSuccessfulFetch && <span className="live-line-fetch-time">ดึงข้อมูลสำเร็จ: {new Date(lastSuccessfulFetch).toLocaleTimeString('th-TH',{hour12:false,timeZone:'Asia/Bangkok'})}</span>}
-    </div>
+    </div>}
   </section>;
 }
 
