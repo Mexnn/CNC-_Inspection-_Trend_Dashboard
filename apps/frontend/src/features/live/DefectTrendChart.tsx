@@ -7,8 +7,8 @@ const BLOCK_SIZES = [30, 15, 10, 6, 4, 2, 1];
 const MIN_COLUMN_WIDTH = 26;
 const LANES = ['ng', 'ok'] as const;
 const STATUS = {
-  ng: { label: 'NG', text: 'พบ Defect', symbol: '×' },
-  ok: { label: 'OK', text: 'ปกติ', symbol: '✓' },
+  ng: { label: 'NG', text: 'พบ Defect' },
+  ok: { label: 'OK', text: 'ปกติ' },
 };
 type ConfirmedVehicle = LiveVehicle & { status: keyof typeof STATUS };
 
@@ -81,7 +81,7 @@ export function DefectTrendChart({ section, vehicles, snapshotCount = vehicles.l
       </Fragment>)}
       {confirmed.map((vehicle, index) => {
         const {status} = vehicle;
-        const {label, text, symbol} = STATUS[status];
+        const {label, text} = STATUS[status];
         const firstRow = Math.floor(index / blockSize) * 4 + 1;
         const gridColumn = index % blockSize + 2;
         const selected = selectedId === vehicle.rep_top_id;
@@ -97,7 +97,7 @@ export function DefectTrendChart({ section, vehicles, snapshotCount = vehicles.l
             aria-pressed={selected}
             title={`${vehicle.serial} · ${vehicle.model} · ${label}`}
             onClick={() => onSelect(vehicle)}>
-            <span className={`live-trend-symbol is-${status}`} aria-hidden="true">{symbol}</span>
+            <span className={`live-trend-symbol is-${status}`} aria-hidden="true" />
           </button>
           <span className={`live-trend-serial${rankClass}`} style={{gridColumn, gridRow: firstRow + LANES.length}}
             title={vehicle.serial}>{vehicle.serial}</span>
@@ -105,8 +105,8 @@ export function DefectTrendChart({ section, vehicles, snapshotCount = vehicles.l
       })}
     </div> : <p className="live-trend-empty">ไม่มีผลตรวจ OK/NG ในรอบนี้</p>}
     <div className="live-trend-legend">
-      <span><i className="live-trend-symbol is-ok" aria-hidden="true">✓</i>OK = ปกติ</span>
-      <span><i className="live-trend-symbol is-ng" aria-hidden="true">×</i>NG = พบ Defect</span>
+      <span><i className="live-trend-symbol is-ok" aria-hidden="true" />OK = ปกติ</span>
+      <span><i className="live-trend-symbol is-ng" aria-hidden="true" />NG = พบ Defect</span>
       <small>เบอร์รถ (Serial) · เก่า → ใหม่ · กดสัญลักษณ์เพื่อดูรายละเอียด</small>
     </div>
   </div>;
