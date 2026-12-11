@@ -134,6 +134,29 @@ test('retains aggregate eligibility and removal decisions for all three stations
   }
 });
 
+test('admits BOOM 13T form 1729 gap readings with blank STD and preserves source values',()=>{
+  const plan=plans.find(item=>item.station==='BOOM')!;
+  const gap=plan.points.find(point=>point.kind==='measurement'&&point.point==='b7_gap_lh');
+  assert.ok(gap&&gap.kind==='measurement');
+  const report={...version(plan,1,1,'2026-12-11 08:00:00'),form:1729};
+  report.row[plan.model]='13T';
+  report.row[gap.std]=null;
+  const [selected]=selectWebsiteLineage(plan,[report]);
+  assert.deepEqual(selected.selection,{eligible:true,removable:false,reasons:[]});
+  assert.equal(selected.row[gap.std],null);
+
+  assert.deepEqual(classifyWebsiteRow(plan,report.row,'0','4',1653).reasons,['STANDARD_MISSING']);
+  report.row[plan.model]='20T';
+  assert.deepEqual(classifyWebsiteRow(plan,report.row,'0','4',1729).reasons,['STANDARD_MISSING']);
+  report.row[plan.model]='13T';
+  report.row[gap.std]='missing standard';
+  assert.deepEqual(classifyWebsiteRow(plan,report.row,'0','4',1729).reasons,['STANDARD_INVALID']);
+  report.row[gap.std]=null;
+  report.row[gap.actual]=null;
+  report.row[gap.max]=null;
+  assert.deepEqual(classifyWebsiteRow(plan,report.row,'0','4',1729).reasons,['RESULT_MISSING_OR_INVALID','BOUNDS_MISSING_OR_INVALID']);
+});
+
 test('uses each actual source ID once, keeps lineage reasons separate, and preserves hold and delete decisions',()=>{
   const [plan]=plans;
   const make=(id:number,updated:string,row=completeRow(plan))=>({id,original:123,registered:'2026-12-03 00:00:00',updated,

@@ -2,6 +2,7 @@ import {buildStationSchemaPlan} from './station-schema.js';
 import {historicalTimestampKey} from './factory-historical-read.js';
 import type {LosslessRow} from './factory-latest-read.js';
 import {registry} from '../modules/dashboard/point-registry.js';
+import {permitsBoundsWithoutStandard} from '../modules/dashboard/measurement-bounds.js';
 
 const column=(id:number,suffix:string)=>`cluster_1_${id}_${suffix}`;
 const system=['rep_top_id','sys_regist_time','sys_update_time'];
@@ -113,7 +114,7 @@ export function hasKnownWebsiteStatus(deleted:string|null,editStatus:string|null
   return deleted==='0'&&editStatus!==null&&/^[0-4]$/.test(editStatus);
 }
 
-export function classifyWebsiteRow(plan:WebsiteStationPlan,row:LosslessRow,deleted:string|null,editStatus:string|null):Selection{
+export function classifyWebsiteRow(plan:WebsiteStationPlan,row:LosslessRow,deleted:string|null,editStatus:string|null,formId:number|null=null):Selection{
   const reasons=new Set<string>();
   const validStatus=hasKnownWebsiteStatus(deleted,editStatus);
   if(!validStatus) reasons.add('SOURCE_STATUS_UNCERTAIN');
@@ -128,8 +129,9 @@ export function classifyWebsiteRow(plan:WebsiteStationPlan,row:LosslessRow,delet
     }
     if(canonicalDecimal(row[point.actual])===null) reasons.add('RESULT_MISSING_OR_INVALID');
     const standard=row[point.std];
-    if(!standard?.trim()) reasons.add('STANDARD_MISSING');
-    else if(!/[0-9]/.test(standard)) reasons.add('STANDARD_INVALID');
+    if(!standard?.trim()){
+      if(!permitsBoundsWithoutStandard(point.point,formId,row[plan.model])) reasons.add('STANDARD_MISSING');
+    }else if(!/[0-9]/.test(standard)) reasons.add('STANDARD_INVALID');
     const min=canonicalDecimal(row[point.min]),max=canonicalDecimal(row[point.max]);
     if(min===null||max===null||min>max) reasons.add('BOUNDS_MISSING_OR_INVALID');
   }

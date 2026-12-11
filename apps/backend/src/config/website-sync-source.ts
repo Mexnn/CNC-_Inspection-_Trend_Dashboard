@@ -69,7 +69,7 @@ export function* selectWebsiteLineage(plan:WebsiteStationPlan,docs:Document[]){
   let winner:number|null=null;
   try{winner=selectHistoricalWinner(docs);}catch{/* Ambiguous lineages can never authorize deletion. */}
   const latest=docs.find(doc=>doc.id===winner);
-  const latestSelection=latest&&classifyWebsiteRow(plan,latest.row,latest.deleted,latest.editStatus);
+  const latestSelection=latest&&classifyWebsiteRow(plan,latest.row,latest.deleted,latest.editStatus,latest.form);
   const replacementId=latest&&(latestSelection?.eligible||latestSelection?.removable)&&
     docs.length>1&&historicalTimestampKey(latest.registered)&&
     docs.every(doc=>doc.row[plan.model]===latest.row[plan.model]&&doc.row[plan.serial]===latest.row[plan.serial]&&

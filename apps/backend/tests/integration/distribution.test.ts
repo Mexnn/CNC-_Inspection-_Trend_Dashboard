@@ -136,6 +136,7 @@ test('automatic trend selection picks the latest Check Sheet Part No. before cho
  assert.deepEqual(calls[0].args,['20T']);
  assert.match(calls[0].sql,/UPPER\(BTRIM\("cluster_1_4_t"\)\)=\(SELECT UPPER\(BTRIM\("cluster_1_4_t"\)\)[\s\S]*ORDER BY sys_regist_time DESC,rep_top_id DESC LIMIT 1\)/);
  assert.match(calls[0].sql,/DISTINCT ON \(BTRIM\("cluster_1_2_t"\)\)/);
+ assert.match(calls[0].sql,/COALESCE\(def_top_id=1729,false\)\s+AND COALESCE\(BTRIM\("cluster_1_1_t"\),''\)='13T'/);
  assert.doesNotMatch(calls[0].sql,/\$2/);
  assert.equal(snapshot.part,'LATEST-PART');
  assert.deepEqual(snapshot.groups[0].components[0].reference,{reportId:'6',min:'9',max:'11',excludedOlder:0});

@@ -1,11 +1,15 @@
 import { registry, type Section, type Point } from './point-registry.js';
 import type { ReadDatabase, Result } from './contracts.js';
 import { countOutcomes, hasIdentity, inspection, inspectedDescending, modelSql, observationRows, partNumberSql, quote, serialSql } from './observation-sql.js';
+import { isBoomGapPoint } from './measurement-bounds.js';
 
 export function periodSelectionSql(section:Section,daily:boolean,point?:Point) {
  const station=registry[section], inspected=inspection(station), serial=serialSql(station);
- const columns=[...new Set((point?[point]:station.points).flatMap(point=>
-  point.kind==='choice'?[point.actual]:[point.actual,point.std,point.min,point.max]))].map(quote).join(',');
+ const points=point?[point]:station.points;
+ const columns=[...new Set([
+  ...points.flatMap(point=>point.kind==='choice'?[point.actual]:[point.actual,point.std,point.min,point.max]),
+  ...(points.some(point=>isBoomGapPoint(point.point_id))?['def_top_id',station.model]:[]),
+ ])].map(quote).join(',');
  const end=daily?'$1':'$2', model=daily?'$2':'$3';
  const order=inspected+'::date DESC,sys_regist_time DESC NULLS LAST,rep_top_id DESC';
  return `WITH ranked AS (
