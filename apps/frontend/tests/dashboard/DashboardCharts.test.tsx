@@ -98,6 +98,7 @@ it('labels the measurement axis by Serial and sizes the scrollable plot for the 
  }));
  const html=renderToStaticMarkup(<MeasurementChart items={rows}/>);
  expect(html).toContain('Measurement Trend');
+ expect(html).toMatch(/class="measurement-value-axis" role="group" aria-label="แกน Y ค่าผลตรวจ"><\/div><div class="measurement-canvas"/);
  expect(html).toContain('aria-label="กราฟค่าผลตรวจและขอบเขตตามเบอร์รถ เลื่อนแนวนอนเพื่อดูข้อมูลเพิ่มเติม"');
  expect(html).toContain('>เบอร์รถ (Serial)</p>');
  expect(html).toContain('360 คัน');
