@@ -73,10 +73,10 @@ it('keeps the calendar popup above the analysis section without clipping the dat
  const css=readFileSync(new URL('../../src/features/dashboard/dashboard-modern.css',import.meta.url),'utf8');
  expect(css).toMatch(/\.dashboard-workspace\s*\{[^}]*z-index:2;[^}]*overflow:visible/);
  expect(css).toMatch(/\.dashboard-analysis\s*\{[^}]*z-index:1;[^}]*overflow:hidden/);
- expect(css).toMatch(/\.dashboard \.calendar-popover\s*\{[^}]*position:absolute;z-index:90/);
+ expect(css).toMatch(/\.dashboard \.calendar-popover\s*\{[^}]*position:fixed;z-index:90/);
 });
 
 it('sizes the mobile calendar to the viewport and keeps dates reachable on a short screen',()=>{
  const css=readFileSync(new URL('../../src/features/dashboard/dashboard-modern.css',import.meta.url),'utf8');
- expect(css).toMatch(/@media\(max-width:760px\),\(max-height:640px\)\{\s*\.dashboard \.calendar-popover\{[^}]*position:fixed;[^}]*width:min\(390px,calc\(100vw - 24px\)\);max-height:calc\(100dvh - 24px\);overflow-y:auto/);
+ expect(css).toMatch(/\.dashboard \.calendar-popover\s*\{[^}]*top:50%;left:50%;transform:translate\(-50%,-50%\);[^}]*width:min\(390px,calc\(100vw - 24px\)\);max-height:calc\(100dvh - 24px\);overflow-y:auto/);
 });
