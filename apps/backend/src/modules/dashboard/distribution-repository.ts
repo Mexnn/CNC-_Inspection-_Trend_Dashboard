@@ -2,7 +2,8 @@ import { registry, type Point, type Section } from './point-registry.js';
 import { boomMapping } from './boom-mapping.js';
 import { rollingDistributionSelectionSql } from './repository.js';
 import type { ReadDatabase } from './contracts.js';
-import {measurementOutcomeSql,measurementUnitSql} from './measurement-bounds.js';
+import {measurementOutcomeSql,measurementUnitSql,nonFinite} from './measurement-bounds.js';
+import {modelSql,partNumberSql,quote,serialSql} from './observation-sql.js';
 
 type Measurement=Extract<Point,{kind:'measurement'}>;
 export type DistributionSection=Section;
@@ -61,10 +62,15 @@ export type DistributionSnapshot={
  section:Section;model:string;count:number;
  vehicles:Array<{reportId:string;serial:string;registeredAt:string}>;
  groups:Array<{id:string;label:string;components:Array<{id:string;label:string;
+  reference?:{reportId:string;min:string|null;max:string|null;excludedOlder:number};
   samples:Array<{reportId:string;actual:string|null;min:string|null;std:string|null;max:string|null;unit:'mm'|null;outcome:-1|0|1|null}>;
  }>;}>;
 };
-const quote=(column:string)=>'"'+column+'"';
+function specificationSql(point:Measurement){
+ const min=quote(point.min),max=quote(point.max);
+ return `CASE WHEN NOT ${nonFinite(point.min)} AND NOT ${nonFinite(point.max)} AND ${min}<=${max}
+   THEN ROW(trim_scale(${min}),trim_scale(${max}))::text END`;
+}
 export function createDistributionRepository(db:ReadDatabase){
  return {
   groups:(section:Section)=>groupsBySection[section],
@@ -73,8 +79,16 @@ export function createDistributionRepository(db:ReadDatabase){
    const rows=await db.query<{model:string}>(`SELECT DISTINCT BTRIM(${quote(r.model)}) AS model FROM ${r.table} WHERE isfinite(sys_regist_time) AND NULLIF(BTRIM(${quote(r.model)}),'') IS NOT NULL AND NULLIF(BTRIM(${quote(r.serial)}),'') IS NOT NULL ORDER BY model`,[]);
    return rows.map(row=>row.model);
   },
-  async snapshot(section:Section,model:string):Promise<DistributionSnapshot>{
+  async parts(section:Section,model:string){
+   const station=registry[section],part=partNumberSql(station);
+   const rows=await db.query<{part:string}>(`SELECT DISTINCT ${part} AS part FROM ${station.table}
+    WHERE isfinite(sys_regist_time) AND ${modelSql(station)}=$1
+      AND NULLIF(${serialSql(station)},'') IS NOT NULL AND NULLIF(${part},'') IS NOT NULL ORDER BY part`,[model]);
+   return rows.map(row=>row.part);
+  },
+  async snapshot(section:Section,model:string,part?:string):Promise<DistributionSnapshot>{
    const points=measurements[section];
+   const useCurrentSpec=part!==undefined;
    const projections=points.flatMap((point,i)=>[
     `${quote(point.actual)}::text AS a${i}`,
     `${quote(point.min)}::text AS lo${i}`,
@@ -82,20 +96,34 @@ export function createDistributionRepository(db:ReadDatabase){
     `${quote(point.max)}::text AS hi${i}`,
     `${measurementOutcomeSql(point)} AS outcome${i}`,
     `${measurementUnitSql(point)} AS unit${i}`,
+    ...(useCurrentSpec?[`${specificationSql(point)} AS spec${i}`]:[]),
    ]);
-   const sql=rollingDistributionSelectionSql(section)+
-    ` SELECT selected.rep_top_id::text AS report_id,serial,to_char(selected.sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,${projections.join(',')}
+   const sql=rollingDistributionSelectionSql(section,useCurrentSpec)+
+    ` SELECT selected.rep_top_id::text AS report_id,serial,to_char(selected.sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,
+      ${useCurrentSpec?'src.def_top_id AS source_form,':''}${projections.join(',')}
       FROM selected JOIN ${registry[section].table} src ON src.rep_top_id=selected.rep_top_id
-      ORDER BY selected.sys_regist_time,selected.rep_top_id`;
-   type Row={report_id:string;serial:string;registered_at_local:string}
-    & Record<`a${number}`|`lo${number}`|`st${number}`|`hi${number}`,string|null>
+      ORDER BY ${useCurrentSpec?'selected.sys_regist_time DESC,selected.rep_top_id DESC':'selected.sys_regist_time,selected.rep_top_id'}`;
+   type Row={report_id:string;serial:string;registered_at_local:string;source_form?:number|null}
+    & Record<`a${number}`|`lo${number}`|`st${number}`|`hi${number}`|`spec${number}`,string|null>
     & Record<`outcome${number}`,-1|0|1|null>
     & Record<`unit${number}`,'mm'|null>;
-   const rows=await db.query<Row>(sql,[model]);
+   const rows=await db.query<Row>(sql,part===undefined?[model]:[model,part]);
+   const latest=useCurrentSpec?rows[0]:undefined;
    const vehicles=rows.map(row=>({reportId:String(row.report_id),serial:String(row.serial),registeredAt:String(row.registered_at_local)}));
    const groups=this.groups(section).map(group=>({...group,components:group.components.map(component=>{
     const index=points.findIndex(point=>point.point_id===component.id);
-    return {...component,samples:rows.map(row=>({
+    const key=`spec${index}` as const;
+    const currentSpec=latest?.source_form!=null?latest[key]:null;
+    // An older form or a different pair of limits ends this point's current run.
+    // A missing pair can still count as incomplete while it is within that run.
+    const boundary=currentSpec?rows.findIndex(row=>row.source_form!==latest?.source_form
+      || (row[key]!=null && row[key]!==currentSpec)):-1;
+    const currentRows=latest&&!currentSpec?[]:rows.slice(0,boundary===-1?rows.length:boundary);
+    const reference=latest?{
+     reportId:String(latest.report_id),min:currentSpec?latest[`lo${index}`]:null,
+     max:currentSpec?latest[`hi${index}`]:null,excludedOlder:boundary===-1?0:rows.length-boundary,
+    }:undefined;
+    return {...component,...(reference?{reference}:{}),samples:currentRows.map(row=>({
      reportId:String(row.report_id),actual:row[`a${index}`],
      min:row[`lo${index}`],std:row[`st${index}`],max:row[`hi${index}`],
      unit:row[`unit${index}`],outcome:row[`outcome${index}`],

@@ -60,18 +60,18 @@ const boom = boomMapping.map(point => point.kind === 'choice'
  ? choice(point.id, point.label, point.actual)
  : measure(point.id, point.label+' — '+point.component,point.actual,point.std,point.min,point.max));
 
-function station(section:Section, points:Point[], headerText:number[], inspected:number, times:number[]) {
+function station(section:Section, points:Point[], headerText:number[], partNumber:number, inspected:number, times:number[]) {
  const headers=headerText.map(id=>col(id,'t'));
  const [model,serial]=headers;
  const inspectionDate=col(inspected,'d');
  const columns=[...new Set(['rep_top_id','sys_regist_time','sys_update_time',...headers,inspectionDate,
   ...points.flatMap(point=>point.kind==='choice'?[point.actual]:[point.actual,point.std,point.min,point.max])])];
- return Object.freeze({table:'public.'+section,model,serial,inspectionDate,inspectionTimes:times.map(id=>col(id,'t')),
+ return Object.freeze({table:'public.'+section,model,serial,partNumber:col(partNumber,'t'),inspectionDate,inspectionTimes:times.map(id=>col(id,'t')),
   columns:Object.freeze(columns),points:Object.freeze(points)});
 }
 
 export const registry=Object.freeze({
- center:station('center',center,[0,1,2,3,5,6],4,[5]),
- arm:station('arm',arm,[1,2,3,4,6,7,10],5,[6,7]),
- boom:station('boom',boom,[1,2,3,4,6,7,10],5,[6,7]),
+ center:station('center',center,[0,1,2,3,5,6],3,4,[5]),
+ arm:station('arm',arm,[1,2,3,4,6,7,10],4,5,[6,7]),
+ boom:station('boom',boom,[1,2,3,4,6,7,10],4,5,[6,7]),
 });

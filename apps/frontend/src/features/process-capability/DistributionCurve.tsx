@@ -1,6 +1,6 @@
 import { analyzeDistribution, formatMeasurement, minimumDistributionVehicles } from './distribution-math';
 import type { DistributionAnalysis } from './distribution-math';
-import type { DistributionVehicle, MeasurementSample } from './distribution-types';
+import type { DistributionVehicle, MeasurementSample, SpecificationReference } from './distribution-types';
 
 const width = 440;
 const height = 196;
@@ -72,13 +72,16 @@ function DirectionPlot({ specification, leader, label, count }: {
   </figure>;
 }
 
-export function DistributionCurve({ label, samples, cohort }: {
+export function DistributionCurve({ label, samples, cohort, reference }: {
   label: string;
   samples: readonly MeasurementSample[];
   cohort: readonly DistributionVehicle[];
+  reference?: SpecificationReference;
 }) {
-  const analysis = analyzeDistribution(samples, cohort);
+  const reportIds = reference ? new Set(samples.map(sample => sample.reportId)) : null;
+  const analysis = analyzeDistribution(samples, reportIds ? cohort.filter(vehicle => reportIds.has(vehicle.reportId)) : cohort);
   const { counts, quality, valid, selected, complete, direction, issue, contradictions, specification } = analysis;
+  const missingSpec = reference && (reference.min === null || reference.max === null);
   return <article className="chart-card" data-axis={label} data-direction={complete && direction?.leader !== 'tie' ? direction?.leader : undefined}>
     <div className="chart-header"><div>
       <h3>กราฟการกระจาย — {label}</h3>
@@ -86,12 +89,18 @@ export function DistributionCurve({ label, samples, cohort }: {
         รถที่เลือก {selected}/30 คัน · ข้อมูลที่ใช้ได้ {valid}/30 คัน
         {counts.unavailable > 0 && ' · ข้อมูลไม่ครบ'}
       </p>
+      {reference && <p>Check Sheet อ้างอิง #{reference.reportId}
+        {reference.min !== null && reference.max !== null && !direction &&
+          ` · MIN ${formatMeasurement(reference.min)} · MAX ${formatMeasurement(reference.max)} มม.`}
+        {reference.excludedOlder > 0 && ` · ตัด Check Sheet ชุดเก่าออก ${reference.excludedOlder} คัน`}
+      </p>}
     </div></div>
     {direction && <div className="pc-direction">
       <strong>{complete ? '' : 'ผลเบื้องต้น · '}{labels[direction.leader]}</strong>
       {direction.leader !== 'tie' && <span className="pc-direction-meaning"> ({meanings[direction.leader]})</span>}
     </div>}
-    {issue && <p className="pc-analysis-note" role="status">{issues[issue]}</p>}
+    {missingSpec ? <p className="pc-analysis-note" role="status">ยืนยัน MIN/MAX จาก Check Sheet ล่าสุดของจุดนี้ไม่ได้</p>
+      : issue && <p className="pc-analysis-note" role="status">{issues[issue]}</p>}
     {specification && direction && <DirectionPlot specification={specification} leader={direction.leader} label={label} count={valid}/>}
     {direction && <>
       <p className="pc-count-caption">สัดส่วนภายในช่วงมาตรฐาน · จากรถที่ใช้วิเคราะห์ {valid} คัน</p>

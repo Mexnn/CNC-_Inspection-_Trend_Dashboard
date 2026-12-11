@@ -84,20 +84,22 @@ it('allows the CENTER detailed path to load while BOOM is unavailable in the sec
   expect(dashboardService.sections).toHaveBeenCalledTimes(1);
 });
 
-it('keeps the same BOOM cohort and checks usability for each selected axis', async () => {
+it('chooses a BOOM Part No. and uses only current Check Sheets for the selected axis', async () => {
   setupAvailability(true);
   const group = {id:'b1',label:'QA point',components:[
     {id:'b1_lh_x',label:'LH · X'},{id:'b1_lh_y',label:'LH · Y'},{id:'b1_rh_x',label:'RH · X'},
   ]};
   vi.spyOn(dashboardService,'distributionGroups').mockResolvedValue([group]);
   vi.spyOn(dashboardService,'distributionModels').mockResolvedValue(['20T']);
+  vi.spyOn(dashboardService,'distributionParts').mockResolvedValue(['PART-A','PART-B']);
   const ids = ['1','2','3'];
   const api = vi.spyOn(dashboardService,'distribution').mockResolvedValue({
     section:'boom',model:'20T',count:ids.length,
     vehicles:ids.map(reportId=>({reportId,serial:'QA-'+reportId,registeredAt:'2026-01-01T08:00:00'})),
     groups:[{...group,components:group.components.map(({id,label},axis)=>({
-      id,label,samples:ids.map((reportId,index)=>({
-        reportId,actual:axis===1&&index===2?null:'10',min:'9',std:'10 mm',max:axis===0&&index===1?'12':'11',unit:'mm',outcome:0,
+      id,label,reference:{reportId:'1',min:'9',max:'11',excludedOlder:axis===0?1:0},
+      samples:(axis===0?ids.slice(0,2):ids).map((reportId,index)=>({
+        reportId,actual:axis===1&&index===2?null:'10',min:'9',std:'10 mm',max:'11',unit:'mm',outcome:0,
       })),
     }))}],
   });
@@ -105,8 +107,13 @@ it('keeps the same BOOM cohort and checks usability for each selected axis', asy
   expect(host.querySelector<HTMLOptionElement>('option[value=boom]')?.disabled).toBe(false);
   await act(async () => choose('#pc-section','boom'));
   await act(async () => choose('#pc-model','20T'));
+  expect(api).not.toHaveBeenCalled();
+  expect(host.querySelector<HTMLSelectElement>('#pc-point')?.disabled).toBe(true);
+  await act(async () => choose('#pc-part','PART-A'));
   await act(async () => choose('#pc-point','b1'));
-  expect(host.textContent).toContain('MIN/MAX หรือหน่วยต่างกัน');
+  expect(host.textContent).toContain('Check Sheet อ้างอิง #1');
+  expect(host.textContent).toContain('ตัด Check Sheet ชุดเก่าออก 1 คัน');
+  expect(host.textContent).toContain('รถที่เลือก 2/30 คัน · ข้อมูลที่ใช้ได้ 2/30 คัน');
   expect(host.querySelector('.pc-direction-chart')).toBeNull();
   expect(host.querySelector('.cohort')).toBeNull();
   expect(host.textContent).not.toContain('QA-1');
@@ -127,6 +134,7 @@ it('keeps the same BOOM cohort and checks usability for each selected axis', asy
   expect(host.textContent).not.toMatch(/QA-[123]/);
   expect(host.querySelectorAll('[data-category]')).toHaveLength(3);
   expect(api).toHaveBeenCalledTimes(1);
+  expect(api).toHaveBeenCalledWith('boom','20T',expect.any(AbortSignal),'PART-A');
 });
 
 it('shows stale freshness and reports an unavailable current filter in Detailed Analysis',async()=>{

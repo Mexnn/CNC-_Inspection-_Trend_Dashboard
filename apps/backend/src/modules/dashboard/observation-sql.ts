@@ -7,6 +7,7 @@ export const quote=(column:string)=>'"'+column+'"';
 type Station=(typeof registry)[Section];
 export const modelSql=(station:Station)=>'BTRIM('+quote(station.model)+')';
 export const serialSql=(station:Station)=>'BTRIM('+quote(station.serial)+')';
+export const partNumberSql=(station:Station)=>'BTRIM('+quote(station.partNumber)+')';
 export const hasIdentity=(station:Station)=>"NULLIF("+modelSql(station)+",'') IS NOT NULL AND NULLIF("+serialSql(station)+",'') IS NOT NULL";
 export const inspection=(station:Station)=>quote(station.inspectionDate);
 export const registeredLocal="to_char(sys_regist_time,'YYYY-MM-DD\"T\"HH24:MI:SS.US')";

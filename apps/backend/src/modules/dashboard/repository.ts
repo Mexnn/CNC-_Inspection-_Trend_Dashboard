@@ -1,6 +1,6 @@
 import { registry, type Section, type Point } from './point-registry.js';
 import type { ReadDatabase, Result } from './contracts.js';
-import { countOutcomes, hasIdentity, inspection, inspectedDescending, modelSql, observationRows, quote, serialSql } from './observation-sql.js';
+import { countOutcomes, hasIdentity, inspection, inspectedDescending, modelSql, observationRows, partNumberSql, quote, serialSql } from './observation-sql.js';
 
 export function periodSelectionSql(section:Section,daily:boolean,point?:Point) {
  const station=registry[section], inspected=inspection(station), serial=serialSql(station);
@@ -22,13 +22,13 @@ export function periodSelectionSql(section:Section,daily:boolean,point?:Point) {
 }
 
 // The rolling distribution samples latest registrations for one model, independent of inspection-day filters.
-export function rollingDistributionSelectionSql(section:Section) {
+export function rollingDistributionSelectionSql(section:Section, filterByPart=false) {
  const station=registry[section],serial=serialSql(station);
  const order='sys_regist_time DESC,rep_top_id DESC';
  return `WITH ranked AS (
   SELECT DISTINCT ON (${serial}) rep_top_id,sys_regist_time,${serial} AS serial
   FROM ${station.table} WHERE sys_regist_time IS NOT NULL AND isfinite(sys_regist_time)
-    AND ${modelSql(station)}=$1 AND NULLIF(${serial},'') IS NOT NULL
+    AND ${modelSql(station)}=$1 AND NULLIF(${serial},'') IS NOT NULL${filterByPart?' AND '+partNumberSql(station)+'=$2':''}
   ORDER BY ${serial},${order}
  ), selected AS (SELECT * FROM ranked ORDER BY ${order} LIMIT 30)`;
 }

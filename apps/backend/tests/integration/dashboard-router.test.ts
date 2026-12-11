@@ -34,10 +34,15 @@ it('protects dashboard routes and validates section/calendar/point boundaries',a
   const empty=await(await fetch(`${base}/result?section=center&date=2026-10-20&model=A&point_id=c1`,{headers})).json() as {data:{count:number;summary:{ok_percent:null}}};assert.equal(empty.data.count,0);assert.equal(empty.data.summary.ok_percent,null);
   // Distribution endpoints inherit Dashboard session auth and strict filters.
   assert.equal((await fetch(base+'/distribution-groups?section=center')).status,401);
+  assert.equal((await fetch(base+'/distribution-parts?section=boom&model=20T')).status,401);
   assert.equal((await fetch(base+'/distribution?section=center&date=2026-10-20&model=A')).status,401);
   for(const [path,status] of [
    ['/distribution-groups?section=boom',200],
    ['/distribution-groups?section=center&extra=1',400],
+   ['/distribution-parts?section=boom&model=20T',200],
+   ['/distribution-parts?section=boom',400],
+   ['/distribution?section=boom&model=20T&part=TEST-1',200],
+   ['/distribution?section=boom&model=20T&part=',400],
    ['/distribution?section=boom&date=2026-10-20&model=A',400],
    ['/distribution?section=center&date=2026-02-30&model=A',400],
    ['/distribution?section=center&date=2026-10-20&model=',400],
@@ -97,7 +102,7 @@ it('reports unavailable Website schema without attempting a Dashboard query', as
    '/available-months?section=boom','/available-dates?section=boom','/models?section=boom&date=2026-01-01',
    '/models-range?section=boom&from=2026-01-01&to=2026-01-03','/calendar-month?section=boom&month=2026-01',
    '/period-availability?section=boom&from=2026-01-01&to=2026-01-03',
-   '/distribution-groups?section=boom','/distribution-models?section=boom',
+   '/distribution-groups?section=boom','/distribution-models?section=boom','/distribution-parts?section=boom&model=20T',
    '/result?section=boom&date=2026-01-01&model=20T&point_id=b6_width',
    '/range-result?section=boom&from=2026-01-01&to=2026-01-03&model=20T&point_id=b7_pin']){
    const response=await fetch(base+path,{headers});

@@ -23,6 +23,7 @@ const period=station.extend({from:date,to:date}).refine(({from,to})=>{
  return days>=0&&days<366;
 });
 const model=z.string().trim().min(1).max(300);
+const part=z.string().trim().min(1).max(300);
 const pointFilter={model,choice_encoding:z.literal('one-ok-v2').optional(),point_id:z.string().min(1).max(80)};
 
 function dashboardUnavailable(response:Response,path:string){
@@ -75,7 +76,8 @@ export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:Read
  get('live',station,async({section})=>live.snapshot(section,(await freshness()).version));
  get('distribution-groups',station,({section})=>({groups:distribution.groups(section)}));
  get('distribution-models',station,async({section})=>({models:await distribution.models(section)}));
- get('distribution',station.extend({model}),({section,model})=>distribution.snapshot(section,model));
+ get('distribution-parts',station.extend({model}),async({section,model})=>({parts:await distribution.parts(section,model)}));
+ get('distribution',station.extend({model,part:part.optional()}),({section,model,part})=>distribution.snapshot(section,model,part));
  get('points',station,({section})=>service.points(section));
  get('available-dates',station,async({section})=>({dates:await service.dates(section)}));
  get('available-months',station,async({section})=>({months:await service.availableMonths(section)}));

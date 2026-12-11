@@ -81,3 +81,31 @@ test('ARM query uses its own read-only Source table and one 30-vehicle cohort fo
  for(const item of points)assert.deepEqual(item.samples.map(s=>s.reportId),cohort);
  assert.equal(snapshot.groups[0].components.length,4);
 });
+
+test('latest Check Sheet for a Part No. defines each axis without bringing back superseded reports',async()=>{
+ const calls:{sql:string;args:unknown[]}[]=[];
+ const rows=[
+  {report_id:'6',source_form:1729,spec0:'(9,11)',spec1:null,spec2:'(7,8)'},
+  {report_id:'5',source_form:1729,spec0:'(9,11)',spec1:'(9,11)',spec2:'(7,8)'},
+  {report_id:'4',source_form:1729,spec0:null,spec1:'(9,11)',spec2:'(7,8)'},
+  {report_id:'3',source_form:1729,spec0:'(9,12)',spec1:'(9,11)',spec2:'(7,8)'},
+  {report_id:'2',source_form:1729,spec0:'(9,11)',spec1:'(9,11)',spec2:'(7,8)'},
+  {report_id:'1',source_form:1653,spec0:'(9,11)',spec1:'(9,11)',spec2:'(7,8)'},
+ ].map(row=>({...row,serial:'TEST-'+row.report_id,registered_at_local:'2026-12-11T01:00:00.000000',
+  lo0:'9.0000000000',hi0:'11.0000000000',lo2:'7',hi2:'8'}));
+ const db:ReadDatabase={query:async<T extends object>(sql:string,args:unknown[])=>{
+  calls.push({sql,args});return rows as T[];
+ }};
+ const snapshot=await createDistributionRepository(db).snapshot('boom','20T','TEST-PART');
+ assert.equal(calls.length,1);
+ assert.deepEqual(calls[0].args,['20T','TEST-PART']);
+ assert.match(calls[0].sql,/BTRIM\("cluster_1_4_t"\)=\$2[\s\S]*LIMIT 30/);
+ assert.match(calls[0].sql,/selected\.sys_regist_time DESC,selected\.rep_top_id DESC/);
+ const [changed,missing,formChanged]=snapshot.groups.flatMap(group=>group.components);
+ assert.deepEqual(changed.reference,{reportId:'6',min:'9.0000000000',max:'11.0000000000',excludedOlder:3});
+ assert.deepEqual(changed.samples.map(sample=>sample.reportId),['6','5','4']);
+ assert.deepEqual(missing.reference,{reportId:'6',min:null,max:null,excludedOlder:0});
+ assert.deepEqual(missing.samples,[]);
+ assert.deepEqual(formChanged.samples.map(sample=>sample.reportId),['6','5','4','3','2']);
+ assert.equal(formChanged.reference?.excludedOlder,1);
+});

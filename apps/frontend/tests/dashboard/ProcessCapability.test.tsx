@@ -24,6 +24,8 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
   it('keeps the three labeled station selectors and rolling scope', () => {
     const html = renderToStaticMarkup(<DistributionPage onSessionExpired={() => {}}/>);
     expect(html).toContain('รถสูงสุด 30 คันล่าสุดตามเวลาลงทะเบียน');
+    expect(html).toContain('Check Sheet ล่าสุดของ Part No. ที่เลือก');
+    expect(html).toContain('<label for="pc-part">Part No.</label>');
     expect(html).not.toMatch(/วันก่อนหน้า|info-strip|STD Nominal|Mean|Normal PDF/);
     for (const station of ['CENTER', 'ARM', 'BOOM']) expect(html).toContain(`>${station}</option>`);
     for (const field of ['Section', 'Model', 'จุดตรวจ Measurement']) expect(html).toContain(`aria-label="${field}"`);
