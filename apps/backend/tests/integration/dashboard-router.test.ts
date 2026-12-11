@@ -43,6 +43,8 @@ it('protects dashboard routes and validates section/calendar/point boundaries',a
    ['/distribution-parts?section=boom',400],
    ['/distribution?section=boom&model=20T&part=TEST-1',200],
    ['/distribution?section=boom&model=20T&part=',400],
+   ['/distribution?section=boom&model=20T&latest_part=1',200],
+   ['/distribution?section=boom&model=20T&part=TEST-1&latest_part=1',400],
    ['/distribution?section=boom&date=2026-10-20&model=A',400],
    ['/distribution?section=center&date=2026-02-30&model=A',400],
    ['/distribution?section=center&date=2026-10-20&model=',400],

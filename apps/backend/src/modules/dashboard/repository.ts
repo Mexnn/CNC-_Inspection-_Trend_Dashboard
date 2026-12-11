@@ -22,13 +22,17 @@ export function periodSelectionSql(section:Section,daily:boolean,point?:Point) {
 }
 
 // The rolling distribution samples latest registrations for one model, independent of inspection-day filters.
-export function rollingDistributionSelectionSql(section:Section, filterByPart=false) {
+export function rollingDistributionSelectionSql(section:Section, partSelection:'all'|'explicit'|'latest'='all') {
  const station=registry[section],serial=serialSql(station);
  const order='sys_regist_time DESC,rep_top_id DESC';
+ const scope=`FROM ${station.table} WHERE sys_regist_time IS NOT NULL AND isfinite(sys_regist_time)
+    AND ${modelSql(station)}=$1 AND NULLIF(${serial},'') IS NOT NULL`;
+ const part=partNumberSql(station);
+ const filter=partSelection==='explicit'?` AND ${part}=UPPER($2::text)`
+  :partSelection==='latest'?` AND ${part}=(SELECT ${part} ${scope} AND NULLIF(${part},'') IS NOT NULL ORDER BY ${order} LIMIT 1)`:'';
  return `WITH ranked AS (
   SELECT DISTINCT ON (${serial}) rep_top_id,sys_regist_time,${serial} AS serial
-  FROM ${station.table} WHERE sys_regist_time IS NOT NULL AND isfinite(sys_regist_time)
-    AND ${modelSql(station)}=$1 AND NULLIF(${serial},'') IS NOT NULL${filterByPart?' AND '+partNumberSql(station)+'=UPPER($2::text)':''}
+  ${scope}${filter}
   ORDER BY ${serial},${order}
  ), selected AS (SELECT * FROM ranked ORDER BY ${order} LIMIT 30)`;
 }

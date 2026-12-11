@@ -14,7 +14,7 @@ export type MeasurementSample = {
 export type DistributionGroupOption={id:string;label:string;components:Array<{id:string;label:string}>};
 export type SpecificationReference = { reportId: string; min: string | null; max: string | null; excludedOlder: number };
 export type DistributionSnapshot=DashboardSourceMetadata & {
- section:SectionId;model:string;count:number;
+ section:SectionId;model:string;count:number;part?:string;
  vehicles:DistributionVehicle[];
  groups:Array<{id:string;label:string;components:Array<{id:string;label:string;reference?:SpecificationReference;samples:MeasurementSample[]}>}>;
 };

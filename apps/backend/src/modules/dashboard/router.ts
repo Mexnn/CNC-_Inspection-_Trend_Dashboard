@@ -77,7 +77,9 @@ export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:Read
  get('distribution-groups',station,({section})=>({groups:distribution.groups(section)}));
  get('distribution-models',station,async({section})=>({models:await distribution.models(section)}));
  get('distribution-parts',station.extend({model}),async({section,model})=>({parts:await distribution.parts(section,model)}));
- get('distribution',station.extend({model,part:part.optional()}),({section,model,part})=>distribution.snapshot(section,model,part));
+ get('distribution',station.extend({model,part:part.optional(),latest_part:z.literal('1').optional()})
+  .refine(({part,latest_part})=>!part||!latest_part),
+ ({section,model,part,latest_part})=>distribution.snapshot(section,model,part,latest_part==='1'));
  get('points',station,({section})=>service.points(section));
  get('available-dates',station,async({section})=>({dates:await service.dates(section)}));
  get('available-months',station,async({section})=>({months:await service.availableMonths(section)}));

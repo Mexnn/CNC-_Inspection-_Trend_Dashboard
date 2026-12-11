@@ -123,3 +123,20 @@ test('Part No. choices collapse case variants in the database for every station'
  assert.match(calls[1].sql,/SELECT DISTINCT UPPER\(BTRIM\("cluster_1_4_t"\)\) AS part FROM public\.arm/);
  assert.match(calls[2].sql,/SELECT DISTINCT UPPER\(BTRIM\("cluster_1_4_t"\)\) AS part FROM public\.boom/);
 });
+
+test('automatic trend selection picks the latest Check Sheet Part No. before choosing unique vehicles',async()=>{
+ const calls:{sql:string;args:unknown[]}[]=[];
+ const repo=createDistributionRepository({query:async<T extends object>(sql:string,args:unknown[])=>{
+  calls.push({sql,args});
+  return [{report_id:'6',serial:'TEST-6',registered_at_local:'2026-12-11T01:00:00.000000',
+   source_form:1729,part:'LATEST-PART',spec0:'(9,11)',lo0:'9',hi0:'11'}] as unknown as T[];
+ }});
+ const snapshot=await repo.snapshot('boom','20T',undefined,true);
+ assert.equal(calls.length,1);
+ assert.deepEqual(calls[0].args,['20T']);
+ assert.match(calls[0].sql,/UPPER\(BTRIM\("cluster_1_4_t"\)\)=\(SELECT UPPER\(BTRIM\("cluster_1_4_t"\)\)[\s\S]*ORDER BY sys_regist_time DESC,rep_top_id DESC LIMIT 1\)/);
+ assert.match(calls[0].sql,/DISTINCT ON \(BTRIM\("cluster_1_2_t"\)\)/);
+ assert.doesNotMatch(calls[0].sql,/\$2/);
+ assert.equal(snapshot.part,'LATEST-PART');
+ assert.deepEqual(snapshot.groups[0].components[0].reference,{reportId:'6',min:'9',max:'11',excludedOlder:0});
+});

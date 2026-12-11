@@ -59,7 +59,7 @@ for(const section of ['center','arm','boom'] as const){
 }
 
 export type DistributionSnapshot={
- section:Section;model:string;count:number;
+ section:Section;model:string;count:number;part?:string;
  vehicles:Array<{reportId:string;serial:string;registeredAt:string}>;
  groups:Array<{id:string;label:string;components:Array<{id:string;label:string;
   reference?:{reportId:string;min:string|null;max:string|null;excludedOlder:number};
@@ -86,9 +86,9 @@ export function createDistributionRepository(db:ReadDatabase){
       AND NULLIF(${serialSql(station)},'') IS NOT NULL AND NULLIF(${part},'') IS NOT NULL ORDER BY part`,[model]);
    return rows.map(row=>row.part);
   },
-  async snapshot(section:Section,model:string,part?:string):Promise<DistributionSnapshot>{
+  async snapshot(section:Section,model:string,part?:string,latestPart=false):Promise<DistributionSnapshot>{
    const points=measurements[section];
-   const useCurrentSpec=part!==undefined;
+   const useCurrentSpec=part!==undefined||latestPart;
    const projections=points.flatMap((point,i)=>[
     `${quote(point.actual)}::text AS a${i}`,
     `${quote(point.min)}::text AS lo${i}`,
@@ -98,12 +98,12 @@ export function createDistributionRepository(db:ReadDatabase){
     `${measurementUnitSql(point)} AS unit${i}`,
     ...(useCurrentSpec?[`${specificationSql(point)} AS spec${i}`]:[]),
    ]);
-   const sql=rollingDistributionSelectionSql(section,useCurrentSpec)+
+   const sql=rollingDistributionSelectionSql(section,part!==undefined?'explicit':latestPart?'latest':'all')+
     ` SELECT selected.rep_top_id::text AS report_id,serial,to_char(selected.sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,
-      ${useCurrentSpec?'src.def_top_id AS source_form,':''}${projections.join(',')}
+      ${useCurrentSpec?`src.def_top_id AS source_form,${partNumberSql(registry[section])} AS part,`:''}${projections.join(',')}
       FROM selected JOIN ${registry[section].table} src ON src.rep_top_id=selected.rep_top_id
       ORDER BY ${useCurrentSpec?'selected.sys_regist_time DESC,selected.rep_top_id DESC':'selected.sys_regist_time,selected.rep_top_id'}`;
-   type Row={report_id:string;serial:string;registered_at_local:string;source_form?:number|null}
+   type Row={report_id:string;serial:string;registered_at_local:string;source_form?:number|null;part?:string}
     & Record<`a${number}`|`lo${number}`|`st${number}`|`hi${number}`|`spec${number}`,string|null>
     & Record<`outcome${number}`,-1|0|1|null>
     & Record<`unit${number}`,'mm'|null>;
@@ -129,7 +129,7 @@ export function createDistributionRepository(db:ReadDatabase){
      unit:row[`unit${index}`],outcome:row[`outcome${index}`],
     }))};
    })}));
-   return {section,model,count:vehicles.length,vehicles,groups};
+   return {section,model,count:vehicles.length,...(latest?.part?{part:latest.part}:{}),vehicles,groups};
   },
  };
 }

@@ -84,17 +84,16 @@ it('allows the CENTER detailed path to load while BOOM is unavailable in the sec
   expect(dashboardService.sections).toHaveBeenCalledTimes(1);
 });
 
-it('chooses a BOOM Part No. and uses only current Check Sheets for the selected axis', async () => {
+it('selects a BOOM measurement directly and uses the latest Part No. returned by the Backend', async () => {
   setupAvailability(true);
   const group = {id:'b1',label:'QA point',components:[
     {id:'b1_lh_x',label:'LH · X'},{id:'b1_lh_y',label:'LH · Y'},{id:'b1_rh_x',label:'RH · X'},
   ]};
   vi.spyOn(dashboardService,'distributionGroups').mockResolvedValue([group]);
   vi.spyOn(dashboardService,'distributionModels').mockResolvedValue(['20T']);
-  vi.spyOn(dashboardService,'distributionParts').mockResolvedValue(['PART-A','PART-B']);
   const ids = ['1','2','3'];
   const api = vi.spyOn(dashboardService,'distribution').mockResolvedValue({
-    section:'boom',model:'20T',count:ids.length,
+    section:'boom',model:'20T',part:'PART-A',count:ids.length,
     vehicles:ids.map(reportId=>({reportId,serial:'QA-'+reportId,registeredAt:'2026-01-01T08:00:00'})),
     groups:[{...group,components:group.components.map(({id,label},axis)=>({
       id,label,reference:{reportId:'1',min:'9',max:'11',excludedOlder:axis===0?1:0},
@@ -107,11 +106,12 @@ it('chooses a BOOM Part No. and uses only current Check Sheets for the selected 
   expect(host.querySelector<HTMLOptionElement>('option[value=boom]')?.disabled).toBe(false);
   await act(async () => choose('#pc-section','boom'));
   await act(async () => choose('#pc-model','20T'));
-  expect(api).not.toHaveBeenCalled();
-  expect(host.querySelector<HTMLSelectElement>('#pc-point')?.disabled).toBe(true);
-  await act(async () => choose('#pc-part','PART-A'));
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(host.querySelector<HTMLSelectElement>('#pc-point')?.disabled).toBe(false);
+  expect(host.querySelector('#pc-part')).toBeNull();
   await act(async () => choose('#pc-point','b1'));
   expect(host.textContent).toContain('Check Sheet อ้างอิง #1');
+  expect(host.textContent).toContain('Part No. อ้างอิง PART-A');
   expect(host.textContent).toContain('ตัด Check Sheet ชุดเก่าออก 1 คัน');
   expect(host.textContent).toContain('รถที่เลือก 2/30 คัน · ข้อมูลที่ใช้ได้ 2/30 คัน');
   expect(host.querySelector('.pc-direction-chart')).toBeNull();
@@ -134,20 +134,19 @@ it('chooses a BOOM Part No. and uses only current Check Sheets for the selected 
   expect(host.textContent).not.toMatch(/QA-[123]/);
   expect(host.querySelectorAll('[data-category]')).toHaveLength(3);
   expect(api).toHaveBeenCalledTimes(1);
-  expect(api).toHaveBeenCalledWith('boom','20T',expect.any(AbortSignal),'PART-A');
+  expect(api).toHaveBeenCalledWith('boom','20T',expect.any(AbortSignal));
 });
 
-it('restores a saved mixed-case Part No. as the matching uppercase choice',async()=>{
+it('restores a saved model without requiring a legacy Part No. selection',async()=>{
   setupAvailability(true);
   writePreference('QA','distribution',{section:'arm',model:'35T',part:'LC12b10240F1',point:'',axis:''});
   vi.spyOn(dashboardService,'distributionModels').mockResolvedValue(['35T']);
   vi.spyOn(dashboardService,'distributionGroups').mockResolvedValue([]);
-  vi.spyOn(dashboardService,'distributionParts').mockResolvedValue(['LC12B10240F1','OTHER-PART']);
   const api=vi.spyOn(dashboardService,'distribution').mockResolvedValue({section:'arm',model:'35T',count:0,groups:[],vehicles:[]});
   await act(async()=>root.render(<DistributionPage userId="QA" onSessionExpired={onExpired}/>));
-  expect(host.querySelector<HTMLSelectElement>('#pc-part')?.value).toBe('LC12B10240F1');
-  expect(host.textContent).not.toContain('ไม่พบ Part No. ที่เลือกในข้อมูลล่าสุด');
-  expect(api).toHaveBeenCalledWith('arm','35T',expect.any(AbortSignal),'LC12B10240F1');
+  expect(host.querySelector('#pc-part')).toBeNull();
+  expect(host.querySelector<HTMLSelectElement>('#pc-model')?.value).toBe('35T');
+  expect(api).toHaveBeenCalledWith('arm','35T',expect.any(AbortSignal));
 });
 
 it('shows stale freshness and reports an unavailable current filter in Detailed Analysis',async()=>{
