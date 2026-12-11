@@ -96,10 +96,10 @@ test('latest Check Sheet for a Part No. defines each axis without bringing back 
  const db:ReadDatabase={query:async<T extends object>(sql:string,args:unknown[])=>{
   calls.push({sql,args});return rows as T[];
  }};
- const snapshot=await createDistributionRepository(db).snapshot('boom','20T','TEST-PART');
+ const snapshot=await createDistributionRepository(db).snapshot('boom','20T','Test-Part');
  assert.equal(calls.length,1);
- assert.deepEqual(calls[0].args,['20T','TEST-PART']);
- assert.match(calls[0].sql,/BTRIM\("cluster_1_4_t"\)=\$2[\s\S]*LIMIT 30/);
+ assert.deepEqual(calls[0].args,['20T','Test-Part']);
+ assert.match(calls[0].sql,/UPPER\(BTRIM\("cluster_1_4_t"\)\)=UPPER\(\$2::text\)[\s\S]*LIMIT 30/);
  assert.match(calls[0].sql,/selected\.sys_regist_time DESC,selected\.rep_top_id DESC/);
  const [changed,missing,formChanged]=snapshot.groups.flatMap(group=>group.components);
  assert.deepEqual(changed.reference,{reportId:'6',min:'9.0000000000',max:'11.0000000000',excludedOlder:3});
@@ -108,4 +108,18 @@ test('latest Check Sheet for a Part No. defines each axis without bringing back 
  assert.deepEqual(missing.samples,[]);
  assert.deepEqual(formChanged.samples.map(sample=>sample.reportId),['6','5','4','3','2']);
  assert.equal(formChanged.reference?.excludedOlder,1);
+});
+
+test('Part No. choices collapse case variants in the database for every station',async()=>{
+ const calls:{sql:string;args:unknown[]}[]=[];
+ const repo=createDistributionRepository({query:async<T extends object>(sql:string,args:unknown[])=>{
+  calls.push({sql,args});return [{part:'TEST-PART'}] as unknown as T[];
+ }});
+ for(const section of ['center','arm','boom'] as const){
+  assert.deepEqual(await repo.parts(section,'TEST-MODEL'),['TEST-PART']);
+ }
+ assert.deepEqual(calls.map(call=>call.args),Array.from({length:3},()=>['TEST-MODEL']));
+ assert.match(calls[0].sql,/SELECT DISTINCT UPPER\(BTRIM\("cluster_1_3_t"\)\) AS part FROM public\.center/);
+ assert.match(calls[1].sql,/SELECT DISTINCT UPPER\(BTRIM\("cluster_1_4_t"\)\) AS part FROM public\.arm/);
+ assert.match(calls[2].sql,/SELECT DISTINCT UPPER\(BTRIM\("cluster_1_4_t"\)\) AS part FROM public\.boom/);
 });

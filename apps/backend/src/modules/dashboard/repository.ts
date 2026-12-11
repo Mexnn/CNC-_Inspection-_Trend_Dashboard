@@ -28,7 +28,7 @@ export function rollingDistributionSelectionSql(section:Section, filterByPart=fa
  return `WITH ranked AS (
   SELECT DISTINCT ON (${serial}) rep_top_id,sys_regist_time,${serial} AS serial
   FROM ${station.table} WHERE sys_regist_time IS NOT NULL AND isfinite(sys_regist_time)
-    AND ${modelSql(station)}=$1 AND NULLIF(${serial},'') IS NOT NULL${filterByPart?' AND '+partNumberSql(station)+'=$2':''}
+    AND ${modelSql(station)}=$1 AND NULLIF(${serial},'') IS NOT NULL${filterByPart?' AND '+partNumberSql(station)+'=UPPER($2::text)':''}
   ORDER BY ${serial},${order}
  ), selected AS (SELECT * FROM ranked ORDER BY ${order} LIMIT 30)`;
 }

@@ -137,6 +137,19 @@ it('chooses a BOOM Part No. and uses only current Check Sheets for the selected 
   expect(api).toHaveBeenCalledWith('boom','20T',expect.any(AbortSignal),'PART-A');
 });
 
+it('restores a saved mixed-case Part No. as the matching uppercase choice',async()=>{
+  setupAvailability(true);
+  writePreference('QA','distribution',{section:'arm',model:'35T',part:'LC12b10240F1',point:'',axis:''});
+  vi.spyOn(dashboardService,'distributionModels').mockResolvedValue(['35T']);
+  vi.spyOn(dashboardService,'distributionGroups').mockResolvedValue([]);
+  vi.spyOn(dashboardService,'distributionParts').mockResolvedValue(['LC12B10240F1','OTHER-PART']);
+  const api=vi.spyOn(dashboardService,'distribution').mockResolvedValue({section:'arm',model:'35T',count:0,groups:[],vehicles:[]});
+  await act(async()=>root.render(<DistributionPage userId="QA" onSessionExpired={onExpired}/>));
+  expect(host.querySelector<HTMLSelectElement>('#pc-part')?.value).toBe('LC12B10240F1');
+  expect(host.textContent).not.toContain('ไม่พบ Part No. ที่เลือกในข้อมูลล่าสุด');
+  expect(api).toHaveBeenCalledWith('arm','35T',expect.any(AbortSignal),'LC12B10240F1');
+});
+
 it('shows stale freshness and reports an unavailable current filter in Detailed Analysis',async()=>{
   setupAvailability(true);
   writePreference('QA','detailed',{section:'boom',period:'day',from:'2026-01-01',to:'2026-01-01',model:'20T',point:'b7_pin'});

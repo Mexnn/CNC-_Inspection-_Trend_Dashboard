@@ -42,7 +42,9 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
  const partsRead=useDashboardQuery(modelKey,generation,retry,
   signal=>dashboardService.distributionParts(section as SectionId,model,signal),onSessionExpired,!modelRead.loading&&!modelRead.error);
  const parts=partsRead.data??[];
- const activePart=part||(parts.length===1?parts[0]:'');
+ const activePart=part
+  ? parts.find(option=>option.toUpperCase()===part.toUpperCase())??part
+  : parts.length===1?parts[0]:'';
  const partAvailable=parts.includes(activePart);
  const partGone=Boolean(part&&partsRead.data&&!partsRead.loading&&!partsRead.error&&!partAvailable);
  const snapshotRead=useDashboardQuery(modelKey&&partAvailable?JSON.stringify([section,model,activePart]):null,
