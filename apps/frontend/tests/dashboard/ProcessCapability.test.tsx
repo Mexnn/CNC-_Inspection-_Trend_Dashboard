@@ -46,8 +46,8 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     data[2].max = '1.00000';
     data[3].max = '1e0';
     expect(analyze(data).counts).toMatchObject({ minSide: 1, middle: 2, maxSide: 1, unavailable: 0 });
-    const large = rows(['100000000.0000000001', '100000000.0000000002'], '100000000', '100000000.0000000003');
-    expect(analyze(large).counts).toMatchObject({ minSide: 0, middle: 1, maxSide: 1 });
+    const large = rows(['100000000.0000000001', '100000000.0000000002', '100000000.0000000001'], '100000000', '100000000.0000000003');
+    expect(analyze(large).counts).toMatchObject({ minSide: 0, middle: 2, maxSide: 1 });
     expect(analyze(large).specification).toEqual({ min: '100000000', max: '100000000.0000000003' });
   });
 
@@ -120,7 +120,7 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(result.counts.unavailable).toBe(1);
     expect(result.complete).toBe(false);
     const html = render(data);
-    expect(html).toContain('รถที่เลือก 30/30 คัน · ใช้วิเคราะห์ 29/30 คัน · ข้อมูลไม่ครบ');
+    expect(html).toContain('รถที่เลือก 30/30 คัน · ข้อมูลที่ใช้ได้ 29/30 คัน · ข้อมูลไม่ครบ');
     expect(html).toContain('ผลเบื้องต้น');
     const unknownNotice = change.outcome === null ? ' · ยืนยันผลตรวจไม่ได้ 1' : '';
     expect(html).toContain(`<p class="pc-quality">ผลตรวจจาก Check Sheet${unknownNotice} · ใช้วิเคราะห์ไม่ได้ 1 คัน</p>`);
@@ -157,7 +157,7 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
       direction: { min: 12, middle: 10, max: 8, leader: 'min' },
     });
     const html = render(data);
-    expect(html).toContain('ใช้วิเคราะห์ 30/30 คัน');
+    expect(html).toContain('ข้อมูลที่ใช้ได้ 30/30 คัน');
     expect(html).toContain('MAX 9.000 mm');
     expect(html).toContain('class="pc-direction-wave"');
     expect(html).not.toContain('ยืนยันหน่วยวัดจากต้นทางไม่ได้');
@@ -185,16 +185,36 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(render(data)).toContain('Actual เทียบ MIN/MAX ขัดกับผลตรวจจาก SQL 2 คัน');
   });
 
-  it('shows a symbolic mountain for single or constant measurements and no wave for empty data', () => {
-    for (const n of [1, 9, 30]) {
+  it('shows a symbolic mountain for three or more matching constant measurements', () => {
+    for (const n of [3, 9, 30]) {
       const data = rows(repeat(n, 5));
-      expect(analyze(data).direction?.leader).toBe('middle');
+      expect(analyze(data)).toMatchObject({ valid: n, complete: true, issue: null, direction: { leader: 'middle' } });
       expect(render(data)).toContain('class="pc-direction-wave"');
       expect(render(data)).not.toContain('class="pc-density-point"');
     }
     expect(analyze([])).toMatchObject({ issue: 'empty', selected: 0, complete: false, specification: null });
     expect(render([])).not.toContain('class="pc-direction-wave"');
-    expect(render(rows([5]))).toContain('รถที่เลือก 1/30 คัน · ใช้วิเคราะห์ 1/30 คัน · ข้อมูลไม่ครบ');
+  });
+
+  it.each([1, 2])('withholds the plot when only %i of the latest 30 vehicles are usable', usable => {
+    const data = rows(repeat(30, 5)).map((sample, index) => index < usable ? sample : { ...sample, actual: null });
+    expect(analyze(data)).toMatchObject({
+      selected: 30, valid: usable, issue: 'insufficient', direction: null, plot: null,
+      counts: { unavailable: 30 - usable },
+    });
+    const html = render(data);
+    expect(html).toContain('ต้องมีข้อมูลที่ใช้ได้อย่างน้อย 3 คันเพื่อสร้างกราฟ');
+    expect(html).not.toContain('class="pc-direction-chart"');
+    expect(html).not.toContain('class="pc-zone-counts"');
+  });
+
+  it('plots three usable vehicles within the latest 30 without waiting for the others', () => {
+    const data = rows(repeat(30, 5)).map((sample, index) => index < 3 ? sample : { ...sample, actual: null });
+    expect(analyze(data)).toMatchObject({
+      selected: 30, valid: 3, complete: false, issue: null,
+      counts: { middle: 3, unavailable: 27 }, direction: { leader: 'middle' },
+    });
+    expect(render(data)).toContain('class="pc-direction-wave"');
   });
 
   it('keeps guides and mountain geometry fixed across directions, extreme actuals and specs', () => {
@@ -280,9 +300,9 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
   });
 
   it('keeps exact narrow differences despite large shared nominals', () => {
-    const result = analyze(rows(['100000000.0000000001', '100000000.0000000002'], '100000000', '100000000.0000000003'));
+    const result = analyze(rows(['100000000.0000000001', '100000000.0000000002', '100000000.0000000001'], '100000000', '100000000.0000000003'));
     expect(result.plot?.kind).toBe('density');
-    expect(result.counts).toMatchObject({ middle: 1, maxSide: 1 });
+    expect(result.counts).toMatchObject({ middle: 2, maxSide: 1 });
   });
 
 
@@ -294,19 +314,20 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(nearBoundary).toEqual(left);
   });
 
-  it('shows a neutral provisional direction for six actual vehicles without inventing 24 more', () => {
+  it('shows a complete result when the six latest vehicles all have usable data', () => {
     const data = rows([1, 2, 4, 4.5, 5, 8]);
     const result = analyze(data);
     expect(result.selected).toBe(6);
     expect(result.valid).toBe(6);
     expect(result.direction).toEqual({ min: 2, middle: 3, max: 1, leader: 'middle' });
     const html = render(data);
-    expect(html).toContain('รถที่เลือก 6/30 คัน · ใช้วิเคราะห์ 6/30 คัน · ข้อมูลไม่ครบ');
-    expect(html).toContain('ผลเบื้องต้น · กระจายอยู่ช่วงกลาง');
+    expect(html).toContain('รถที่เลือก 6/30 คัน · ข้อมูลที่ใช้ได้ 6/30 คัน');
+    expect(html).not.toContain('ข้อมูลไม่ครบ');
+    expect(html).not.toContain('ผลเบื้องต้น');
     expect(html).not.toContain('MIN 2/6 · กลาง 3/6 · MAX 1/6 คัน');
     expect(html).toContain('class="pc-direction-wave"');
     expect(html).toContain('transform="translate(220 0)"');
-    expect(html).not.toContain('data-direction=');
+    expect(html).toContain('data-direction="middle"');
   });
 
   it('rounds displayed values to three places from the exact source decimals', () => {
@@ -315,7 +336,7 @@ describe('Process Capability — rolling cohort and three equal zones', () => {
     expect(formatMeasurement('-4.99e-4')).toBe('0.000');
     expect(formatMeasurement('100000000.0014999999')).toBe('100000000.001');
     expect(formatMeasurement(5)).toBe('5.000');
-    const html = render(rows(['0.9876543'], '0.123456789', '1.987654321'));
+    const html = render(rows(repeat(3, 0.9876543), '0.123456789', '1.987654321'));
     expect(html).toContain('>0.123</text>');
     expect(html).toContain('>1.988</text>');
     expect(html).not.toMatch(/0\.988|0\.9876543|0\.123456789|1\.987654321/);

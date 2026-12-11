@@ -84,20 +84,20 @@ it('allows the CENTER detailed path to load while BOOM is unavailable in the sec
   expect(dashboardService.sections).toHaveBeenCalledTimes(1);
 });
 
-it('keeps the same BOOM cohort when switching between mixed and matching axes', async () => {
+it('keeps the same BOOM cohort and checks usability for each selected axis', async () => {
   setupAvailability(true);
   const group = {id:'b1',label:'QA point',components:[
-    {id:'b1_lh_x',label:'LH · X'},{id:'b1_lh_y',label:'LH · Y'},
+    {id:'b1_lh_x',label:'LH · X'},{id:'b1_lh_y',label:'LH · Y'},{id:'b1_rh_x',label:'RH · X'},
   ]};
   vi.spyOn(dashboardService,'distributionGroups').mockResolvedValue([group]);
   vi.spyOn(dashboardService,'distributionModels').mockResolvedValue(['20T']);
-  const ids = ['1','2'];
+  const ids = ['1','2','3'];
   const api = vi.spyOn(dashboardService,'distribution').mockResolvedValue({
-    section:'boom',model:'20T',count:2,
+    section:'boom',model:'20T',count:ids.length,
     vehicles:ids.map(reportId=>({reportId,serial:'QA-'+reportId,registeredAt:'2026-01-01T08:00:00'})),
     groups:[{...group,components:group.components.map(({id,label},axis)=>({
       id,label,samples:ids.map((reportId,index)=>({
-        reportId,actual:'10',min:'9',std:'10 mm',max:axis===0&&index===1?'12':'11',unit:'mm',outcome:0,
+        reportId,actual:axis===1&&index===2?null:'10',min:'9',std:'10 mm',max:axis===0&&index===1?'12':'11',unit:'mm',outcome:0,
       })),
     }))}],
   });
@@ -114,12 +114,17 @@ it('keeps the same BOOM cohort when switching between mixed and matching axes', 
   const axis = [...host.querySelectorAll('button')].find(button=>button.textContent==='LH · Y')!;
   await act(async () => axis.click());
   expect(host.textContent).not.toContain('MIN/MAX หรือหน่วยต่างกัน');
+  expect(host.querySelector('.pc-direction-chart')).toBeNull();
+  expect(host.textContent).toContain('ข้อมูลที่ใช้ได้ 2/30 คัน');
+  expect(host.textContent).toContain('ต้องมีข้อมูลที่ใช้ได้อย่างน้อย 3 คันเพื่อสร้างกราฟ');
+  const matchingAxis = [...host.querySelectorAll('button')].find(button=>button.textContent==='RH · X')!;
+  await act(async () => matchingAxis.click());
   expect(host.querySelector('.pc-direction-wave')).not.toBeNull();
-  expect(host.querySelector('.chart-card')?.hasAttribute('data-direction')).toBe(false);
-  expect(host.textContent).toContain('ผลเบื้องต้น');
-  expect(host.textContent).toContain('ใช้วิเคราะห์ 2/30 คัน');
+  expect(host.querySelector('.chart-card')?.getAttribute('data-direction')).toBe('middle');
+  expect(host.textContent).not.toContain('ผลเบื้องต้น');
+  expect(host.textContent).toContain('ข้อมูลที่ใช้ได้ 3/30 คัน');
   expect(host.textContent).not.toContain('ทุกแกนของจุดตรวจใช้รถชุดเดียวกัน');
-  expect(host.textContent).not.toMatch(/QA-[12]/);
+  expect(host.textContent).not.toMatch(/QA-[123]/);
   expect(host.querySelectorAll('[data-category]')).toHaveLength(3);
   expect(api).toHaveBeenCalledTimes(1);
 });

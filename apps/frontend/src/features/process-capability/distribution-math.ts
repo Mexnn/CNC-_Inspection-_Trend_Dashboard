@@ -1,6 +1,7 @@
 import type { DistributionVehicle, MeasurementSample } from './distribution-types';
 
 const cohortLimit = 30;
+export const minimumDistributionVehicles = 3;
 type Category = 'belowMin' | 'minSide' | 'middle' | 'maxSide' | 'aboveMax';
 type Direction = 'min' | 'middle' | 'max' | 'tie';
 type Decimal = { coefficient: bigint; scale: number; text: string };
@@ -24,7 +25,7 @@ export type DistributionAnalysis = {
   contradictions: number;
   direction: { min: number; middle: number; max: number; leader: Direction } | null;
   complete: boolean;
-  issue: 'cohort' | 'mixed' | 'empty' | null;
+  issue: 'cohort' | 'mixed' | 'empty' | 'insufficient' | null;
   specification: { min: string; max: string } | null;
   plot: DistributionPlot | null;
 };
@@ -224,7 +225,8 @@ export function analyzeDistribution(
   for (const { category } of valid) result.counts[category]++;
   result.valid = valid.length;
   result.counts.unavailable = selected - result.valid;
-  result.complete = result.valid === cohortLimit;
+  if (result.valid < minimumDistributionVehicles) return { ...result, issue: 'insufficient' };
+  result.complete = result.valid === selected;
   const directional = {
     min: result.counts.belowMin + result.counts.minSide,
     middle: result.counts.middle,

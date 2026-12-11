@@ -1,4 +1,4 @@
-import { analyzeDistribution, formatMeasurement } from './distribution-math';
+import { analyzeDistribution, formatMeasurement, minimumDistributionVehicles } from './distribution-math';
 import type { DistributionAnalysis } from './distribution-math';
 import type { DistributionVehicle, MeasurementSample } from './distribution-types';
 
@@ -28,6 +28,7 @@ const issues = {
   cohort: 'ยืนยันชุดรถกับข้อมูลจุดตรวจไม่ได้',
   mixed: 'รถชุดนี้มี MIN/MAX หรือหน่วยต่างกัน จึงสรุปการกระจายร่วมกันไม่ได้',
   empty: 'ไม่มีข้อมูลที่ยืนยันค่า หน่วย และผลตรวจสำหรับแบ่งช่วงได้',
+  insufficient: `ต้องมีข้อมูลที่ใช้ได้อย่างน้อย ${minimumDistributionVehicles} คันเพื่อสร้างกราฟ`,
 };
 const categories = [
   ['minSide', 'ช่วงใกล้ MIN'],
@@ -82,8 +83,8 @@ export function DistributionCurve({ label, samples, cohort }: {
     <div className="chart-header"><div>
       <h3>กราฟการกระจาย — {label}</h3>
       <p>
-        รถที่เลือก {selected}/30 คัน · ใช้วิเคราะห์ {valid}/30 คัน
-        {!complete && ' · ข้อมูลไม่ครบ'}
+        รถที่เลือก {selected}/30 คัน · ข้อมูลที่ใช้ได้ {valid}/30 คัน
+        {counts.unavailable > 0 && ' · ข้อมูลไม่ครบ'}
       </p>
     </div></div>
     {direction && <div className="pc-direction">
@@ -92,7 +93,7 @@ export function DistributionCurve({ label, samples, cohort }: {
     </div>}
     {issue && <p className="pc-analysis-note" role="status">{issues[issue]}</p>}
     {specification && direction && <DirectionPlot specification={specification} leader={direction.leader} label={label} count={valid}/>}
-    {valid > 0 && <>
+    {direction && <>
       <p className="pc-count-caption">สัดส่วนภายในช่วงมาตรฐาน · จากรถที่ใช้วิเคราะห์ {valid} คัน</p>
       <dl className="pc-zone-counts">
         {categories.map(([key, name]) => <div key={key} data-category={key}>
