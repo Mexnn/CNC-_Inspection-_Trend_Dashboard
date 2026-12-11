@@ -11,8 +11,8 @@ import { FreshnessNotice } from './FreshnessNotice';
 import { ChartNoAxesCombined, ListFilter, LoaderCircle } from 'lucide-react';
 import './dashboard-modern.css';
 
-const MeasurementChart=lazy(()=>import('./MeasurementChart').then(module=>({default:module.MeasurementChart})));
-const ChoiceChart=lazy(()=>import('./ChoiceChart').then(module=>({default:module.ChoiceChart})));
+const MeasurementChart=lazy(()=>import('./charts/MeasurementChart').then(module=>({default:module.MeasurementChart})));
+const ChoiceChart=lazy(()=>import('./charts/ChoiceChart').then(module=>({default:module.ChoiceChart})));
 
 type Selection={section:SectionId|'';period:PeriodMode;from:string;to:string;model:string;point:string};
 const blank:Selection={section:'',period:'day',from:'',to:'',model:'',point:''};

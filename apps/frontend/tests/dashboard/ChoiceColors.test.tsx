@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
-import { ChoiceChart } from '../../src/features/dashboard/ChoiceChart';
+import { ChoiceChart } from '../../src/features/dashboard/charts/ChoiceChart';
 import { DashboardPage } from '../../src/features/dashboard/DashboardPage';
 
 test('OK uses green and NG red in the donut and legends',()=>{

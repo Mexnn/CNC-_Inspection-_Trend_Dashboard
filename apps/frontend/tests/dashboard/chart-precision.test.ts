@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { canPlotPrecisely } from '../../src/features/dashboard/chart-precision';
+import { canPlotPrecisely } from '../../src/features/dashboard/charts/chart-precision';
 it('rejects different decimal values that collapse to the same floating point coordinate',()=>{
  expect(canPlotPrecisely(['999999999.0000000001','999999999.0000000002'])).toBe(false);
  expect(canPlotPrecisely(['1.0','1.00','0','-0.0','2.5'])).toBe(true);
@@ -7,7 +7,7 @@ it('rejects different decimal values that collapse to the same floating point co
 });
 
 it('renders measurement values and axis ticks with the same exact three-place rounding', async()=>{
- const {formatMeasurementValue, formatChartTick, chartNumber}=await import('../../src/features/dashboard/chart-display');
+ const {formatMeasurementValue, formatChartTick, chartNumber}=await import('../../src/features/dashboard/charts/chart-display');
  expect(formatMeasurementValue('85.0020')).toBe('85.002');
  expect(formatMeasurementValue('1')).toBe('1.000');
  expect(formatMeasurementValue('12.34000000')).toBe('12.340');

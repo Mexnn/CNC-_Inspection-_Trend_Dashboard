@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { paginateRows } from '../../src/features/dashboard/TablePagination';
+import { paginateRows } from '../../src/features/dashboard/charts/TablePagination';
 
 it('keeps all 30 latest vehicles but displays 15 on each table page', () => {
   const rows = Array.from({ length: 30 }, (_, index) => index + 1);

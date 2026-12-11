@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
-import type { DashboardResult, RangeResult } from './dashboard-types';
+import type { DashboardResult, RangeResult } from '../dashboard-types';
 import { chartTimestamp, inspectionLabel } from './chart-display';
 import { TablePagination, paginateRows } from './TablePagination';
 import './charts.css';

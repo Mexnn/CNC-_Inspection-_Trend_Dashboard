@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { buildOutlierRuns } from '../../src/features/dashboard/outlier-segments';
+import { buildOutlierRuns } from '../../src/features/dashboard/charts/outlier-segments';
 import type { MeasurementItem } from '../../src/features/dashboard/dashboard-types';
 
 const sample = (value: number, outlier: boolean | null = false, spec_issue: string | null = null): MeasurementItem => ({

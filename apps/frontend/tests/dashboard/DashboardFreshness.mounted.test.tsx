@@ -10,7 +10,7 @@ const mocks=vi.hoisted(()=>({
  freshness:vi.fn(),sections:vi.fn(),points:vi.fn(),availableMonths:vi.fn(),models:vi.fn(),periodAvailability:vi.fn(),result:vi.fn(),
 }));
 vi.mock('../../src/features/dashboard/dashboard-service',()=>({dashboardService:mocks,DashboardError:Error}));
-vi.mock('../../src/features/dashboard/ChoiceChart',()=>({ChoiceChart:({result}:{result:DashboardResult})=><p>{result.items[0]?.serial}</p>}));
+vi.mock('../../src/features/dashboard/charts/ChoiceChart',()=>({ChoiceChart:({result}:{result:DashboardResult})=><p>{result.items[0]?.serial}</p>}));
 afterEach(()=>{
  vi.useRealTimers();
  vi.unstubAllGlobals();

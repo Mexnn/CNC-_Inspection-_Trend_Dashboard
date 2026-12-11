@@ -2,21 +2,17 @@
 
 เว็บแดชบอร์ดสำหรับติดตามและวิเคราะห์แนวโน้มผลการตรวจสอบชิ้นงาน CNC โดยแสดงข้อมูลจาก Check Sheet ในรูปแบบกราฟและตาราง เพื่อช่วยให้ค้นหา เปรียบเทียบ และติดตามผลตรวจได้สะดวกขึ้น
 
-> **Project status:** อยู่ระหว่างการพัฒนาและทดสอบด้วยข้อมูลจำลอง (Mock Snapshot) ยังไม่ใช่ระบบ Production และยังไม่มีการเชื่อมข้อมูลสดจาก i-Reporter
+Website อ่านข้อมูลผลตรวจจาก Website PostgreSQL โดย Sync Worker ดึงข้อมูลจากฐาน Factory ของ i-Reporter แบบอ่านอย่างเดียว และบันทึกข้อมูลที่ตรวจสอบแล้วลงฐาน Website ผ่าน Direct Sync
 
 ## ความสามารถหลัก
 
-- **Inspection Dashboard:** เลือก Section → วันที่บันทึกข้อมูล → Model → จุดตรวจ เพื่อดูผลตามเงื่อนไข
-- **CENTER / ARM:** รองรับจุดตรวจ CENTER 14 จุด และ ARM 35 จุด ส่วน BOOM ยังเป็นตัวเลือกที่ไม่พร้อมใช้งาน
-- **Measurement Trend:** กราฟแนวโน้มค่าตรวจจริงเทียบกับช่วง MIN/MAX พร้อมตารางผลตรวจและการแสดงค่าที่อยู่นอกเกณฑ์
-- **Choice Summary:** กราฟ Donut สรุปผล OK / NG
-- **Authentication & Roles:** เข้าสู่ระบบและแยกสิทธิ์ระหว่าง Admin กับ Viewer
-- **User Management:** Admin เพิ่ม แก้ไข และจัดการสถานะบัญชีผู้ใช้
-- **Bulk User Import:** นำเข้ารายชื่อผู้ใช้จากไฟล์ Excel ผ่านขั้นตอนดาวน์โหลด Template, ตรวจสอบข้อมูล, Preview, ยืนยัน และดูประวัติ
-  Template ใหม่ใช้คอลัมน์ `employee_id`, `first_name`, `last_name` ตามลำดับ โดยต้องกรอกครบและระบบรวมชื่อกับนามสกุลก่อนบันทึก (รวมกันไม่เกิน 150 ตัวอักษร) ไฟล์เดิม `employee_id`, `full_name` ยังใช้งานได้ รองรับไม่เกิน 5,000 รายการต่อไฟล์
-- **System Error Logs:** Admin ค้นหาและดูบันทึกข้อผิดพลาดของระบบในรูปแบบอ่านอย่างเดียว
-
-ข้อมูลกราฟใช้รายการตรวจที่มีข้อมูลครบตามเงื่อนไข และแสดงรถล่าสุดสูงสุด **30 คันต่อ Section / Model / วัน** โดยไม่แก้ไขข้อมูลผลตรวจจากหน้าเว็บ
+- **วิเคราะห์ผลการตรวจ** รองรับ CENTER, ARM และ BOOM เลือกช่วงวันที่ รุ่น และจุดตรวจเพื่อดูกราฟค่าตรวจเทียบ MIN/MAX หรือสรุปผล OK/NG พร้อมตารางรายละเอียด ผลรายวันแสดงรถล่าสุดสูงสุด 30 คันต่อสถานี รุ่น และวัน
+- **ติดตาม Defect ล่าสุด** แสดงผลตรวจล่าสุดและรายละเอียดตามจุดตรวจ
+- **วิเคราะห์แนวโน้ม** แสดงการกระจายของค่าตรวจและแนวโน้มเทียบกับมาตรฐาน
+- **จัดการผู้ใช้** Admin เพิ่ม แก้ไข และจัดการสถานะบัญชี ระบบแยกสิทธิ์ระหว่าง Admin กับ Viewer
+- **เพิ่มผู้ใช้จาก Excel** Admin ดาวน์โหลดแม่แบบ ตรวจสอบข้อมูล ดูตัวอย่าง ยืนยันการนำเข้า และดูประวัติได้ แม่แบบภาษาไทยใช้คอลัมน์ `employee_id`, `first_name`, `last_name` ตามลำดับและต้องกรอกครบ ระบบรวมชื่อกับนามสกุลก่อนบันทึกและจำกัดที่ 150 ตัวอักษร ไฟล์เดิมที่ใช้ `employee_id`, `full_name` ยังรองรับ ทั้งสองรูปแบบรับสูงสุด 5,000 รายการต่อไฟล์
+- **จัดการการซิงค์ข้อมูล** Admin สั่งซิงค์ทันที เปิดหรือปิดการซิงค์อัตโนมัติ และดูสถานะการเชื่อมต่อกับประวัติรอบซิงค์ได้
+- **System Log** Admin ค้นหาและดูรายละเอียดเหตุการณ์ของระบบ รวมถึงรอบการซิงค์และการเปิดหรือปิดซิงค์อัตโนมัติ
 
 ## Technology Stack
 
@@ -31,81 +27,80 @@
 ## ภาพรวมสถาปัตยกรรม
 
 ```text
-Browser
-  |
-  v
-React Frontend (Dashboard / Admin UI)
-  |
-  v
-Express REST API (Auth / Dashboard / Users / Imports / Error Logs)
-  |
-  +----> PostgreSQL (Inspection Snapshot + Application Data)
-  |
-  +----> Background Worker (Bulk User Import)
+Browser → Internal ingress → Express Backend → Website PostgreSQL
+                                 ├── เสิร์ฟ React จาก apps/frontend/dist/
+                                 ├── User Import Worker → Website PostgreSQL
+                                 └── Sync Worker
+                                     ├── อ่านจาก Factory PostgreSQL
+                                     └── บันทึกลง Website PostgreSQL
 ```
 
-Frontend อ่านผลตรวจ CNC ผ่าน API ของ Website โดย Direct Sync อ่านข้อมูลจาก Factory แบบ read-only และบันทึกผลที่ยืนยันแล้วลง Website PostgreSQL
+Launcher ที่อยู่ใน Git คือ `config/launcher.mjs` ส่วน `apps/backend/src/server-runtime.ts` ประกอบ API และควบคุม Worker ทั้งสองตัว การตั้งค่าฐานข้อมูล การติดตั้ง และหลักฐานสำหรับ Sync อยู่ในคู่มือปฏิบัติงาน [DEPLOYMENT.md](./DEPLOYMENT.md)
 
 ## Project Structure
 
 ```text
-.
+Code/
 ├── apps/
 │   ├── frontend/
-│   │   ├── config/                 # Vite / Development network configuration
 │   │   ├── src/
-│   │   │   ├── app/                # Application shell และ navigation
+│   │   │   ├── main.tsx            # จุดเข้า React
+│   │   │   ├── app/                # โครงหน้าและเมนู
 │   │   │   ├── features/
-│   │   │   │   ├── auth/           # Login
-│   │   │   │   ├── dashboard/      # Filters, charts, inspection tables
-│   │   │   │   ├── users/          # User management
-│   │   │   │   ├── user-import/    # Excel import และ history
-│   │   │   │   └── system-errors/  # System error report
-│   │   │   ├── lib/                # Shared frontend services
+│   │   │   │   ├── dashboard/      # วิเคราะห์ผลการตรวจและตัวกรอง
+│   │   │   │   │   └── charts/     # MeasurementChart, ChoiceChart, ตารางและไฟล์ประกอบกราฟ
+│   │   │   │   ├── live/           # ติดตาม Defect ล่าสุด
+│   │   │   │   ├── process-capability/ # วิเคราะห์แนวโน้ม
+│   │   │   │   ├── sync-management/    # จัดการการซิงค์ข้อมูล
+│   │   │   │   ├── system-log/         # System Log
+│   │   │   │   ├── auth/               # เข้าสู่ระบบ
+│   │   │   │   ├── users/              # จัดการผู้ใช้
+│   │   │   │   └── user-import/        # เพิ่มผู้ใช้จาก Excel และประวัติ
+│   │   │   ├── components/         # ส่วนติดต่อที่หลายฟีเจอร์ใช้ร่วมกัน
+│   │   │   ├── lib/                # เครื่องมือและบริการที่ใช้ร่วมกัน
 │   │   │   └── styles/             # Global styles
-│   │   ├── tests/                  # Frontend tests
-│   │   └── vite.config.ts
+│   │   ├── tests/                  # Vitest แยกตามฟีเจอร์
+│   │   └── vite.config.ts          # ตั้งค่า Build และเทสต์
 │   └── backend/
-│       ├── prisma/                 # Prisma schema
-│       ├── scripts/                # Backend setup utilities
 │       ├── src/
-│       │   ├── config/             # Runtime configuration
-│       │   ├── modules/            # Auth, dashboard, users, imports, errors
-│       │   ├── server.ts           # API entry point
-│       │   └── worker.ts           # Background worker entry point
-│       └── tests/                  # Backend and database integration tests
-├── database/
-│   ├── app-migrations/             # Reviewed application SQL migrations
-│   ├── checks/                     # Database validation and tests
-│   └── scripts/                    # Database maintenance utilities
-├── package.json                    # npm workspaces และ project scripts
-├── package-lock.json               # Dependency lockfile
-└── README.md
+│       │   ├── server.ts           # จุดเข้า Backend และคำสั่งตรวจการตั้งค่า
+│       │   ├── server-runtime.ts   # ประกอบ API และ Worker
+│       │   ├── worker.ts           # จุดเข้า User Import Worker
+│       │   ├── sync-worker.ts      # จุดเข้า Sync Worker
+│       │   ├── commands/           # คำสั่ง CLI สำหรับตรวจฐานและซิงค์
+│       │   ├── config/             # ค่าระบบ การเชื่อมฐาน และขั้นตอน Direct Sync
+│       │   └── modules/            # API และตรรกะของแต่ละฟีเจอร์
+│       ├── prisma/                 # Prisma schema
+│       └── tests/                  # เทสต์ Backend และเทสต์ฐาน QA
+├── config/                         # Launcher, ingress และการจัดการค่าตั้งต้น
+├── database/                       # SQL migrations, สคริปต์และคู่มือฐานข้อมูล
+├── package.json                    # คำสั่งและ npm workspaces
+└── DEPLOYMENT.md                   # คู่มือติดตั้งและเปิดระบบ
 ```
 
-## Run the approved Website
+ในโฟลเดอร์งานบน Windows มี `system_Launcher/` สำหรับสคริปต์เปิดและรีสตาร์ต Website, `Project_Hub/` สำหรับเอกสารประสานงานและผลตรวจ และ `data/` สำหรับไฟล์อ้างอิงของงาน ทั้งสามโฟลเดอร์อยู่ข้าง `Code/` และอยู่นอก Git repository
 
-Start with the [fresh start guide](./DEPLOYMENT.md#fresh-start-from-github) for install, private Website enrollment and Sync evidence. Use the configuration check to validate the checkout:
+## การติดตั้งและเปิด Website
+
+ใช้ Node.js 24 และ npm 11 รันคำสั่งจากราก `Code/` สำหรับเครื่องใหม่ให้ติดตั้งด้วย `npm ci` แล้วเตรียมฐาน Website, การลงทะเบียนค่าตั้งต้น, หลักฐาน Sync และ ingress ตามคู่มือติดตั้ง [Fresh start from GitHub](./DEPLOYMENT.md#fresh-start-from-github)
+
+ตรวจการตั้งค่าก่อนเปิดระบบด้วยคำสั่งนี้
 
 ```powershell
 npm run check:website --workspace=apps/backend
 ```
 
-After the approved database, private configuration and evidence, build, and ingress are ready, `npm run start:website` runs the tracked Website launcher. It serves the built frontend and starts the Import and Sync Workers. Use Ctrl+C in that console to stop the owned runtime.
+เมื่อเตรียมระบบและ build เรียบร้อย ให้ใช้ `npm run start:website` เพื่อเปิด Website และ Worker ทั้งสองตัว กด Ctrl+C ในคอนโซลเดิมเพื่อหยุดบริการที่ Launcher เปิดไว้
 
-## Quality Checks
+## การตรวจโค้ดและ Build
 
-รันจากราก Repository:
+รันจากราก `Code/` ใน checkout สำหรับทดสอบ โดย build ก่อนรันเทสต์ เพราะเทสต์ Backend มีกรณีที่เรียกใช้ไฟล์จาก `apps/backend/dist/`
 
 ```bash
 npm run lint
 npm run typecheck
-npm test
 npm run build
+npm test
 ```
 
-คำสั่งเหล่านี้ใช้ตรวจ Source Code และ Build; การทดสอบที่ต้องต่อฐานข้อมูลต้องใช้ฐาน QA ที่แยกและเตรียมไว้สำหรับการทดสอบโดยเฉพาะ
-
----
-
-**CNC Inspection Trend Dashboard** — Dashboard สำหรับการวิเคราะห์แนวโน้มคุณภาพงาน CNC
+หากต้องรัน `npm run test:db --workspace=apps/backend` ให้ใช้ฐาน QA ที่แยกและจัดเตรียมไว้สำหรับการทดสอบโดยเฉพาะ [คู่มือ Backend](./apps/backend/README.md)

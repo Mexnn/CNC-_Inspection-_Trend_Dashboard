@@ -1,6 +1,6 @@
-import { thaiDate, thaiLocalTimestamp } from './DashboardFilters';
-import type { DashboardObservation } from './dashboard-types';
-import { formatMeasurement } from '../process-capability/distribution-math';
+import { thaiDate, thaiLocalTimestamp } from '../DashboardFilters';
+import type { DashboardObservation } from '../dashboard-types';
+import { formatMeasurement } from '../../process-capability/distribution-math';
 
 export const formatChartTick = formatMeasurementValue;
 export const chartTimestamp = (value: string|null) => {

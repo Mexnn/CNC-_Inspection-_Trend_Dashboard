@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { MeasurementChart } from '../../src/features/dashboard/MeasurementChart';
-import { ChoiceChart } from '../../src/features/dashboard/ChoiceChart';
+import { MeasurementChart } from '../../src/features/dashboard/charts/MeasurementChart';
+import { ChoiceChart } from '../../src/features/dashboard/charts/ChoiceChart';
 import type { MeasurementItem } from '../../src/features/dashboard/dashboard-types';
 const item:MeasurementItem={ordinal:1,rep_top_id:'1',serial:'S1',registered_at_local:'2026-10-27T23:59:59',actual:'0.0000000000',min:'1.0000000000',max:'0.0000000000',std_text:'STD (0,+0.1)',outlier:null,spec_issue:'INVALID_BOUNDS'};
 it('shows three decimal places and retains the invalid-bounds outcome',()=>{
@@ -37,7 +37,7 @@ it('preserves exact values when coordinates cannot be represented distinctly',()
 });
 
 it('keeps nearby axis tick labels distinct and shortens the displayed time', async()=>{
- const { formatChartTick, chartTimestamp, inspectionLabel } = await import('../../src/features/dashboard/chart-display');
+ const { formatChartTick, chartTimestamp, inspectionLabel } = await import('../../src/features/dashboard/charts/chart-display');
  expect(formatChartTick(380.004)).not.toBe(formatChartTick(380.005));
  expect(chartTimestamp('2026-10-27T23:59:59.123456')).toBe('27/10/2569 23:59');
  expect(inspectionLabel({...item,inspection_date:'2026-10-27',inspection_times:['08:15:32',' 9:45:00.123 ',null,'10:30']})).toBe('27/10/2569 08:15 / 9:45 / 10:30');

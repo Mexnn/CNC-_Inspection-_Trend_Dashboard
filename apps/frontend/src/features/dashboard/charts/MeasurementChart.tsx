@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, XAxis, YAxis } from 'recharts';
-import type { MeasurementItem, SectionId } from './dashboard-types';
-import { verifiedStdInterpretation } from '../process-capability/distribution-math';
+import type { MeasurementItem, SectionId } from '../dashboard-types';
+import { verifiedStdInterpretation } from '../../process-capability/distribution-math';
 import { canPlotPrecisely } from './chart-precision';
 import { chartNumber, chartTimestamp, formatChartTick, formatMeasurementValue, inspectionLabel } from './chart-display';
 import { TablePagination, paginateRows } from './TablePagination';

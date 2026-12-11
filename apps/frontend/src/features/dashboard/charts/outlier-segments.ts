@@ -1,4 +1,4 @@
-import type { MeasurementItem } from './dashboard-types';
+import type { MeasurementItem } from '../dashboard-types';
 
 /** Highlight a segment when either endpoint is a verified outlier.
  * Merge adjacent segments to avoid creating an extra Recharts Line for every vehicle.
