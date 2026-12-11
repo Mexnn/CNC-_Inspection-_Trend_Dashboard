@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readdir, readFile, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readSyncSettings } from '../../config/sync-pipeline-state.js';
+import { readSyncSettings } from '../sync/sync-pipeline-state.js';
 import { settleWorkerOperation } from '../../worker-failure.js';
 import { durableEvent, persistedSyncEvents, type DurableEvent, type LifecycleEvent } from './durable-event.js';
 import { archiveBatchSize, eventKey, type createDurableStore } from './durable-store.js';

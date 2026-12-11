@@ -1,7 +1,7 @@
 import { ApiError } from '../../lib/account-service';
-import type { SyncControlStatus, SyncHistory } from '../../../../backend/src/config/sync-pipeline';
+import type { SyncControlStatus, SyncHistory } from '../../../../backend/src/modules/sync/sync-pipeline';
 import type { ConnectivitySnapshot } from '../../../../backend/src/config/sync-connectivity';
-import type { SyncRun, SyncStage } from '../../../../backend/src/config/sync-pipeline-state';
+import type { SyncRun, SyncStage } from '../../../../backend/src/modules/sync/sync-pipeline-state';
 
 export type { ConnectivitySnapshot, SyncControlStatus, SyncRun, SyncStage };
 export type RunHistory = { items: SyncRun[]; page: number; pageSize: number; total: number; audit: SyncHistory['audit'] };

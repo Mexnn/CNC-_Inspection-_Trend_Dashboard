@@ -1,5 +1,5 @@
 import { actorText, type Actor, type EventDetail, type Outcome } from './contract.js';
-import type { SyncRun } from '../../config/sync-pipeline-state.js';
+import type { SyncRun } from '../sync/sync-pipeline-state.js';
 
 export const systemActor: Actor = { kind: 'system', id: null, displayName: null };
 export const runOutcomes: Record<SyncRun['outcome'], Outcome> = {

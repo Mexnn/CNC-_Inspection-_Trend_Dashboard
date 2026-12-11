@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { syncStageSchema, syncStationSchema, type SyncRun, type SyncSettings } from '../../config/sync-pipeline-state.js';
+import { syncStageSchema, syncStationSchema, type SyncRun, type SyncSettings } from '../sync/sync-pipeline-state.js';
 
 export const lifecycleActions = ['SERVICE_STARTED', 'SERVICE_STOPPED', 'WORKER_STARTED', 'WORKER_STOPPED'] as const;
 export const syncActions = ['SYNC_RUN_ARCHIVED', 'SYNC_AUTO_CHANGED'] as const;

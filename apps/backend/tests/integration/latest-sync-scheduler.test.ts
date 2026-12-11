@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readLatestSyncInterval} from '../../src/config/sync-schedule.js';
+import {readLatestSyncInterval} from '../../src/modules/sync/sync-schedule.js';
 
 test('Direct Sync uses the approved 15-minute automatic interval',()=>{
   assert.equal(readLatestSyncInterval(''),900_000);

@@ -1,10 +1,10 @@
 import { validateWebsiteConnectionConfig } from './config/config.js';
 import { loadWebsiteRuntimeEnv } from './config/load-env.js';
 import { prepareProductionSync } from './config/sync-pipeline-production.js';
-import { acquireSyncWorkerOwnership } from './config/sync-pipeline-lock.js';
-import { openSyncSettings, syncActorValid } from './config/sync-pipeline-state.js';
-import { maskedSyncError } from './config/sync-pipeline.js';
-import { startCoordinatedSyncSchedulers } from './config/sync-pipeline.js';
+import { acquireSyncWorkerOwnership } from './modules/sync/sync-pipeline-lock.js';
+import { openSyncSettings, syncActorValid } from './modules/sync/sync-pipeline-state.js';
+import { maskedSyncError } from './modules/sync/sync-pipeline.js';
+import { startCoordinatedSyncSchedulers } from './modules/sync/sync-pipeline.js';
 import type { SyncWorkerRequest, SyncWorkerUpdate } from './managed-sync-worker.js';
 
 function send(message: SyncWorkerUpdate) {

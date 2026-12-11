@@ -3,7 +3,7 @@ import { open, lstat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { websiteSyncPendingFile } from '../../config/website-sync-journal.js';
-import { openSyncSettings } from '../../config/sync-pipeline-state.js';
+import { openSyncSettings } from '../sync/sync-pipeline-state.js';
 
 const directory=new URL('../../../../../.secrets/',import.meta.url);
 const defaults={

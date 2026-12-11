@@ -4,7 +4,7 @@ import { mkdtempSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { openSyncSettings, type SyncRun, type SyncSettings, type SyncStage } from '../../src/config/sync-pipeline-state.js';
+import { openSyncSettings, type SyncRun, type SyncSettings, type SyncStage } from '../../src/modules/sync/sync-pipeline-state.js';
 import { createDashboardFreshness } from '../../src/modules/dashboard/freshness.js';
 
 const clock=(minute:number,second:number)=>new Date(Date.UTC(2026,11,7,4,minute,second)).toISOString();

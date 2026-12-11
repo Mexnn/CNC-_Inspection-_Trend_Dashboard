@@ -30,7 +30,7 @@ import { createImportStorage } from './modules/user-import/storage.js';
 import { acquireImportProcessLock } from './modules/user-import/process-lock.js';
 import { IMPORT_API_LOCK, reconcileValidating } from './modules/user-import/reconcile.js';
 import { runtimeFingerprint } from '../../../config/managed-config.mjs';
-import { syncManagementRouter } from './modules/sync-management-router.js';
+import { syncManagementRouter } from './modules/sync/sync-management-router.js';
 import { systemLogRouter } from './modules/system-log/router.js';
 import { createLogDatabase } from './modules/system-log/database.js';
 import { createSystemLogRepository } from './modules/system-log/repository.js';

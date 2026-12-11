@@ -1,7 +1,7 @@
-import { acquireSyncWorkerOwnership } from '../config/sync-pipeline-lock.js';
+import { acquireSyncWorkerOwnership } from '../modules/sync/sync-pipeline-lock.js';
 import { prepareProductionSync } from '../config/sync-pipeline-production.js';
-import { openSyncSettings } from '../config/sync-pipeline-state.js';
-import { maskedSyncError, startCoordinatedSyncSchedulers } from '../config/sync-pipeline.js';
+import { openSyncSettings } from '../modules/sync/sync-pipeline-state.js';
+import { maskedSyncError, startCoordinatedSyncSchedulers } from '../modules/sync/sync-pipeline.js';
 const usage = 'Usage: npm run db:sync-direct -- --sync-approved-direct';
 const [mode, ...rest] = process.argv.slice(2);
 

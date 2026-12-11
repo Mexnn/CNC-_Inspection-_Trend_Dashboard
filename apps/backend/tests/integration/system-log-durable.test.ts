@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { type SyncSettings } from '../../src/config/sync-pipeline-state.js';
+import { type SyncSettings } from '../../src/modules/sync/sync-pipeline-state.js';
 import { createDurableCapture } from '../../src/modules/system-log/durable-capture.js';
 import { durableEvent, persistedSyncEvents, workerStopResult } from '../../src/modules/system-log/durable-event.js';
 import { eventKey } from '../../src/modules/system-log/durable-store.js';

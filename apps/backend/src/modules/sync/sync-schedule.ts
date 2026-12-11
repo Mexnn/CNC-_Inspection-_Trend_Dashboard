@@ -1,5 +1,5 @@
 import {parseEnv} from 'node:util';
-import {readCanonicalDatabaseEnv} from '../../../../config/database-config.mjs';
+import {readCanonicalDatabaseEnv} from '../../../../../config/database-config.mjs';
 
 const intervalKey='FACTORY_SYNC_INTERVAL_MS';
 export const latestSyncIntervalMs=900_000;

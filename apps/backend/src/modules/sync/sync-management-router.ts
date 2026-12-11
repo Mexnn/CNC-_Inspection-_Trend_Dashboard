@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { Router, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
-import type { createManagedSyncWorker } from '../managed-sync-worker.js';
-import { connectivityIntervalMs, connectivityProbeBudgetMs, createSyncConnectivity } from '../config/sync-connectivity.js';
-import { requireAdmin, requireSession, type SessionLookup } from './auth/authorization.js';
-import { csrfProtection } from './auth/csrf.js';
-import type { AuthConfig } from './auth/router.js';
+import type { createManagedSyncWorker } from '../../managed-sync-worker.js';
+import { connectivityIntervalMs, connectivityProbeBudgetMs, createSyncConnectivity } from '../../config/sync-connectivity.js';
+import { requireAdmin, requireSession, type SessionLookup } from '../auth/authorization.js';
+import { csrfProtection } from '../auth/csrf.js';
+import type { AuthConfig } from '../auth/router.js';
 
 type Control = Pick<ReturnType<typeof createManagedSyncWorker>, 'snapshot' | 'command'>;
 const base = '/api/v1/admin/sync';

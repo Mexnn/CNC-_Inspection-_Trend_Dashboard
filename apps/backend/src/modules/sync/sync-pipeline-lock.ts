@@ -1,8 +1,8 @@
-import { loadDatabaseConfig } from '../../../../config/database-config.mjs';
-import { createReadOnlyClient, probeSql, verifyProbe } from './database-probe.js';
-import { selectPostgresTransport } from './postgres-connection.js';
-import { websiteVerificationIdentitySQL } from './website-connection-verification.js';
-import { canonicalIdentity } from './website-sync.js';
+import { loadDatabaseConfig } from '../../../../../config/database-config.mjs';
+import { createReadOnlyClient, probeSql, verifyProbe } from '../../config/database-probe.js';
+import { selectPostgresTransport } from '../../config/postgres-connection.js';
+import { websiteVerificationIdentitySQL } from '../../config/website-connection-verification.js';
+import { canonicalIdentity } from '../../config/website-sync.js';
 
 export interface SyncPipelineLease {
   verify(): Promise<void>;

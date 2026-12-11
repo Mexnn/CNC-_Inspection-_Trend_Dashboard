@@ -8,10 +8,10 @@ import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import test, { type TestContext } from 'node:test';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createApp } from '../../src/app.js';
-import { startCoordinatedSyncSchedulers } from '../../src/config/sync-pipeline.js';
-import { openSyncSettings, type SyncStage } from '../../src/config/sync-pipeline-state.js';
+import { startCoordinatedSyncSchedulers } from '../../src/modules/sync/sync-pipeline.js';
+import { openSyncSettings, type SyncStage } from '../../src/modules/sync/sync-pipeline-state.js';
 import { createAccessToken, createCsrfToken } from '../../src/modules/auth/security.js';
-import { syncManagementRouter } from '../../src/modules/sync-management-router.js';
+import { syncManagementRouter } from '../../src/modules/sync/sync-management-router.js';
 import { createManagedSyncWorker } from '../../src/managed-sync-worker.js';
 
 const schedule = { intervalMs: 900_000 };

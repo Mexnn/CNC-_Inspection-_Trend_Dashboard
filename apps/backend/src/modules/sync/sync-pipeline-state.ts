@@ -37,7 +37,7 @@ export type SyncRun = z.infer<typeof run>;
 export type SyncSettings = z.infer<typeof schema>;
 export const syncActorValid = (value: string) => actor.safeParse(value).success;
 
-const defaultFile = fileURLToPath(new URL('../../../../.secrets/sync-management.json', import.meta.url));
+const defaultFile = fileURLToPath(new URL('../../../../../.secrets/sync-management.json', import.meta.url));
 const empty = (): SyncSettings => ({
   version: 1, revision: randomUUID(), automatic: false, sync1Success: null, sync2Success: null, runs: [], audit: [],
 });

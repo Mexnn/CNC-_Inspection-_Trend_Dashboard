@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { factorySyncWorkBudgetMs } from './config/factory-latest-read.js';
-import type { SyncCommand, SyncCommandResult, SyncControlStatus, SyncHistory } from './config/sync-pipeline.js';
+import type { SyncCommand, SyncCommandResult, SyncControlStatus, SyncHistory } from './modules/sync/sync-pipeline.js';
 import { workerStopResult, type LifecycleSink } from './modules/system-log/durable-event.js';
 
 export type SyncSnapshot = { status: SyncControlStatus; history: SyncHistory };
