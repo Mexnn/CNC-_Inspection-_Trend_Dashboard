@@ -126,7 +126,7 @@
 }
 @media(max-width:1050px) { .app-shell .sidebar { position:fixed;top:0;left:0;bottom:0;z-index:20;width:min(270px,85vw);height:100dvh;display:none; } .app-shell .sidebar.open { display:flex; } }
 @media(max-width:760px) { .dashboard { padding:20px 16px 26px; } .dashboard .workspace-intro,.dashboard .analysis-intro { padding:20px 19px 15px; } .dashboard .workspace-indicator { display:none; } .dashboard .dashboard-filters { margin:0 17px 18px; } .dashboard .dashboard-result { padding:20px 15px; } .dashboard .measurement-layout { grid-template-columns:1fr; } .dashboard .choice-layout { grid-template-columns:1fr;gap:6px;padding:20px 16px; } .dashboard .choice-ring { width:205px; } .dashboard .choice-legend { max-width:100%; } .dashboard .empty { margin:16px; } }
-@media(max-width:760px) { .dashboard-selected-point { margin:-6px 18px 16px; } .dashboard .chart-scroll-hint { display:block; } .dashboard .measurement-canvas { overflow-x:auto; overflow-y:hidden; } .dashboard .measurement-canvas-inner { min-width:640px; } .dashboard .workspace-intro,.dashboard .analysis-intro { padding-top:16px; padding-bottom:12px; } .dashboard .chart-table-heading { margin-top:20px; } }
+@media(max-width:760px) { .dashboard-selected-point { margin:-6px 18px 16px; } .dashboard .chart-scroll-hint { display:block; } .dashboard .workspace-intro,.dashboard .analysis-intro { padding-top:16px; padding-bottom:12px; } .dashboard .chart-table-heading { margin-top:20px; } }
 @media(prefers-reduced-motion:reduce) { .app-shell .sidebar nav button,.dashboard .donut-segment { transition:none; } }
 
 /* Small spatial feedback, not continuously moving decoration or extra KPI cards. */

@@ -91,15 +91,15 @@ it('never replaces inspection measurements with presentation-only Outlier exampl
  expect(html).toContain('อยู่ในขอบเขต');
 });
 
-it('keeps the daily measurement layout but lets 360 unique Serials scroll horizontally without truncating the table',()=>{
+it('labels the measurement axis by Serial and sizes the scrollable plot for the selected vehicles',()=>{
  const rows=Array.from({length:360},(_,i)=>({...item,
   ordinal:i+1,rep_top_id:String(i+1),serial:'RANGE-'+(i+1),
   actual:'0.5',min:'0',max:'1',outlier:false,spec_issue:null,
  }));
  const html=renderToStaticMarkup(<MeasurementChart items={rows}/>);
  expect(html).toContain('Measurement Trend');
- expect(html).toContain('min-width:10080px');
- expect(html).toContain('aria-label="กราฟค่าผลตรวจและขอบเขตตามลำดับรถ เลื่อนแนวนอนเพื่อดูข้อมูลเพิ่มเติม"');
+ expect(html).toContain('aria-label="กราฟค่าผลตรวจและขอบเขตตามเบอร์รถ เลื่อนแนวนอนเพื่อดูข้อมูลเพิ่มเติม"');
+ expect(html).toContain('>เบอร์รถ (Serial)</p>');
  expect(html).toContain('360 คัน');
  const table=html.split('<tbody>')[1]?.split('</tbody>')[0]??'';
  expect((table.match(/<tr\b/g)??[]).length).toBe(15);
@@ -108,5 +108,7 @@ it('keeps the daily measurement layout but lets 360 unique Serials scroll horizo
  expect(html).toContain('หน้า 1 / 24');
  expect(html).toContain('แสดง 1–15 จาก 360 รายการ');
  const small=renderToStaticMarkup(<MeasurementChart items={rows.slice(0,30)}/>);
- expect(small).not.toContain('min-width:10080px');
+ const plotWidth=(markup:string)=>Number(markup.match(/measurement-canvas-inner" style="min-width:(\d+)px/)?.[1]);
+ expect(plotWidth(html)).toBeGreaterThan(360*28);
+ expect(plotWidth(small)).toBeLessThan(plotWidth(html));
 });
