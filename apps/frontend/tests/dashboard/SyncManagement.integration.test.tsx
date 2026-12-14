@@ -140,9 +140,13 @@ test('shows current and historical stage results and keeps internal counters and
     sync2:{...stage,status:'FAILED',success:null,error:'SYNC_FIXTURE_FAILED'}};
   const unconfirmed:SyncRun={...partial,id:'unconfirmed',outcome:'FAILED',sync2:{...stage,status:'UNCONFIRMED',success:null}};
   const completed:SyncRun={...active,id:'direct',trigger:'MANUAL',phase:'DONE',outcome:'COMPLETE',endedAt:at,direct:stage};
+  const held:SyncRun={...completed,id:'held',outcome:'FAILED',error:'SYNC2_UNRESOLVED_DESTINATION_ROWS',direct:{
+    ...stage,status:'FAILED',success:null,error:'SYNC2_UNRESOLVED_DESTINATION_ROWS',
+    stations:[{...stage.stations[0],persisted:null,insert:0,update:0,skip:0,holdReasons:{SOURCE_KEY_MISSING:1}}],
+  }};
   const service={
     status:vi.fn().mockResolvedValue({...snapshot(),active,latest:completed,effective:'RUNNING',canRun:false}),
-    history:vi.fn().mockResolvedValue({items:[partial,unconfirmed,completed],total:3,page:1,pageSize:8,audit:[]}),
+    history:vi.fn().mockResolvedValue({items:[partial,unconfirmed,completed,held],total:4,page:1,pageSize:8,audit:[]}),
     change:vi.fn(),
   };
   const page=await mountOffControl(service);
@@ -179,6 +183,11 @@ test('shows current and historical stage results and keeps internal counters and
     expect(tables()).toHaveLength(1);
     expectTable(tables()[0], 'ข้อมูลจากโรงงาน', 'ข้อมูลในเว็บไซต์');
     expect(page.host.textContent).toContain('สั่งโดย Admin');
+    await act(async()=>items[3].click());
+    expect(page.host.textContent).toContain('หยุดการบันทึกข้อมูลของขั้นนี้');
+    expect(page.host.textContent).toContain('BOOM · พัก 1 ใบ');
+    expect(page.host.textContent).toContain('พบใบในเว็บ แต่ไม่พบเลขใบเดียวกันในข้อมูลต้นทางรอบนี้ (1 ใบ)');
+    expect(page.host.textContent).not.toMatch(/MODEL_MISSING|SOURCE_KEY_MISSING/);
     const latest = [...page.host.querySelectorAll('button')].find(button => button.textContent === 'กลับไปรอบล่าสุด')!;
     await act(async()=>latest.click());
     expect(page.host.textContent).toContain('ผลการซิงค์รอบล่าสุด');

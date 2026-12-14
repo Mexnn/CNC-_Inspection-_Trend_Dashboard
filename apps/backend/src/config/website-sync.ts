@@ -135,7 +135,21 @@ function writeWebsiteCheckpoint(file:string,record:object){
 
 export async function syncWebsiteStations(options:WebsiteSyncOptions){
   const started=performance.now();
-  const report={runId:options.runId??randomUUID(),attemptedAt:new Date().toISOString(),
+  const attempt={...options,runId:options.runId??randomUUID()};
+  const baseline=new Map<string,{oid:string;digest:string}>();
+  const first=await syncWebsiteStationsOnce(attempt,baseline);
+  if(first.error!=='SYNC2_WEBSITE_CHANGED_DURING_FACTORY_READ'||first.commit!=='NOT_STARTED'||
+    first.rollback!=='CONFIRMED'||first.websiteClose!=='CONFIRMED')return first;
+
+  // A competing change invalidated the preflight baseline. Read both sides again before planning writes.
+  const second=await syncWebsiteStationsOnce(attempt,baseline);
+  return {...second,attemptedAt:first.attemptedAt,elapsedMs:Math.round(performance.now()-started)};
+}
+
+async function syncWebsiteStationsOnce(options:WebsiteSyncOptions&{runId:string},
+  baseline:Map<string,{oid:string;digest:string}>){
+  const started=performance.now();
+  const report={runId:options.runId,attemptedAt:new Date().toISOString(),
     succeededAt:null as string|null,status:'BLOCKED',stage:'evidence',activeStation:null as string|null,error:null as string|null,
     source:null as FactoryWebsiteSource['report']|null,websiteIdentityVerified:false,
     commit:'NOT_STARTED' as Cleanup|'ROLLED_BACK',rollback:'NOT_STARTED' as Cleanup,readback:'NOT_STARTED' as Cleanup,
@@ -185,11 +199,12 @@ export async function syncWebsiteStations(options:WebsiteSyncOptions){
     report.stage='website-commit-reconciliation';
     report.previousCommit=await journal.reconcile(sql.query);
     report.stage='website-baseline';
-    const baseline=new Map<string,{oid:string;digest:string}>();
     for(const plan of plans){
       report.activeStation=plan.station;
       await sql.query('LOCK TABLE ONLY '+plan.relation+' IN ACCESS SHARE MODE');
       const oid=await inspectWebsiteStation(sql,plan);
+      const previous=baseline.get(plan.table);
+      requireWebsite(!previous||oid===previous.oid,'SYNC2_WEBSITE_RELATION_CHANGED_DURING_FACTORY_READ');
       const rows=await websiteDestinationRows(sql,plan);
       baseline.set(plan.table,{oid,digest:websiteRowsDigest(rows)});
     }
@@ -218,8 +233,9 @@ export async function syncWebsiteStations(options:WebsiteSyncOptions){
       report.activeStation=plan.station;
       const previous=baseline.get(plan.table)!;
       const oid=await inspectWebsiteStation(sql,plan);
+      requireWebsite(oid===previous.oid,'SYNC2_WEBSITE_RELATION_CHANGED_DURING_FACTORY_READ');
       const rows=await websiteDestinationRows(sql,plan);
-      requireWebsite(oid===previous.oid&&websiteRowsDigest(rows)===previous.digest,'SYNC2_WEBSITE_CHANGED_DURING_FACTORY_READ');
+      requireWebsite(websiteRowsDigest(rows)===previous.digest,'SYNC2_WEBSITE_CHANGED_DURING_FACTORY_READ');
       summary.initialRows=rows.size;
       const changes=compareStation(plan,source.tables.get(plan.table)!,rows,summary);
       requireWebsite(changes.expected.size===source.report.stations[i].eligible,'SYNC2_ELIGIBLE_COUNT_MISMATCH');

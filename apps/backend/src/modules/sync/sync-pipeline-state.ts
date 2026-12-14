@@ -14,6 +14,7 @@ export const syncStationSchema = z.object({
   scanned: count, persisted: count.nullable(), insert: count, update: count, skip: count,
   excluded: count.nullable(), deleteIneligible: count, held: count,
   reasons: z.record(code, count),
+  holdReasons: z.record(code, count).optional(),
 });
 export const syncStageSchema = z.object({
   status: z.enum(['COMPLETE', 'FAILED', 'BUSY', 'UNCONFIRMED']),

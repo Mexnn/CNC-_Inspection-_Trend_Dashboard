@@ -204,7 +204,8 @@ for(const plan of plans){
     const latest=version(plan,10,20,'2026-12-03 00:01:00.000001');
     latest.row[plan.points.find(point=>point.kind==='choice')!.actual]='-2.0000000000';
     const docs=[latest,root,old];
-    const prior=new Map([[root.id,root.row.slice()],[old.id,old.row.slice()]]);
+    const earlierOld=earlierWebsiteCopy(plan,old.row,'2026-12-03 00:00:59');
+    const prior=new Map([[root.id,root.row.slice()],[old.id,earlierOld]]);
     const first=compareLineage(plan,docs,prior);
     assert.deepEqual(first.changes,{
       inserted:[latest.row],updated:[],removed:[20,30],expected:new Map([[10,latest.row]]),
@@ -305,6 +306,11 @@ test('commits all station replacements together, with rollback and persisted rea
     {fault:'incomplete source',error:'DIRECT_FACTORY_SOURCE_INCOMPLETE'},
     {fault:'unverified source',error:'DIRECT_FACTORY_SOURCE_INCOMPLETE'},
     {fault:'held old version',error:'SYNC2_UNRESOLVED_DESTINATION_ROWS'},
+    {fault:'baseline changed once',error:null},
+    {fault:'baseline changed twice',error:'SYNC2_WEBSITE_CHANGED_DURING_FACTORY_READ'},
+    {fault:'baseline rollback unconfirmed',error:'SYNC2_WEBSITE_CHANGED_DURING_FACTORY_READ'},
+    {fault:'replacement relation',error:'SYNC2_WEBSITE_RELATION_CHANGED_DURING_FACTORY_READ'},
+    {fault:'baseline changed then relation replaced',error:'SYNC2_WEBSITE_RELATION_CHANGED_DURING_FACTORY_READ'},
     {fault:'mismatch at delete',error:'SYNC2_TARGETED_DELETE_MISMATCH'},
     {fault:'commit rollback',error:'SYNC2_COMMIT_UNCONFIRMED'},
     {fault:'commit lost',error:'SYNC2_FAILED'},
@@ -320,7 +326,8 @@ test('commits all station replacements together, with rollback and persisted rea
     const initial=old.map(doc=>[doc.row.slice()]);
     initial[0][0]=earlierWebsiteCopy(plans[0],old[0].row,'2026-12-02 23:59:59');
     if(fault==='held old version')initial[1][0][plans[1].updated]='2026-12-03 00:11:00';
-    let persisted=structuredClone(initial),rows=persisted,readOnly=true,committed=false,index=0,fetches=0;
+    const beforeSyncWrites=structuredClone(initial);
+    let persisted=structuredClone(initial),rows=persisted,readOnly=true,committed=false,index=0,fetches=0,sourceReads=0,connections=0;
     const deletes:number[]=[],inserts:number[]=[];
     const source:FactoryWebsiteSource={
       report:{status:'COMPLETE',stage:'complete',error:null,identityVerified:fault!=='unverified source',
@@ -331,7 +338,7 @@ test('commits all station replacements together, with rollback and persisted rea
       tables:new Map(plans.map((plan,i)=>[plan.table,new Map([...selectWebsiteLineage(plan,[old[i],latest[i]])]
         .map(entry=>[entry.id,entry]))])),
     };
-    const website={async connect(){},async end(){},async query(input:string|{text:string},params:LosslessRow=[]){
+    const website={async connect(){connections++;},async end(){},async query(input:string|{text:string},params:LosslessRow=[]){
       const text=typeof input==='string'?input:input.text;
       const command=text.split(' ')[0];
       if(command==='BEGIN'){
@@ -347,7 +354,9 @@ test('commits all station replacements together, with rollback and persisted rea
       if(text===entrySql){
         index=plans.findIndex(plan=>plan.table===params[0]);
         assert.ok(index>=0);
-        return result('SELECT',[{compatible:true,oid:String(index+1)}]);
+        const relationReplaced=index===0&&((fault==='replacement relation'&&!readOnly)||
+          (fault==='baseline changed then relation replaced'&&connections===2));
+        return result('SELECT',[{compatible:true,oid:String(relationReplaced?999:index+1)}]);
       }
       const plan=plans[index];
       if(text.startsWith('SELECT (c.relowner='))return result('SELECT',[{owner:true,guard:true}]);
@@ -385,6 +394,7 @@ test('commits all station replacements together, with rollback and persisted rea
         return result('DELETE',[{rep_top_id:10}]);
       }
       if(text.startsWith('SELECT pg_catalog.txid_current()'))return result('SELECT',[{id:'100'}]);
+      if(command==='ROLLBACK'&&!readOnly&&fault==='baseline rollback unconfirmed')return result('UNKNOWN');
       if(command==='COMMIT'){
         if(fault==='commit rollback')return result('ROLLBACK');
         if(fault==='commit lost')throw Error('fixture lost connection');
@@ -394,22 +404,34 @@ test('commits all station replacements together, with rollback and persisted rea
       return result(command);
     }};
     const report=await syncWebsiteStations({plans,checkpointPath,journalPath,identity:()=>identity,
-      load:()=>websiteConfig,readSource:async()=>source,
+      load:()=>websiteConfig,readSource:async()=>{
+        sourceReads++;
+        if(fault==='baseline changed twice'||(fault.startsWith('baseline')&&sourceReads===1)){
+          const time='2026-12-02 23:59:5'+sourceReads;
+          persisted[0][0][plans[0].updated]=time;
+          beforeSyncWrites[0][0][plans[0].updated]=time;
+        }
+        return source;
+      },
       createWebsiteClient:()=>website as unknown as WebsiteSqlClient});
     assert.equal(report.error,error,`${fault} at ${report.stage}`);
+    assert.equal(connections,fault.startsWith('baseline changed')?2:1,fault);
+    assert.equal(sourceReads,['baseline changed once','baseline changed twice'].includes(fault)?2:1,fault);
     const sourceBlocked=fault==='incomplete source'||fault==='unverified source';
-    assert.equal(report.protectedTables,sourceBlocked?0:11,fault);
+    const stoppedBeforePreflight=sourceBlocked||fault==='baseline changed then relation replaced';
+    assert.equal(report.protectedTables,stoppedBeforePreflight?0:11,fault);
     assert.equal(report.factoryWrites,0,fault);
-    assert.equal(existsSync(checkpointPath),fault==='none',fault);
+    assert.equal(existsSync(checkpointPath),error===null,fault);
     assert.equal(existsSync(journalPath),['commit rollback','commit lost','persisted parity'].includes(fault),fault);
-    assert.deepEqual(persisted,committed?latest.map(doc=>[doc.row]):initial,fault);
-    if(fault==='none'){
+    assert.deepEqual(persisted,committed?latest.map(doc=>[doc.row]):beforeSyncWrites,fault);
+    if(error===null){
       assert.equal(report.status,'COMPLETE');
       assert.deepEqual(deletes,[0,1,2]);
       assert.equal(report.protectedParity,true);
       assert.ok(report.stations.every(station=>station.deleteIneligible===1&&station.removedReadback===1&&station.persistedParity));
     }
-    if(sourceBlocked||fault==='held old version')assert.deepEqual(inserts,[]);
+    if(sourceBlocked||fault==='held old version'||fault==='replacement relation'||(fault.startsWith('baseline')&&error))
+      assert.deepEqual(inserts,[]);
     if(fault==='mismatch at delete'){
       assert.deepEqual(deletes,[0]);
       assert.equal(report.rollback,'CONFIRMED');

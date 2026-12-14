@@ -29,12 +29,20 @@ function SyncBadge({state, label}: {state: string; label?: string}) {
 }
 
 const interruptionCodes = ['SYNC_SHUTDOWN', 'SYNC_WORKER_INTERRUPTED', 'SYNC_RUN_RECOVERY_PENDING'];
+const holdLabels: Record<string, string> = {
+  SOURCE_KEY_MISSING: 'พบใบในเว็บ แต่ไม่พบเลขใบเดียวกันในข้อมูลต้นทางรอบนี้',
+  DESTINATION_IDENTITY_UNCERTAIN: 'ข้อมูลยืนยันตัวใบระหว่างต้นทางกับเว็บไม่ตรงกันหรือไม่ครบ',
+  DESTINATION_TIME_CONFLICT: 'เวลาอัปเดตไม่ยืนยันว่าข้อมูลต้นทางใหม่กว่าเว็บ',
+  SUPERSEDED_DESTINATION_MISMATCH: 'สำเนาใบเก่าบนเว็บต่างจากต้นทางเกินเงื่อนไขที่ใช้แทนใบ',
+  INELIGIBILITY_UNCERTAIN: 'ยังยืนยันเงื่อนไขการถอนหรือใบใหม่ที่จะแทนไม่ได้',
+};
 
 function Stage({ kind, title, stage, state, interrupted }: {
   kind: StageKey; title: string; stage: SyncStage | null; state: string; interrupted?: boolean;
 }) {
   const descriptionId = useId();
   const rows = stage?.stations ?? [];
+  const heldRows = rows.filter(row => row.held > 0);
   const [source, destination] = stageColumns[kind];
   const columns = [
     ['scanned', source], ['persisted', destination], ['insert', 'เพิ่มใหม่'], ['update', 'แก้ไขข้อมูล'], ['skip', 'ข้อมูลเดิม'],
@@ -46,7 +54,16 @@ function Stage({ kind, title, stage, state, interrupted }: {
     {stage && <p className="muted">เริ่ม {time(stage.attempt)} · ใช้เวลา {duration(stage.elapsedMs)}
       {state === 'COMPLETE' && stage.success && <> · ยืนยันผลแล้ว {time(stage.success)}</>}
     </p>}
-    {rows.some(row => row.held > 0) && <p className="sync-draining">มีความขัดแย้งของข้อมูลต้นทางที่ระบบยังยืนยันไม่ได้ จึงระงับการเปลี่ยนแปลงรายการที่เกี่ยวข้อง</p>}
+    {heldRows.length > 0 && <>
+      <p className="sync-draining">{stage?.error === 'SYNC2_UNRESOLVED_DESTINATION_ROWS'
+        ? 'มีใบที่ระบบยังยืนยันไม่ได้ จึงหยุดการบันทึกข้อมูลของขั้นนี้'
+        : 'ระบบระงับการเปลี่ยนแปลงรายการที่เกี่ยวข้อง'}</p>
+      <ul>{heldRows.map(row => <li key={row.station}>
+        <strong>{row.station}</strong> · พัก {value(row.held)} ใบ
+        {row.holdReasons && Object.entries(row.holdReasons).map(([code, count]) =>
+          <div key={code}>{holdLabels[code] ?? code} ({value(count)} ใบ)</div>)}
+      </li>)}</ul>
+    </>}
     {rows.length > 0 && <><div className="sync-table" tabIndex={0} role="region" aria-label={'จำนวนเอกสาร ' + title}>
       <table aria-describedby={descriptionId}><thead><tr><th scope="col">สถานี</th>{columns.map(([key, label]) => <th key={key} scope="col">{label}</th>)}</tr></thead>
         <tbody>{rows.map(row => <tr key={row.station}><th scope="row">{row.station}</th>

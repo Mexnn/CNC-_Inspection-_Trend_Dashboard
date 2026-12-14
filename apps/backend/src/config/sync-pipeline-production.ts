@@ -44,7 +44,8 @@ function recordWebsiteSyncStage(report: WebsiteStageReport): SyncStage {
     return { station: row.station, scanned: totals.rows, persisted: row.persistedRows,
       insert: row.persistedParity ? row.insert : 0, update: row.persistedParity ? row.update : 0,
       skip: row.persistedParity ? row.skip : 0, excluded: snapshot ? totals.excluded : null,
-      deleteIneligible: row.persistedParity ? row.deleteIneligible : 0, held: row.held, reasons: totals.reasons };
+      deleteIneligible: row.persistedParity ? row.deleteIneligible : 0, held: row.held, reasons: totals.reasons,
+      ...(row.held > 0 && { holdReasons: row.holdReasons }) };
   }) ?? [], ...(source?.scopeChanges?.length || source?.scopeIssue ? {
     scope: { changes: source.scopeChanges?.slice(0, 24) ?? [], issue: source.scopeIssue ? {
       relation: source.scopeIssue.relation, columns: source.scopeIssue.columns?.slice(0, 24),
