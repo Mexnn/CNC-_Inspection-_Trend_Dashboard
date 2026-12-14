@@ -38,6 +38,15 @@
 .system-log-result.failure { background: #fce9eb; color: #a32437; }
 .system-log-result.partial { background: #fff4df; color: #844d0a; }
 .system-log-result.progress { background: #e7f1fc; color: #1e5798; }
+.system-log-form-result { min-width: 235px; color: #364f68; font-size: .86rem; overflow-wrap: anywhere; }
+.system-log-form-change + .system-log-form-change { border-top: 1px solid #e7edf4; padding-top: 8px; margin-top: 8px; }
+.system-log-form-change dl, .system-log-form-change dd, .system-log-form-result p { margin: 0; }
+.system-log-form-change dl div { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.system-log-form-change dt { font-weight: 650; color: #19324b; }
+.system-log-form-change ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.system-log-form-change li { margin-top: 3px; }
+.system-log-form-change li span { display: block; margin-left: 10px; }
+.system-log-form-result .system-log-result { margin-top: 5px; }
 .system-log-scroll .system-log-empty { height: 190px; text-align: center; color: #52677a; }
 .system-log-pager { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 14px; }
 .system-log-pager [role=status] { margin-right: auto; }

@@ -20,6 +20,15 @@ export type Event = {
   id: string; category: Category; source: Source; occurredAt: string; actionCode: string; labelTh: string;
   actor: Actor; outcome: Outcome;
   formStation?: Station;
+  formChanges?: {
+    tables: {
+      previous: string | null;
+      current: string | null;
+      columns: { before: string | null; after: string | null }[] | null;
+      moreColumns: number;
+    }[];
+    moreTables: number;
+  };
 };
 export type EventDetail = Event & {
   reference: string | null;
@@ -37,3 +46,4 @@ export type EventPage = { items: Event[]; nextCursor: string | null; snapshot: s
 
 export const actorText = (actor: Actor) => actor.kind === 'system' ? 'System'
   : actor.displayName ?? (actor.id ? 'ผู้ใช้ #' + actor.id : 'ไม่ทราบ');
+export const formActorText = 'ระบบตรวจพบ';

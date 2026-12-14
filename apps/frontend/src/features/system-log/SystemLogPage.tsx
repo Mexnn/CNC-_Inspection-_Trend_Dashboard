@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw, X } from 'lucide-react';
-import { actorText, categories, outcomes, pageSize, type Category, type Event, type EventDetail,
+import { actorText, categories, formActorText, outcomes, pageSize, type Category, type Event, type EventDetail,
   type EventPage, type Filters, type Outcome } from '../../../../backend/src/modules/system-log/contract';
 import { ApiError } from '../../lib/account-service';
 import { pageLabels } from '../../lib/page-labels';
@@ -81,8 +81,43 @@ function StationResults({ stations }: { stations: NonNullable<EventDetail['stati
   </section>;
 }
 
-function Result({ outcome }: { outcome: Outcome }) {
-  return <span className={'system-log-result ' + outcome}>{outcomeNames[outcome]}</span>;
+const formOutcomeNames: Partial<Record<Outcome, string>> = {
+  unknown: 'รอยืนยันการอ่านข้อมูล', success: 'ยืนยันว่าอ่านข้อมูลได้', failure: 'พบปัญหาขณะอ่านข้อมูล',
+};
+
+function Result({ outcome, form = false }: { outcome: Outcome; form?: boolean }) {
+  return <span className={'system-log-result ' + outcome}>{(form && formOutcomeNames[outcome]) || outcomeNames[outcome]}</span>;
+}
+
+function eventActor(event: Event) {
+  return event.source === 'form' ? formActorText : actorText(event.actor);
+}
+
+function FormResult({ event }: { event: Event }) {
+  const changes = event.formChanges;
+  const moreTables = changes?.moreTables ?? 0;
+  return <div className="system-log-form-result">
+    {changes?.tables.map(({ previous, current, columns, moreColumns }, index) => <div className="system-log-form-change" key={index}>
+      <dl>
+        {previous && previous === current
+          ? <DetailField label="ตาราง"><code>{current}</code></DetailField>
+          : <>
+            <DetailField label="ตารางเดิม">{previous ? <code>{previous}</code> : 'ไม่มีข้อมูลตารางเดิม'}</DetailField>
+            <DetailField label={current ? 'ตารางใหม่' : 'ตารางล่าสุด'}>{current ? <code>{current}</code> : 'ไม่พบตารางในรอบนี้'}</DetailField>
+          </>}
+      </dl>
+      {columns?.length ? <ul>
+        {columns.map(({ before, after }, columnIndex) => <li key={columnIndex}>
+          {before && after ? <><strong>แก้ไขคอลัมน์</strong> <span>เดิม <code>{before}</code></span>
+            <span>ล่าสุด <code>{after}</code></span></>
+            : <><strong>{before ? 'ลบคอลัมน์' : 'เพิ่มคอลัมน์'}</strong> <code>{before ?? after}</code></>}
+        </li>)}
+      </ul> : <p>{columns === null ? 'ไม่มีข้อมูลเปรียบเทียบคอลัมน์' : 'ไม่พบการเปลี่ยนแปลงคอลัมน์'}</p>}
+      {moreColumns > 0 && <p>มีอีก {number.format(moreColumns)} คอลัมน์ในรายละเอียดเหตุการณ์</p>}
+    </div>)}
+    {moreTables > 0 && <p>มีอีก {number.format(moreTables)} ตารางในรายละเอียดเหตุการณ์</p>}
+    <Result outcome={event.outcome} form />
+  </div>;
 }
 
 function LogDetail({ event, snapshot, onClose, onExpired }: {
@@ -150,11 +185,11 @@ function LogDetail({ event, snapshot, onClose, onExpired }: {
       <h2 id="system-log-detail-title">รายละเอียดเหตุการณ์</h2>
       <button ref={close} className="button secondary" type="button" aria-label="ปิดรายละเอียด" onClick={onClose}><X size={16} aria-hidden="true" /></button>
     </header>
-    <div className="system-log-detail-event"><h3>{event.labelTh}</h3><Result outcome={event.outcome} /></div>
+    <div className="system-log-detail-event"><h3>{event.labelTh}</h3><Result outcome={event.outcome} form={event.source === 'form'} /></div>
     <section className="system-log-detail-group">
       <h3>ข้อมูลทั่วไป</h3>
       <dl className="system-log-details">
-        <DetailField label="ผู้ดำเนินการ">{actorText(event.actor)}</DetailField>
+        <DetailField label="ผู้ดำเนินการ">{eventActor(event)}</DetailField>
         <DetailField label="วันที่และเวลา">{fullTime(event.occurredAt)} · Asia/Bangkok</DetailField>
         <DetailField label="ประเภท">{categoryNames[event.category]}</DetailField>
         <DetailField label="ที่มาของบันทึก">{sources[event.source]}</DetailField>
@@ -292,9 +327,9 @@ export function SystemLogPage({ onExpired, initialFilters }: { onExpired: () => 
           <tbody>
             {page?.items.map(event => <tr key={event.id}>
               <td><time dateTime={event.occurredAt}><span>{date.format(new Date(event.occurredAt))}</span><strong>{time.format(new Date(event.occurredAt))}</strong></time></td>
-              <td>{actorText(event.actor)}</td>
+              <td>{eventActor(event)}</td>
               <td><button className="system-log-event" type="button" onClick={() => setSelected(event)}>{event.labelTh}</button></td>
-              <td><Result outcome={event.outcome} /></td>
+              <td>{event.source === 'form' ? <FormResult event={event} /> : <Result outcome={event.outcome} />}</td>
             </tr>)}
             {!page?.items.length && <tr><td colSpan={4} className="system-log-empty">
               {invalid ? 'กรุณาตรวจสอบตัวกรอง' : busy ? 'กำลังโหลดประวัติเหตุการณ์…' : failure ? 'ไม่สามารถแสดงประวัติเหตุการณ์'

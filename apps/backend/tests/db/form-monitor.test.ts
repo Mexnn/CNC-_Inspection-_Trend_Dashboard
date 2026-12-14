@@ -71,6 +71,11 @@ test('isolated no-DDL store rolls back together, retries without duplicates, pag
     assert.equal(page.items.length, 1);
     assert.equal(page.items[0].actionCode, formAction);
     assert.equal(page.items[0].formStation, 'ARM');
+    assert.deepEqual(page.items[0].formChanges, { tables: [{
+      previous: 'public.report_2', current: 'public.report_2', moreColumns: 0,
+      columns: [{ before: 'cluster_1_0_t · text · ตำแหน่ง 2 · รับ NULL', after: 'cluster_1_0_t · text · ตำแหน่ง 2 · ห้าม NULL' }],
+    }], moreTables: 0 });
+    assert.equal((await repo.list('7', { category: 'forms', actor: 'ระบบตรวจพบ' })).items.length, 1);
     const detail = await repo.detail('7', page.items[0].id, page.snapshot);
     assert.ok(detail?.fields.some(field => field.value === 'HISTORICAL_FIELD_MEANING_DRIFT'));
     assert.equal((await repo.list('7', {})).items.filter(item => item.category === 'forms').length, 1);

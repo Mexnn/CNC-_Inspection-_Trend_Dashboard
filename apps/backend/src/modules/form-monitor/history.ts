@@ -6,8 +6,9 @@ import { changeSummary } from './summary.js';
 import { z } from 'zod';
 
 type Descriptor = NonNullable<FormChange['after']>;
+const tableName = (form: Descriptor | null) => form?.catalog ? 'public.report_' + form.id : null;
 const reference = (form: Descriptor | null) => form ? [
-  '#' + form.id, 'Rev. ' + form.revision, form.catalog ? 'public.report_' + form.id : 'ยังไม่พบตารางในแค็ตตาล็อก',
+  '#' + form.id, 'Rev. ' + form.revision, tableName(form) ?? 'ยังไม่พบตารางในแค็ตตาล็อก',
   form.deleted !== '0' ? 'ทำเครื่องหมายลบ' : form.publication === '2' ? 'เผยแพร่แล้ว' : 'ยังไม่เผยแพร่ (สถานะ ' + form.publication + ')',
   ...(form.catalog ? [form.catalog.kind === 'r' && form.catalog.persistence === 'p' && !form.catalog.inherited
     ? 'ตารางปกติ' : 'โครงสร้างตารางต้องตรวจสอบ'] : []),
@@ -27,13 +28,33 @@ function renderChanges<T>(items: { before: T | null; after: T | null }[] | null,
 
 export function projectFormChange(row: {
   key: string; at: string; target?: string; station?: string; summary?: string; outcome: Outcome; details?: unknown; proof?: unknown;
-}): EventDetail {
+}, preview = false): EventDetail {
   const station = stationSchema.parse(row.station);
   const kind = z.enum(summaryKinds).parse(row.summary);
   const event: EventDetail = { id: 'form:' + row.key, reference: z.uuid().parse(row.target), source: 'form', category: 'forms',
     occurredAt: row.at, actor: systemActor, actionCode: formAction, outcome: row.outcome,
     labelTh: changeSummary(station, kind), formStation: station, fields: [] };
   if (row.details == null) return event;
+  if (preview) {
+    const stored = formEvent.safeParse(row.details);
+    if (!stored.success) return event;
+    const { forms } = stored.data;
+    const tableLimit = 2;
+    const columnLimit = 4;
+    event.formChanges = {
+      tables: forms.slice(0, tableLimit).map(item => ({
+        previous: tableName(item.comparedWith) ?? tableName(item.before),
+        current: tableName(item.after),
+        columns: item.columns?.slice(0, columnLimit).map(({ before, after }) => ({
+          before: before ? columnText(before) : null,
+          after: after ? columnText(after) : null,
+        })) ?? null,
+        moreColumns: Math.max(0, (item.columns?.length ?? 0) - columnLimit),
+      })),
+      moreTables: Math.max(0, forms.length - tableLimit),
+    };
+    return event;
+  }
   const change = formEvent.parse(row.details);
   const proof = row.proof == null ? change : z.object({ compatibility: z.enum(['verified', 'blocked']),
     issue: z.string().max(80).nullable() }).parse(row.proof);

@@ -49,8 +49,9 @@ function compare(a: Position, b: Position) {
   const bKey = databaseId(b.key) ? b.key.padStart(19, '0') : b.key;
   return aKey === bKey ? 0 : aKey > bKey ? -1 : 1;
 }
-function summary({ id, occurredAt, source, category, actionCode, labelTh, actor, outcome, formStation }: EventDetail): Event {
-  return { id, occurredAt, source, category, actionCode, labelTh, actor, outcome, ...(formStation && { formStation }) };
+function summary({ id, occurredAt, source, category, actionCode, labelTh, actor, outcome, formStation, formChanges }: EventDetail): Event {
+  return { id, occurredAt, source, category, actionCode, labelTh, actor, outcome,
+    ...(formStation && { formStation }), ...(formChanges && { formChanges }) };
 }
 function matches(detail: EventDetail, filters: Filters) {
   const time = Date.parse(detail.occurredAt);
@@ -189,6 +190,7 @@ export function createSystemLogRepository(db: ReturnType<typeof createLogDatabas
       const streams = databaseSources.filter(source => snapshot.watermarks[source] !== undefined);
       const reads = await Promise.allSettled(streams.map(source => db.read(source, snapshot.filters, {
         through: snapshot.watermarks[source], asOf: snapshot.at, before, imports: source === 'import' ? 'finished' : undefined,
+        ...(source === 'form' && { formPreview: true }),
       })));
       const fixed = snapshot.fixed.filter(item => !before || compare(item.position, before) > 0);
       const rows = [...fixed];

@@ -104,6 +104,32 @@ it('keeps sanitized error detail without empty Sync groups', async () => {
   expect(dialog.querySelector('table')).toBeNull();
 });
 
+it('shows the detecting system, previous and new tables, and added, removed or changed columns in the result cell', async () => {
+  vi.spyOn(systemLogService, 'list').mockResolvedValue({
+    ...first, items: [{
+      ...event, source: 'form', category: 'forms', labelTh: 'ตรวจพบตารางใหม่ในสถานี ARM', outcome: 'unknown',
+      actor: { kind: 'system', id: null, displayName: null },
+      formChanges: { tables: [{
+        previous: 'public.report_2', current: 'public.report_1102', moreColumns: 0,
+        columns: [
+          { before: null, after: 'new_point · text' },
+          { before: 'old_point · text', after: null },
+          { before: 'value · integer', after: 'value · bigint' },
+        ],
+      }], moreTables: 0 },
+    }],
+  });
+  await mount();
+  await flush();
+  const cells = host.querySelectorAll('tbody tr:first-child td');
+  expect(cells[1].textContent).toBe('ระบบตรวจพบ');
+  expect(cells[2].textContent).toBe('ตรวจพบตารางใหม่ในสถานี ARM');
+  for (const text of ['ตารางเดิมpublic.report_2', 'ตารางใหม่public.report_1102', 'เพิ่มคอลัมน์ new_point · text',
+    'ลบคอลัมน์ old_point · text', 'เดิม value · integer', 'ล่าสุด value · bigint', 'รอยืนยันการอ่านข้อมูล']) {
+    expect(cells[3].textContent).toContain(text);
+  }
+});
+
 it('shows all eight tabs, ICT, unknown actor, partial coverage, and uses a snapshot for next and previous', async () => {
   const list = vi.spyOn(systemLogService, 'list').mockResolvedValueOnce(first)
     .mockResolvedValueOnce({ ...first, items: [{ ...event, labelTh: 'เหตุการณ์หน้า 2' }], nextCursor: null })

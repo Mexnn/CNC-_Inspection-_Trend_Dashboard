@@ -1,7 +1,7 @@
 import type { ReadDatabase } from '../dashboard/contracts.js';
 import { routineAuthCheck } from '../system-errors/classification.js';
 import { serializeSystemError } from '../system-errors/repository.js';
-import { actorText, pageSize, sources, type Actor, type EventDetail, type Filters, type Outcome } from './contract.js';
+import { actorText, formActorText, pageSize, sources, type Actor, type EventDetail, type Filters, type Outcome } from './contract.js';
 import { actionListSql, durableActions, durableEvent, durableTarget, lifecycleActions, syncActions } from './durable-event.js';
 import { projectRun, projectSetting, runOutcomes, systemActor } from './sync-event-detail.js';
 import { projectFormChange } from '../form-monitor/history.js';
@@ -99,9 +99,9 @@ function mapArchive(row: DbRow): EventDetail {
   };
 }
 
-function map(source: DatabaseSource, row: DbRow): EventDetail {
+function map(source: DatabaseSource, row: DbRow, formPreview: boolean): EventDetail {
   if (source === 'archive') return mapArchive(row);
-  if (source === 'form') return projectFormChange(row);
+  if (source === 'form') return projectFormChange(row, formPreview);
   const actor = namedActor(row.actor_id, row.display_name);
   const base = { id: source + ':' + row.key, source, occurredAt: row.at, actor, outcome: row.outcome, reference: row.key };
   if (source === 'activity' && row.action) {
@@ -151,6 +151,7 @@ function map(source: DatabaseSource, row: DbRow): EventDetail {
 export function createLogDatabase(db: Pick<ReadDatabase, 'query'>) {
   async function read(source: DatabaseSource, filters: Filters, options: {
     id?: string; through?: string; before?: Position; asOf?: string; imports?: 'finished' | 'unfinished'; limit?: number;
+    formPreview?: boolean;
     references?: { action: 'SYNC_RUN_ARCHIVED' | 'SYNC_AUTO_CHANGED'; ids: string[] };
   }) {
     const d = definitions[source];
@@ -183,7 +184,7 @@ export function createLogDatabase(db: Pick<ReadDatabase, 'query'>) {
         ? `CASE WHEN l.action IN (${actionListSql(lifecycleActions)}) OR l.details->>'trigger'='AUTO' THEN 'System'
           ELSE coalesce(${name}, 'ผู้ใช้ #' || (l.details->>'actor'), 'ไม่ทราบ') END`
         : d.user ? `coalesce(${name}, 'ผู้ใช้ #' || ${d.user}::text, 'ไม่ทราบ')`
-        : source === 'form' ? "'System'" : "'ไม่ทราบ'";
+        : source === 'form' ? parameter('System ' + formActorText) + '::text' : "'ไม่ทราบ'";
       where.push(`strpos(lower(${actor}), lower(${parameter(filters.actor)})) > 0`);
     }
     if (source === 'error') {
@@ -207,12 +208,13 @@ export function createLogDatabase(db: Pick<ReadDatabase, 'query'>) {
     const rows = await db.query<DbRow>(`
       SELECT ${key}::text AS key, to_char(${d.at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
         ${d.user ?? 'NULL'}::text AS actor_id, ${d.user ? 'u.display_name' : 'NULL::text AS display_name'}, ${d.outcome} AS outcome, ${d.columns}
-        ${source === 'form' && options.id ? ', l.details, proof.details AS proof' : ''}
+        ${source === 'form' && (options.id || options.formPreview) ? ', l.details' : ''}
+        ${source === 'form' && options.id ? ', proof.details AS proof' : ''}
       FROM public.${d.table} l ${d.user ? 'LEFT JOIN public.users u ON u.user_id = ' + d.user : ''}
       ${formEvidence}
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY ${d.at} DESC, ${key} DESC LIMIT ${parameter(options.limit ?? pageSize + 1)}`, values);
-    return rows.map(row => map(source, row));
+    return rows.map(row => map(source, row, options.formPreview === true));
   }
   return {
     read,
