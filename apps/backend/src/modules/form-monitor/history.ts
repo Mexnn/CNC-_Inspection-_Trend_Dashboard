@@ -32,7 +32,7 @@ export function projectFormChange(row: {
   const kind = z.enum(summaryKinds).parse(row.summary);
   const event: EventDetail = { id: 'form:' + row.key, reference: z.uuid().parse(row.target), source: 'form', category: 'forms',
     occurredAt: row.at, actor: systemActor, actionCode: formAction, outcome: row.outcome,
-    labelTh: changeSummary(station, kind), fields: [] };
+    labelTh: changeSummary(station, kind), formStation: station, fields: [] };
   if (row.details == null) return event;
   const change = formEvent.parse(row.details);
   const proof = row.proof == null ? change : z.object({ compatibility: z.enum(['verified', 'blocked']),

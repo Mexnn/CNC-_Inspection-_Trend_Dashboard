@@ -6,6 +6,7 @@ import {
   confirmAutomaticOff, confirmsAutomatic, syncManagementService, type RunHistory, type SyncControlStatus, type SyncRun, type SyncStage,
 } from './sync-management-service';
 import { SyncConnectivityPanel } from './SyncConnectivityPanel';
+import { FormSyncSummary } from './FormSyncSummary';
 import { formatSyncDuration as duration, formatSyncTime as time } from './sync-management-time';
 import { stageColumns, type StageKey } from './sync-station-columns';
 import './sync-management.css';
@@ -87,8 +88,8 @@ function stageState(run: SyncRun | null, key: StageKey) {
   return key === 'sync2' && run.phase === 'OFFSET' ? 'WAITING' : 'NOT_STARTED';
 }
 
-export function SyncManagementPage({ onExpired, service = syncManagementService }: {
-  onExpired(): void; service?: typeof syncManagementService;
+export function SyncManagementPage({ onExpired, onOpenFormLog, service = syncManagementService }: {
+  onExpired(): void; onOpenFormLog?(pendingOnly: boolean): void; service?: typeof syncManagementService;
 }) {
   const [status, setStatus] = useState<SyncControlStatus | null>(null);
   const [history, setHistory] = useState<RunHistory | null>(null);
@@ -273,6 +274,7 @@ export function SyncManagementPage({ onExpired, service = syncManagementService 
         <div><dt>ซิงค์อัตโนมัติครั้งถัดไป</dt><dd>{time(status?.nextDue)}</dd></div>
       </dl>
     </section>
+    {onOpenFormLog && <FormSyncSummary onExpired={onExpired} onOpenLog={onOpenFormLog} />}
     <section className="sync-panel" aria-labelledby="sync-run-title">
       <div className="sync-heading"><h2 id="sync-run-title">{selected ? 'ผลการซิงค์จากประวัติ' : 'ผลการซิงค์รอบล่าสุด'}</h2>
         <div className="sync-controls">{run && <SyncBadge state={run.outcome}/>}

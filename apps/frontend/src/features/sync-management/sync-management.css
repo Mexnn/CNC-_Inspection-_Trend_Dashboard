@@ -6,6 +6,20 @@
 .sync-summary-states { margin-top: 10px; }
 .sync-schedule { color: #465e77; font-size: .8rem; }
 .sync-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sync-form-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin: 20px 0;
+  padding: 12px 16px;
+  border: 1px solid #dfe8f1;
+  border-radius: 12px;
+  background: #f6f9fc;
+}
+.sync-form-summary[data-pending="true"] { border-color: #ecdaaf; background: #fff9eb; }
+.sync-form-summary p { margin: 4px 0 0; color: #455d74; font-size: .88rem; }
 .sync-panel .muted { font-size: .88rem; margin: 8px 0; }
 .sync-controls, .sync-run { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .sync-controls button { min-height: 44px; }
@@ -72,6 +86,7 @@
 .sync-management :is(button, summary, [tabindex]):focus-visible { outline: 2px solid #2166a6; outline-offset: 2px; }
 @media (max-width: 600px) {
   .sync-panel { padding: 15px; }
+  .sync-form-summary { align-items: start; flex-direction: column; }
   .sync-timestamps { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
   .sync-timestamps > div { padding: 9px; }
   .sync-timestamps dd { font-size: .84rem; }

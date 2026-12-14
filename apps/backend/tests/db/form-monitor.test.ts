@@ -57,10 +57,20 @@ test('isolated no-DDL store rolls back together, retries without duplicates, pag
     assert.equal(await count(), 4);
 
     const read = createWebsiteDashboardReadDatabase((work, options) => app.$transaction(work, options));
-    const repo = createSystemLogRepository(createLogDatabase(read), () => null, undefined, () => null);
+    let observationTime = current.observedAt;
+    const repo = createSystemLogRepository(createLogDatabase(read), () => null, undefined, () => ({
+      state: 'verified', observedAt: observationTime, attemptedAt: observationTime, source: 'metadata', reason: null,
+    }));
+    const changed = await repo.list('7', { category: 'forms', outcome: 'unknown' });
+    assert.equal(changed.items.length, 0);
+    assert.equal(changed.latestFormChanged, true, 'the outcome filter cannot hide a detected change');
+    observationTime = later.observedAt;
+    const unchanged = await repo.list('7', { category: 'forms' });
+    assert.equal(unchanged.latestFormChanged, false, 'earlier events and later evidence are not new form changes');
     const page = await repo.list('7', { category: 'forms', actor: 'System', outcome: 'failure' });
     assert.equal(page.items.length, 1);
     assert.equal(page.items[0].actionCode, formAction);
+    assert.equal(page.items[0].formStation, 'ARM');
     const detail = await repo.detail('7', page.items[0].id, page.snapshot);
     assert.ok(detail?.fields.some(field => field.value === 'HISTORICAL_FIELD_MEANING_DRIFT'));
     assert.equal((await repo.list('7', {})).items.filter(item => item.category === 'forms').length, 1);

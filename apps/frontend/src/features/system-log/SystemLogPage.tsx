@@ -198,8 +198,8 @@ function LogDetail({ event, snapshot, onClose, onExpired }: {
 }
 
 type Request = { index: number; cursor: string | null; filters: Filters };
-export function SystemLogPage({ onExpired }: { onExpired: () => void }) {
-  const [request, setRequest] = useState<Request>({ index: 0, cursor: null, filters: {} });
+export function SystemLogPage({ onExpired, initialFilters }: { onExpired: () => void; initialFilters?: Filters }) {
+  const [request, setRequest] = useState<Request>({ index: 0, cursor: null, filters: initialFilters ?? {} });
   const [pages, setPages] = useState<EventPage[]>([]);
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(true);

@@ -5,6 +5,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { allowedPage } from '../../src/app/App';
 import { ApiError } from '../../src/lib/account-service';
 import { SyncManagementPage } from '../../src/features/sync-management/SyncManagementPage';
+import { FormSyncSummary } from '../../src/features/sync-management/FormSyncSummary';
+import { systemLogService } from '../../src/features/system-log/system-log-service';
+import type { EventPage } from '../../../backend/src/modules/system-log/contract';
 import type { ConnectivitySnapshot, SyncControlStatus, SyncRun, SyncStage } from '../../src/features/sync-management/sync-management-service';
 
 const snapshot = (revision='initial', automatic=false): SyncControlStatus => ({
@@ -21,6 +24,46 @@ const connected = (): ConnectivitySnapshot => {
 const history = async () => ({ items: [], page: 1, pageSize: 8, total: 0, audit: [] });
 beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
 afterEach(() => vi.unstubAllGlobals());
+
+test('indicates a confirmed unchanged round and keeps older pending changes visible until resolved', async () => {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const open = vi.fn();
+  const at = '2026-12-14T08:30:00.000Z';
+  const result: EventPage = {
+    snapshot: 'fixture', nextCursor: null, coverage: [], latestFormChanged: false,
+    formMonitor: { state: 'verified', observedAt: at, attemptedAt: at, source: 'metadata', reason: null },
+    items: [{ id: 'fixture', category: 'forms', source: 'form', occurredAt: at, labelTh: 'Form',
+      actionCode: 'FACTORY_FORM_CHANGED', actor: { kind: 'system', id: null, displayName: null }, outcome: 'unknown', formStation: 'ARM' }],
+  };
+  const list = vi.spyOn(systemLogService, 'list').mockResolvedValueOnce(result)
+    .mockResolvedValueOnce({ ...result, items: [] }).mockResolvedValue({
+      ...result, items: [], formMonitor: { ...result.formMonitor!, state: 'stale' },
+    });
+  vi.useFakeTimers();
+  try {
+    await act(async () => root.render(<FormSyncSummary onOpenLog={open} onExpired={vi.fn()} />));
+    expect(list).toHaveBeenCalledWith({ category: 'forms', outcome: 'unknown' }, null, expect.any(AbortSignal));
+    expect(host.textContent).toContain('ยังไม่พบการเปลี่ยนแปลง Form ในรอบล่าสุด');
+    expect(host.textContent).toContain('ตรวจล่าสุด');
+    expect(host.textContent).toContain('ARM · รอยืนยัน');
+    host.querySelector('button')!.click();
+    expect(open).toHaveBeenLastCalledWith(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(host.textContent).not.toContain('รอยืนยัน');
+    host.querySelector('button')!.click();
+    expect(open).toHaveBeenLastCalledWith(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(host.textContent).toContain('ยังยืนยันผลตรวจ Form ล่าสุดไม่ได้');
+    expect(host.textContent).not.toContain('ยังไม่พบการเปลี่ยนแปลง');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+    list.mockRestore();
+  }
+});
 
 test('paginates history eight at a time and reserves space during loading and on the short last page', async () => {
   const runs: SyncRun[] = Array.from({ length: 17 }, (_, index) => ({

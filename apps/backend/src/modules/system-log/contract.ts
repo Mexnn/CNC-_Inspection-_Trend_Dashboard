@@ -1,6 +1,7 @@
 import type { ErrorRecord } from '../system-errors/repository.js';
 import type { MonitorStatus } from '../form-monitor/schedule.js';
 import type { NoticeStatus } from '../form-monitor/store.js';
+import type { Station } from '../form-monitor/metadata.js';
 
 export const categories = ['auth', 'users', 'imports', 'sync', 'system', 'errors', 'forms'] as const;
 export const outcomes = ['success', 'failure', 'partial', 'progress', 'stopped', 'unknown', 'context'] as const;
@@ -18,6 +19,7 @@ export type Filters = {
 export type Event = {
   id: string; category: Category; source: Source; occurredAt: string; actionCode: string; labelTh: string;
   actor: Actor; outcome: Outcome;
+  formStation?: Station;
 };
 export type EventDetail = Event & {
   reference: string | null;
@@ -31,7 +33,7 @@ export type EventDetail = Event & {
 };
 export type Coverage = { category: Category; state: 'partial' | 'unavailable'; reason: string };
 export type EventPage = { items: Event[]; nextCursor: string | null; snapshot: string; coverage: Coverage[];
-  formMonitor?: MonitorStatus | null };
+  formMonitor?: MonitorStatus | null; latestFormChanged?: boolean };
 
 export const actorText = (actor: Actor) => actor.kind === 'system' ? 'System'
   : actor.displayName ?? (actor.id ? 'ผู้ใช้ #' + actor.id : 'ไม่ทราบ');

@@ -49,8 +49,8 @@ function compare(a: Position, b: Position) {
   const bKey = databaseId(b.key) ? b.key.padStart(19, '0') : b.key;
   return aKey === bKey ? 0 : aKey > bKey ? -1 : 1;
 }
-function summary({ id, occurredAt, source, category, actionCode, labelTh, actor, outcome }: EventDetail): Event {
-  return { id, occurredAt, source, category, actionCode, labelTh, actor, outcome };
+function summary({ id, occurredAt, source, category, actionCode, labelTh, actor, outcome, formStation }: EventDetail): Event {
+  return { id, occurredAt, source, category, actionCode, labelTh, actor, outcome, ...(formStation && { formStation }) };
 }
 function matches(detail: EventDetail, filters: Filters) {
   const time = Date.parse(detail.occurredAt);
@@ -180,6 +180,8 @@ export function createSystemLogRepository(db: ReturnType<typeof createLogDatabas
   return {
     async list(owner: string, filters: Filters, cursor?: string): Promise<EventPage> {
       const continuation = cursor ? decodeCursor(cursor) : undefined;
+      // Sample the confirmed observation before taking the log watermark.
+      const monitor = !continuation && filters.category === 'forms' ? formMonitor?.() : undefined;
       const initial = continuation ? undefined : await begin(owner, filters);
       const id = continuation?.snapshot ?? randomUUID();
       const snapshot = initial?.snapshot ?? getSnapshot(id, owner);
@@ -213,8 +215,17 @@ export function createSystemLogRepository(db: ReturnType<typeof createLogDatabas
         if (snapshots.size >= maxSnapshots) snapshots.delete(snapshots.keys().next().value!);
         snapshots.set(id, snapshot);
       }
+      const through = snapshot.watermarks.form;
+      const observedAt = monitor?.observedAt;
+      // Use the unfiltered event stream so compatibility or acknowledgement cannot hide a change.
+      const latestFormChanged = monitor?.state === 'verified' && observedAt && through !== undefined
+        ? await db.read('form', {}, { through, asOf: observedAt, limit: 1 })
+          .then(([event]) => Boolean(event && Date.parse(event.occurredAt) === Date.parse(observedAt)))
+          .catch(() => undefined)
+        : undefined;
       return { items: rows.slice(0, pageSize).map(item => summary(item.detail)), nextCursor, snapshot: id, coverage: snapshot.coverage,
-        ...(snapshot.filters.category === 'forms' && formMonitor ? { formMonitor: formMonitor() } : {}) };
+        ...(snapshot.filters.category === 'forms' && formMonitor ? { formMonitor: initial ? monitor : formMonitor() } : {}),
+        ...(latestFormChanged !== undefined && { latestFormChanged }) };
     },
     async detail(owner: string, id: string, snapshotId?: string) {
       const raw = Buffer.from(id, 'base64url').toString();
