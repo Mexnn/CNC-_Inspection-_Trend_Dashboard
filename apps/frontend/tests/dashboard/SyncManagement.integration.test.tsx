@@ -45,17 +45,18 @@ test('indicates a confirmed unchanged round and keeps older pending changes visi
   try {
     await act(async () => root.render(<FormSyncSummary onOpenLog={open} onExpired={vi.fn()} />));
     expect(list).toHaveBeenCalledWith({ category: 'forms', outcome: 'unknown' }, null, expect.any(AbortSignal));
-    expect(host.textContent).toContain('ยังไม่พบการเปลี่ยนแปลง Form ในรอบล่าสุด');
+    expect(host.textContent).toContain('ยังไม่พบการเปลี่ยนแปลงในรอบล่าสุด');
+    expect(host.textContent).toContain('ตรวจตารางใหม่และคอลัมน์ที่เพิ่ม ลบ หรือแก้ไขในแต่ละสถานี');
     expect(host.textContent).toContain('ตรวจล่าสุด');
-    expect(host.textContent).toContain('ARM · รอยืนยัน');
+    expect(host.textContent).toContain('ARM · รอระบบซิงค์ยืนยันว่าอ่านข้อมูลได้');
     host.querySelector('button')!.click();
     expect(open).toHaveBeenLastCalledWith(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-    expect(host.textContent).not.toContain('รอยืนยัน');
+    expect(host.textContent).not.toContain('รอระบบซิงค์ยืนยัน');
     host.querySelector('button')!.click();
     expect(open).toHaveBeenLastCalledWith(false);
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-    expect(host.textContent).toContain('ยังยืนยันผลตรวจ Form ล่าสุดไม่ได้');
+    expect(host.textContent).toContain('ยังยืนยันผลตรวจล่าสุดไม่ได้');
     expect(host.textContent).not.toContain('ยังไม่พบการเปลี่ยนแปลง');
   } finally {
     await act(async () => root.unmount());

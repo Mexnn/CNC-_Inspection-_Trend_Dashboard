@@ -17,7 +17,7 @@ import './system-log.css';
 
 const categoryNames: Record<Category, string> = {
   auth: 'เข้าสู่ระบบ', users: 'จัดการผู้ใช้', imports: 'นำเข้าผู้ใช้', sync: 'ซิงค์ข้อมูล', system: 'ระบบ', errors: 'ข้อผิดพลาด',
-  forms: 'การเปลี่ยนแปลง Form',
+  forms: 'การเปลี่ยนแปลงตารางและคอลัมน์',
 };
 const outcomeNames: Record<Outcome, string> = {
   success: 'สำเร็จ', failure: 'ไม่สำเร็จ', partial: 'สำเร็จบางส่วน', progress: 'กำลังดำเนินการ',

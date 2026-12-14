@@ -22,7 +22,7 @@ function renderChanges<T>(items: { before: T | null; after: T | null }[] | null,
   if (items === null) return 'ไม่มีข้อมูลที่ยืนยันได้สำหรับเปรียบเทียบ';
   if (!items.length) return 'ไม่พบการเปลี่ยนแปลง';
   return items.map(({ before, after }) => before && after ? render(before) + ' → ' + render(after)
-    : before ? 'เอาออก · ' + render(before) : after ? 'เพิ่ม · ' + render(after) : '').join('\n');
+    : before ? 'ลบ · ' + render(before) : after ? 'เพิ่ม · ' + render(after) : '').join('\n');
 }
 
 export function projectFormChange(row: {
@@ -42,12 +42,12 @@ export function projectFormChange(row: {
   event.fields = [field('สถานี', change.station), field('สถานะความเข้ากันได้', status)];
   if (proof.issue) event.fields.push(field('รหัสผลตรวจ Direct Sync', proof.issue));
   for (const item of change.forms) {
-    const suffix = ' · Form #' + (item.after?.id ?? item.before?.id);
+    const suffix = ' · แบบตรวจ #' + (item.after?.id ?? item.before?.id);
     event.fields.push(field('ก่อนเปลี่ยน' + suffix, reference(item.before)), field('เมื่อตรวจพบ' + suffix, reference(item.after)));
     if (item.comparedWith && item.comparedWith.id !== item.before?.id)
       event.fields.push(field('ตารางเวอร์ชันก่อนหน้า' + suffix, reference(item.comparedWith)));
     event.fields.push(field('คอลัมน์' + suffix, renderChanges(item.columns, columnText)));
-    event.fields.push(field('นิยามใน Form' + suffix, renderChanges(item.definitions, definitionText)));
+    event.fields.push(field('จุดตรวจ' + suffix, renderChanges(item.definitions, definitionText)));
     if (item.keys?.length) event.fields.push(field('คีย์ของตาราง' + suffix, renderChanges(item.keys, key =>
       key.name + ' (' + key.columns.join(', ') + ')' + (key.primary ? ' · PRIMARY KEY' : '')
       + (key.unique ? ' · UNIQUE' : '') + (key.valid ? '' : ' · ใช้งานไม่ได้')

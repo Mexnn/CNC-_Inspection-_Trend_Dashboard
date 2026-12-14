@@ -123,7 +123,7 @@ export function FormNotice({ service = formNoticeService }: { service?: typeof f
   }, [notice, service]);
 
   if (!notice) return null;
-  return <section className="form-notice" aria-label="แจ้งเตือนการเปลี่ยนแปลง Form">
+  return <section className="form-notice" aria-label="แจ้งเตือนการเปลี่ยนแปลงตารางและคอลัมน์">
     <div role="status"><strong>{changeSummary(notice.station, notice.summary)}</strong>
       <p>ดูรายละเอียดใน System Log</p></div>
     <button type="button" className="button primary" disabled={busy} aria-label="รับทราบ"

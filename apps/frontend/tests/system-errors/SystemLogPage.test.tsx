@@ -112,7 +112,7 @@ it('shows all eight tabs, ICT, unknown actor, partial coverage, and uses a snaps
   expect(host.textContent).toContain('กำลังโหลดประวัติเหตุการณ์');
   await flush();
   expect([...host.querySelectorAll('.system-log-tabs button')].map(el => el.textContent)).toEqual([
-    'ทั้งหมด', 'เข้าสู่ระบบ', 'จัดการผู้ใช้', 'นำเข้าผู้ใช้', 'ซิงค์ข้อมูล', 'ระบบ', 'ข้อผิดพลาด', 'การเปลี่ยนแปลง Form',
+    'ทั้งหมด', 'เข้าสู่ระบบ', 'จัดการผู้ใช้', 'นำเข้าผู้ใช้', 'ซิงค์ข้อมูล', 'ระบบ', 'ข้อผิดพลาด', 'การเปลี่ยนแปลงตารางและคอลัมน์',
   ]);
   expect(host.querySelectorAll('tbody tr')).toHaveLength(15);
   expect(host.textContent).toContain('10/12/202600:00:01');
