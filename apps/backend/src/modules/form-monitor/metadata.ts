@@ -153,7 +153,11 @@ export function summaryKind(change: StationChange) {
   if (change.compatibility === 'blocked') return 'blocked' as const;
   if (change.forms.some(item => !item.before?.catalog && item.after?.catalog)) return 'table' as const;
   const columns = change.forms.flatMap(item => item.columns ?? []);
-  if (columns.length) return columns.every(item => !item.before) ? 'added' as const : 'columns' as const;
+  if (columns.length) {
+    if (columns.every(item => !item.before)) return 'added' as const;
+    if (columns.every(item => !item.after)) return 'removed' as const;
+    return 'columns' as const;
+  }
   return change.forms.some(item => item.kinds.includes('version')) ? 'version' as const : 'structure' as const;
 }
 

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../src/app.js';
 import { createAccessToken, createCsrfToken } from '../../src/modules/auth/security.js';
-import { diffSnapshots, monitorInterval } from '../../src/modules/form-monitor/metadata.js';
+import { changeSummary, diffSnapshots, monitorInterval, stations, summaryKind } from '../../src/modules/form-monitor/metadata.js';
 import { startFormMonitor, type MonitorStatus } from '../../src/modules/form-monitor/schedule.js';
 import { formNoticeRouter } from '../../src/modules/form-monitor/router.js';
 import { formMonitorState } from '../../src/modules/form-monitor/state.js';
@@ -27,6 +27,7 @@ test('distinguishes revisions, physical materialization and comparison with the 
   const current = snapshot([...initial.forms, newest, materialized]);
   const changes = diffSnapshots(draft, current, mapped);
   assert.equal(changes.length, 1);
+  assert.equal(summaryKind(changes[0]), 'table');
   assert.deepEqual(changes[0].forms[0].kinds, ['state', 'table']);
   assert.equal(changes[0].forms[0].comparedWith?.id, arm.id);
   assert.equal(changes[0].forms[1].comparedWith?.id, 212);
@@ -48,6 +49,7 @@ test('tracks old-table shape, equal-count changes, point meanings, absence and r
   assert.deepEqual(change.sourceOnly, ['cluster_1_8_t']);
   assert.equal(change.definitions?.[0].before?.address, 'A1');
   assert.equal(change.definitions?.[0].after?.address, 'A2');
+  assert.equal(summaryKind(diffSnapshots(before, after, mapped)[0]), 'columns');
   const missing = structuredClone(after);
   Object.assign(missing.forms[0], { catalog: null, columns: [], keys: [] });
   assert.deepEqual(diffSnapshots(after, missing, mapped)[0].forms[0].kinds, ['table']);
@@ -57,6 +59,20 @@ test('tracks old-table shape, equal-count changes, point meanings, absence and r
   assert.throws(() => snapshot([...after.forms, { ...form, id: 999 }]), /AMBIGUOUS_FAMILY/);
   form.definitions = null;
   assert.throws(() => diffSnapshots(before, after, mapped), /DEFINITIONS_UNCONFIRMED/);
+});
+
+test('summarizes added and removed columns separately for every station', () => {
+  const before = snapshot();
+  const after = structuredClone(before);
+  for (const form of after.forms) form.columns.pop();
+
+  const removed = diffSnapshots(before, after, mapped);
+  const added = diffSnapshots(after, before, mapped);
+  assert.deepEqual(removed.map(change => change.station), [...stations]);
+  assert.deepEqual(removed.map(change => changeSummary(change.station, summaryKind(change))),
+    stations.map(station => 'ตรวจพบการลบคอลัมน์ในสถานี ' + station));
+  assert.deepEqual(added.map(change => changeSummary(change.station, summaryKind(change))),
+    stations.map(station => 'ตรวจพบการเพิ่มคอลัมน์ในสถานี ' + station));
 });
 
 function fakeClock() {
