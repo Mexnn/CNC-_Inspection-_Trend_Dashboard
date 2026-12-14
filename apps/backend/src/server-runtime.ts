@@ -36,6 +36,8 @@ import { createLogDatabase } from './modules/system-log/database.js';
 import { createSystemLogRepository } from './modules/system-log/repository.js';
 import { createDurableCapture } from './modules/system-log/durable-capture.js';
 import { createDurableStore } from './modules/system-log/durable-store.js';
+import { createFormMonitorStore } from './modules/form-monitor/store.js';
+import { formNoticeRouter } from './modules/form-monitor/router.js';
 import type { LifecycleSink } from './modules/system-log/durable-event.js';
 
 let startupStep = 'configuration';
@@ -82,10 +84,13 @@ async function main(env:Record<string,string|undefined>,config:RuntimeConfig,bui
     archive.capture(event);
   };
   const fingerprint = runtimeFingerprint(env);
-  const syncWorker = createManagedSyncWorker({ fingerprint, enabled: syncManagementEnabled, lifecycle: workerLifecycle });
+  const syncWorker = createManagedSyncWorker({ fingerprint, enabled: syncManagementEnabled, lifecycle: workerLifecycle,
+    monitorFailure() { void incidentWriter({ source: 'worker', severity: 'warning', errorCode: 'FORM_MONITOR_STALE' }); } });
   const dashboardDatabase=createWebsiteDashboardReadDatabase((work,options)=>db.$transaction(work,options));
-  const log = createSystemLogRepository(createLogDatabase(dashboardDatabase), () => syncWorker.snapshot(), archive.status);
-  const app = createApp([userImportRouter(config, auth.lookup, imports), syncManagementRouter(config, auth.lookup, syncWorker), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, dashboardDatabase, createWebsiteDashboardReadiness(dashboardDatabase)), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, systemHealth), systemLogRouter(config, auth.lookup, log), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, publicOrigin: config.origin, trustedProxyIps: config.trustedProxyIps, builtWebRoot: builtWebRoot });
+  const formNotices = createFormMonitorStore(db);
+  const log = createSystemLogRepository(createLogDatabase(dashboardDatabase), () => syncWorker.snapshot(), archive.status,
+    () => syncWorker.formMonitorStatus());
+  const app = createApp([userImportRouter(config, auth.lookup, imports), syncManagementRouter(config, auth.lookup, syncWorker), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, dashboardDatabase, createWebsiteDashboardReadiness(dashboardDatabase)), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, systemHealth), systemLogRouter(config, auth.lookup, log, formNotices), formNoticeRouter(config, auth.lookup, formNotices), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, publicOrigin: config.origin, trustedProxyIps: config.trustedProxyIps, builtWebRoot: builtWebRoot });
   app.locals.systemIncidentWriter = incidentWriter;
   const healthId = randomUUID();
   app.locals.launchHealthId = (request: Parameters<typeof resolvePublicRequest>[0]) => {

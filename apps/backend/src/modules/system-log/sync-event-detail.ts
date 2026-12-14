@@ -1,11 +1,11 @@
 import { actorText, type Actor, type EventDetail, type Outcome } from './contract.js';
-import type { SyncRun } from '../sync/sync-pipeline-state.js';
+import type { SyncRun, SyncStage } from '../sync/sync-pipeline-state.js';
 
 export const systemActor: Actor = { kind: 'system', id: null, displayName: null };
 export const runOutcomes: Record<SyncRun['outcome'], Outcome> = {
   RUNNING: 'progress', COMPLETE: 'success', FAILED: 'failure', PARTIAL: 'partial', BUSY: 'stopped', INTERRUPTED: 'stopped',
 };
-type Stage = { error: string | null; stations: {
+type Stage = { error: string | null; scope?: SyncStage['scope']; stations: {
   station: string; scanned: number; persisted: number | null; held: number; insert: number; update: number; skip: number;
 }[] };
 type Run = Pick<SyncRun, 'trigger' | 'startedAt' | 'endedAt' | 'outcome' | 'error'> & {
@@ -22,6 +22,13 @@ export function projectRun(run: Run, id: string, actor: Actor, source: 'run' | '
   if (run.trigger === 'MANUAL') fields.push({ label: 'ผู้ริเริ่ม', value: actorText(actor) },
     { label: 'ผู้ประมวลผล', value: 'System / Sync Worker' });
   if (run.error) fields.push({ label: 'รหัสผลการซิงค์', value: run.error });
+  const scope = run.direct?.scope;
+  if (scope?.issue) {
+    fields.push({ label: 'ตารางต้นทางที่ต้องตรวจสอบ', value: scope.issue.relation });
+    if (scope.issue.columns?.length)
+      fields.push({ label: 'คอลัมน์ต้นทางที่ต้องตรวจสอบ', value: scope.issue.columns.join(', ') });
+  }
+  if (scope?.truncated) fields.push({ label: 'ขอบเขตรายละเอียด Direct Sync', value: 'มีรายการเพิ่มเติมเกินขีดจำกัดของประวัติรอบซิงค์' });
   const stages = [['Direct', run.direct], ['Sync 1', run.sync1], ['Sync 2', run.sync2]] as const;
   const stations = stages.flatMap(([stage, status]) => status?.stations.map(
     ({ station, scanned, persisted, held, insert, update, skip }) =>

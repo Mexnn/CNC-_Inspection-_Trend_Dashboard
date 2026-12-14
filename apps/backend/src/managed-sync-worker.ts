@@ -4,9 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { factorySyncWorkBudgetMs } from './config/factory-latest-read.js';
 import type { SyncCommand, SyncCommandResult, SyncControlStatus, SyncHistory } from './modules/sync/sync-pipeline.js';
 import { workerStopResult, type LifecycleSink } from './modules/system-log/durable-event.js';
+import type { MonitorStatus } from './modules/form-monitor/schedule.js';
 
 export type SyncSnapshot = { status: SyncControlStatus; history: SyncHistory };
 export type SyncWorkerUpdate = { kind: 'snapshot'; snapshot: SyncSnapshot }
+  | { kind: 'form-monitor'; status: MonitorStatus }
   | { kind: 'reply'; id: string; result: SyncCommandResult }
   | { kind: 'drained' }
   | { kind: 'failed'; error: string };
@@ -17,9 +19,10 @@ const shutdownBudgetMs = 4 * factorySyncWorkBudgetMs + 30_000;
 const entry = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './sync-worker.ts' : './sync-worker.js', import.meta.url));
 
 export function createManagedSyncWorker(options: { fingerprint: string; enabled: boolean; lifecycle?: LifecycleSink;
-  log?: (event: object) => void; entry?: string }) {
+  log?: (event: object) => void; entry?: string; monitorFailure?: () => void }) {
   let child: ChildProcess | undefined, restart: NodeJS.Timeout | undefined, stopping = false, started = false, failures = 0;
   let ready = false, last: SyncSnapshot | null = null, drained = Promise.resolve();
+  let monitor: MonitorStatus | null = null;
   const requests = new Map<string, (result: SyncCommandResult) => void>();
   const log = options.log ?? (event => process.stdout.write(JSON.stringify(event) + '\n'));
   const failRequests = () => { for (const resolve of requests.values()) resolve({ status: 'UNAVAILABLE' }); };
@@ -64,6 +67,14 @@ export function createManagedSyncWorker(options: { fingerprint: string; enabled:
         }
         if (!wasReady) log({ event: 'sync_worker_ready', controlsEnabled: last.status.controlsEnabled });
       } else if (message.kind === 'reply') requests.get(message.id)?.(message.result);
+      else if (message.kind === 'form-monitor') {
+        if (message.status.state !== monitor?.state || message.status.reason !== monitor?.reason ||
+            message.status.observedAt !== monitor?.observedAt) {
+          log({ event: 'factory_form_monitor_status', ...message.status });
+          if (message.status.state === 'stale') options.monitorFailure?.();
+        }
+        monitor = message.status;
+      }
       else if (message.kind === 'failed') log({ event: 'sync_worker_start_failed', error: message.error });
     });
     instance.on('error', () => { if (instance === child) { ready = false; failRequests(); } });
@@ -89,6 +100,12 @@ export function createManagedSyncWorker(options: { fingerprint: string; enabled:
   let stopChild: (() => void) | undefined;
   return {
     start() { if (!started && !stopping) { started = true; launch(); } },
+    formMonitorStatus(): MonitorStatus | null {
+      if (!ready || stopping) return monitor && { ...monitor, state: 'stale', reason: 'FORM_MONITOR_WORKER_UNAVAILABLE' };
+      if (monitor?.state === 'verified' && monitor.observedAt && Date.now() - Date.parse(monitor.observedAt) > 960_000)
+        return { ...monitor, state: 'stale', reason: 'FORM_MONITOR_OBSERVATION_STALE' };
+      return monitor;
+    },
     snapshot(): SyncSnapshot | null {
       if (ready && !stopping) return last;
       return last && { status: { ...last.status, effective: 'UNAVAILABLE', diagnostic: 'SYNC_WORKER_UNAVAILABLE',

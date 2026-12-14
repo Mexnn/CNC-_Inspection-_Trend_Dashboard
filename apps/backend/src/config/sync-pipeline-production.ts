@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { loadDatabaseConfig } from '../../../../config/database-config.mjs';
 import { createReadOnlyClient, probeSql, verifyProbe } from './database-probe.js';
 import { openSyncCommitJournal, websiteSyncPendingFile } from './website-sync-journal.js';
@@ -11,6 +12,10 @@ import { websiteVerificationIdentitySQL } from './website-connection-verificatio
 import { loadDirectSyncEvidence } from './sync-evidence.js';
 import { readFactoryForWebsite } from './website-sync-source.js';
 import { canonicalIdentity, syncWebsiteStations } from './website-sync.js';
+import { inventoryBaseline, readFactoryFormMetadata } from './factory-form-metadata.js';
+import { type Station } from '../modules/form-monitor/metadata.js';
+import type { createFormMonitorStore } from '../modules/form-monitor/store.js';
+import type { Observation, startFormMonitor } from '../modules/form-monitor/schedule.js';
 
 function stageStatus(report: { status: string; commit: string; readback: string; succeededAt: string | null }): SyncStage['status'] {
   if (report.status === 'COMPLETE' && report.commit === 'CONFIRMED' && report.readback === 'CONFIRMED' && report.succeededAt)
@@ -40,7 +45,11 @@ function recordWebsiteSyncStage(report: WebsiteStageReport): SyncStage {
       insert: row.persistedParity ? row.insert : 0, update: row.persistedParity ? row.update : 0,
       skip: row.persistedParity ? row.skip : 0, excluded: snapshot ? totals.excluded : null,
       deleteIneligible: row.persistedParity ? row.deleteIneligible : 0, held: row.held, reasons: totals.reasons };
-  }) ?? [] };
+  }) ?? [], ...(source?.scopeChanges?.length || source?.scopeIssue ? {
+    scope: { changes: source.scopeChanges?.slice(0, 24) ?? [], issue: source.scopeIssue ? {
+      relation: source.scopeIssue.relation, columns: source.scopeIssue.columns?.slice(0, 24),
+    } : null, truncated: (source.scopeChanges?.length ?? 0) > 24 || (source.scopeIssue?.columns?.length ?? 0) > 24 },
+  } : {}) };
 }
 
 async function recoverPending(path: string) {
@@ -70,13 +79,23 @@ export function prepareProductionSync() {
   const website = loadDatabaseConfig('website');
   if(factory.host===website.host&&factory.port===website.port&&factory.database===website.database)
     throw Error('DIRECT_TARGETS_NOT_DISTINCT');
+  const stationColumns = (station: Station) => new Set(plans.find(plan => plan.station === station)!.columns.map(col => col.name));
+  const mapped = { CENTER: stationColumns('CENTER'), ARM: stationColumns('ARM'), BOOM: stationColumns('BOOM') };
+  const formMonitorTarget = createHash('sha256').update(JSON.stringify([factory, website].map(config =>
+    [config.host, config.port, config.database, config.login]).concat([
+    [canonicalIdentity(website).expectedDatabaseMarker],
+  ]))).digest('hex');
   return { acquire: acquireSyncPipelineLease, schedule: {intervalMs:readLatestSyncInterval()},
+    formMonitorTarget,
+    formMetadata: () => readFactoryFormMetadata(factory, history),
+    recordForms: (store: ReturnType<typeof createFormMonitorStore>, observation: Observation) =>
+      store.record(observation.snapshot, () => inventoryBaseline(history, observation.snapshot), mapped, observation.evidence),
     async recover() {
       await recoverPending(websiteSyncPendingFile);
     },
-    async direct(runId: string): Promise<SyncStage> {
+    async direct(runId: string, monitor?: Pick<ReturnType<typeof startFormMonitor>, 'wantsSyncMetadata' | 'offer'>): Promise<SyncStage> {
       const report = await syncWebsiteStations({ runId, plans,
-        readSource: selected => readFactoryForWebsite(factory, source, history, selected) });
+        readSource: selected => readFactoryForWebsite(factory, source, history, selected, monitor) });
       return recordWebsiteSyncStage(report);
     },
   };

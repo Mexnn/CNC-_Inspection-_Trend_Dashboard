@@ -60,7 +60,7 @@
 .system-log-working-times { grid-template-columns: repeat(3,minmax(0,1fr)); }
 .system-log-field-wide { grid-column: 1 / -1; }
 .system-log-details dt { color: #52677a; font-size: .85rem; }
-.system-log-details dd { margin: 3px 0 0; overflow-wrap: anywhere; font-weight: 500; }
+.system-log-details dd { margin: 3px 0 0; overflow-wrap: anywhere; font-weight: 500; white-space: pre-line; }
 .system-log-route { padding: 12px; margin: 10px 0 0; border: 1px solid #dbe6ef; border-radius: 8px; background: #f4f8fc; font-weight: 600; }
 .system-log-stage { margin-top: 12px; }
 .system-log-stage h4 { margin-bottom: 6px; font-size: .9rem; color: #52677a; }

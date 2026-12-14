@@ -1,0 +1,60 @@
+import type { EventDetail, Outcome } from '../system-log/contract.js';
+import { systemActor } from '../system-log/sync-event-detail.js';
+import { formAction, formEvent, summaryKinds } from './store.js';
+import { stationSchema, type FormChange } from './metadata.js';
+import { changeSummary } from './summary.js';
+import { z } from 'zod';
+
+type Descriptor = NonNullable<FormChange['after']>;
+const reference = (form: Descriptor | null) => form ? [
+  '#' + form.id, 'Rev. ' + form.revision, form.catalog ? 'public.report_' + form.id : 'ยังไม่พบตารางในแค็ตตาล็อก',
+  form.deleted !== '0' ? 'ทำเครื่องหมายลบ' : form.publication === '2' ? 'เผยแพร่แล้ว' : 'ยังไม่เผยแพร่ (สถานะ ' + form.publication + ')',
+  ...(form.catalog ? [form.catalog.kind === 'r' && form.catalog.persistence === 'p' && !form.catalog.inherited
+    ? 'ตารางปกติ' : 'โครงสร้างตารางต้องตรวจสอบ'] : []),
+].join(' · ') : 'ไม่มีในผลตรวจครั้งก่อน';
+const field = (label: string, value: string) => ({ label, value });
+const columnText = (value: NonNullable<NonNullable<FormChange['columns']>[number]['after']>) =>
+  value.name + ' · ' + value.type + ' · ตำแหน่ง ' + value.position + ' · ' + (value.nullable ? 'รับ NULL' : 'ห้าม NULL');
+const definitionText = (value: NonNullable<NonNullable<FormChange['definitions']>[number]['after']>) =>
+  [value.sheet + '/' + value.cluster, value.label, value.address, value.type].filter(Boolean).join(' · ');
+
+function renderChanges<T>(items: { before: T | null; after: T | null }[] | null, render: (value: T) => string) {
+  if (items === null) return 'ไม่มีข้อมูลที่ยืนยันได้สำหรับเปรียบเทียบ';
+  if (!items.length) return 'ไม่พบการเปลี่ยนแปลง';
+  return items.map(({ before, after }) => before && after ? render(before) + ' → ' + render(after)
+    : before ? 'เอาออก · ' + render(before) : after ? 'เพิ่ม · ' + render(after) : '').join('\n');
+}
+
+export function projectFormChange(row: {
+  key: string; at: string; target?: string; station?: string; summary?: string; outcome: Outcome; details?: unknown; proof?: unknown;
+}): EventDetail {
+  const station = stationSchema.parse(row.station);
+  const kind = z.enum(summaryKinds).parse(row.summary);
+  const event: EventDetail = { id: 'form:' + row.key, reference: z.uuid().parse(row.target), source: 'form', category: 'forms',
+    occurredAt: row.at, actor: systemActor, actionCode: formAction, outcome: row.outcome,
+    labelTh: changeSummary(station, kind), fields: [] };
+  if (row.details == null) return event;
+  const change = formEvent.parse(row.details);
+  const proof = row.proof == null ? change : z.object({ compatibility: z.enum(['verified', 'blocked']),
+    issue: z.string().max(80).nullable() }).parse(row.proof);
+  const status = { unknown: 'รอข้อมูลจาก Direct Sync', verified: 'Direct Sync ยืนยันการอ่านข้อมูลต้นทาง',
+    blocked: 'Direct Sync พบปัญหาขณะอ่านข้อมูลต้นทาง' }[proof.compatibility];
+  event.fields = [field('สถานี', change.station), field('สถานะความเข้ากันได้', status)];
+  if (proof.issue) event.fields.push(field('รหัสผลตรวจ Direct Sync', proof.issue));
+  for (const item of change.forms) {
+    const suffix = ' · Form #' + (item.after?.id ?? item.before?.id);
+    event.fields.push(field('ก่อนเปลี่ยน' + suffix, reference(item.before)), field('เมื่อตรวจพบ' + suffix, reference(item.after)));
+    if (item.comparedWith && item.comparedWith.id !== item.before?.id)
+      event.fields.push(field('ตารางเวอร์ชันก่อนหน้า' + suffix, reference(item.comparedWith)));
+    event.fields.push(field('คอลัมน์' + suffix, renderChanges(item.columns, columnText)));
+    event.fields.push(field('นิยามใน Form' + suffix, renderChanges(item.definitions, definitionText)));
+    if (item.keys?.length) event.fields.push(field('คีย์ของตาราง' + suffix, renderChanges(item.keys, key =>
+      key.name + ' (' + key.columns.join(', ') + ')' + (key.primary ? ' · PRIMARY KEY' : '')
+      + (key.unique ? ' · UNIQUE' : '') + (key.valid ? '' : ' · ใช้งานไม่ได้')
+      + (key.partial ? ' · PARTIAL' : '') + (key.expression ? ' · EXPRESSION' : ''))));
+    if (item.sheets?.length) event.fields.push(field('แผ่นงาน' + suffix,
+      renderChanges(item.sheets, sheet => '#' + sheet.definition + ' · ลำดับ ' + sheet.sheet)));
+    if (item.sourceOnly?.length) event.fields.push(field('คอลัมน์นอก Mapping เว็บไซต์' + suffix, item.sourceOnly.join(', ')));
+  }
+  return event;
+}

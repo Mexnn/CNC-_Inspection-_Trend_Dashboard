@@ -59,6 +59,7 @@ export function compareHistoricalColumns(source:Column[],target:ReturnType<typeo
 }
 
 export const historicalRelationsSql=`SELECT c.relname AS "table", c.relkind AS kind, c.relpersistence AS persistence,
+  c.oid::text AS incarnation,
   (c.relispartition OR EXISTS(SELECT 1 FROM pg_catalog.pg_inherits i WHERE i.inhparent=c.oid OR i.inhrelid=c.oid)) AS inherited
   FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
   WHERE n.nspname='public' AND c.relname=ANY($1::text[])`;

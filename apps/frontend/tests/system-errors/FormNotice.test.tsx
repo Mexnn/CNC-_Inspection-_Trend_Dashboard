@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { FormNotice } from '../../src/features/system-log/FormNotice';
+import type { FormNotice as Notice } from '../../../backend/src/modules/form-monitor/store';
+
+const oldForm = { id: 'first', token: 'claim-a', station: 'ARM', summary: 'table' } satisfies Notice;
+const newForm = { id: 'second', token: 'claim-b', station: 'CENTER', summary: 'added' } satisfies Notice;
+let host: HTMLElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date',
+    'requestAnimationFrame', 'cancelAnimationFrame'] });
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const fixture = () => ({
+  claim: vi.fn<(signal: AbortSignal) => Promise<Notice | null>>().mockResolvedValueOnce(oldForm)
+    .mockResolvedValueOnce(newForm).mockResolvedValue(null),
+  shown: vi.fn().mockResolvedValue(true), acknowledge: vi.fn().mockResolvedValue(true),
+});
+
+it('starts countdown after paint, persists seen separately and proceeds through the queue', async () => {
+  const service = fixture();
+  await act(async () => root.render(<FormNotice service={service} />));
+  await advance(1);
+  expect(host.textContent).toContain('ตรวจพบตารางใหม่ในสถานี ARM');
+  expect(host.textContent).toContain('รับทราบ (10)');
+  expect(service.shown).not.toHaveBeenCalled();
+  await advance(40);
+  expect(service.shown).toHaveBeenCalledWith(expect.objectContaining(oldForm), expect.any(AbortSignal));
+  await advance(9_900);
+  expect(host.textContent).toContain('สถานี ARM');
+  await advance(150);
+  expect(host.textContent).toBe('');
+  expect(service.acknowledge).not.toHaveBeenCalled();
+  await advance(2_100);
+  expect(host.textContent).toContain('การเพิ่มคอลัมน์ในสถานี CENTER');
+  await act(async () => host.querySelector('button')!.click());
+  expect(service.acknowledge).toHaveBeenCalledWith(newForm.id, expect.any(AbortSignal));
+  expect(host.textContent).toBe('');
+});
+
+it('does not claim behind a dialog and aborts in-flight work when the Admin workspace is removed', async () => {
+  const dialog = document.createElement('dialog');
+  dialog.open = true;
+  document.body.appendChild(dialog);
+  const service = fixture();
+  let pending: AbortSignal | undefined;
+  service.claim.mockReset().mockImplementation(signal => {
+    pending = signal;
+    return new Promise(() => {});
+  });
+  try {
+    await act(async () => root.render(<FormNotice service={service} />));
+    await advance(50);
+    expect(service.claim).not.toHaveBeenCalled();
+    dialog.remove();
+    await advance(5_000);
+    expect(pending?.aborted).toBe(false);
+    await act(async () => root.render(null));
+    expect(pending?.aborted).toBe(true);
+    expect(host.textContent).toBe('');
+  } finally { dialog.remove(); }
+});

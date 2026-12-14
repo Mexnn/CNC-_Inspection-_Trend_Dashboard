@@ -1,8 +1,10 @@
 import type { ErrorRecord } from '../system-errors/repository.js';
+import type { MonitorStatus } from '../form-monitor/schedule.js';
+import type { NoticeStatus } from '../form-monitor/store.js';
 
-export const categories = ['auth', 'users', 'imports', 'sync', 'system', 'errors'] as const;
+export const categories = ['auth', 'users', 'imports', 'sync', 'system', 'errors', 'forms'] as const;
 export const outcomes = ['success', 'failure', 'partial', 'progress', 'stopped', 'unknown', 'context'] as const;
-export const sources = ['activity', 'import', 'run', 'setting', 'archive', 'error'] as const;
+export const sources = ['activity', 'import', 'run', 'setting', 'archive', 'error', 'form'] as const;
 export const pageSize = 15;
 
 export type Category = typeof categories[number];
@@ -25,9 +27,11 @@ export type EventDetail = Event & {
     inserted: number; updated: number; skipped: number; held: number;
   }[];
   incident?: ErrorRecord;
+  formNotice?: NoticeStatus;
 };
 export type Coverage = { category: Category; state: 'partial' | 'unavailable'; reason: string };
-export type EventPage = { items: Event[]; nextCursor: string | null; snapshot: string; coverage: Coverage[] };
+export type EventPage = { items: Event[]; nextCursor: string | null; snapshot: string; coverage: Coverage[];
+  formMonitor?: MonitorStatus | null };
 
 export const actorText = (actor: Actor) => actor.kind === 'system' ? 'System'
   : actor.displayName ?? (actor.id ? 'ผู้ใช้ #' + actor.id : 'ไม่ทราบ');

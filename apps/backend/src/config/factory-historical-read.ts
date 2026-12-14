@@ -8,6 +8,8 @@ import {compareHistoricalColumns,historicalColumnsSql,historicalKeysSql,historic
 import {factoryLatestTargets,factoryReadBudgetMs,losslessTextTypes,factorySyncWorkBudgetMs,type LosslessRow} from './factory-latest-read.js';
 import {type verifyHistoricalInventory} from './historical-backfill-readiness.js';
 import {selectPostgresTransport} from './postgres-connection.js';
+import {assembleFormMetadata, databaseOidSql, scopeIdentity} from './factory-form-metadata.js';
+import type {Snapshot} from '../modules/form-monitor/metadata.js';
 
 type Inventory=ReturnType<typeof verifyHistoricalInventory>;
 type Form=Inventory['forms'][number];
@@ -125,7 +127,7 @@ function formProgress(form:Inventory['forms'][number]){
     models:{} as Record<string,number>};
 }
 
-export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,inventory:Inventory,discover=false){
+export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,inventory:Inventory,discover=false,observe=false){
   const start=performance.now();
   const documents=new Map<number,Document>();
   const winners=new Map<Station,LosslessRow[]>();
@@ -135,7 +137,8 @@ export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,in
     rollback:'NOT_STARTED' as Cleanup,close:'NOT_STARTED' as Cleanup,elapsedMs:0,limits:{batchSize},
     coverage:[] as ReturnType<typeof formProgress>[],logicalCellsRead:0,workingBytesEstimated:0,
     scopeChanges:[] as {station:Station;formId:number;revision:number;change:string}[],
-    scopeIssue:null as {relation:string;columns?:string[]}|null,
+    scopeIssue:null as {relation:string;columns?:string[]}|null, metadata:null as Snapshot|null,
+    verifiedDefinitions:new Set<number>(),
     stations:[] as {station:Station;rowsExpected:string;rowsRead:string;columnsRead:number;endOfStream:boolean}[],
     winners,older};
   let client:Session|undefined;
@@ -155,14 +158,15 @@ export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,in
     await session.connect();
     began=true;
     requireRead((await query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')).command==='BEGIN','BEGIN_FAILED');
-    const identity=verifyProbe(await query(probeSql),config,transport);
+    const probe=await query(probeSql);
+    const identity=verifyProbe(probe,config,transport);
     requireRead(identity==='OK',identity);
     report.identityVerified=true;
     await query('SET LOCAL search_path = pg_catalog');
     await query('SET LOCAL row_security = off');
     await query("SET LOCAL DateStyle TO 'ISO, YMD'");
     const {rows:[snapshot]}=await query(`SELECT transaction_timestamp()::text AS "startedAt",txid_current_snapshot()::text AS snapshot,
-      current_setting('transaction_isolation') AS isolation`);
+      current_setting('transaction_isolation') AS isolation${observe?', '+databaseOidSql:''}`);
     requireRead(snapshot?.startedAt&&snapshot.snapshot&&snapshot.isolation==='repeatable read','SNAPSHOT_UNCONFIRMED');
     report.snapshot={startedAt:snapshot.startedAt,sha256:createHash('sha256').update(snapshot.snapshot).digest('hex'),isolation:snapshot.isolation};
 
@@ -197,6 +201,21 @@ export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,in
     const {rows:liveRelations}=await query(historicalRelationsSql,[relations]);
     const {rows:liveColumns}=await query(historicalColumnsSql,[relations]);
     const {rows:liveKeys}=await query(historicalKeysSql,[relations]);
+    if(observe){
+      // Keep monitor-only metadata failures from poisoning the data reader transaction.
+      await query('SAVEPOINT form_monitor_snapshot');
+      try{
+        await query("SET LOCAL statement_timeout = '2500ms'");
+        await query("SET LOCAL work_mem = '4MB'");
+        report.metadata=await assembleFormMetadata(query,inventory,scopeIdentity(config,probe.rows[0].address,snapshot.databaseOid),new Date(snapshot.startedAt).toISOString(),
+          liveForms,liveRelations,liveColumns,liveKeys);
+      }catch{
+        report.metadata=null;
+      }finally{
+        await session.query('ROLLBACK TO SAVEPOINT form_monitor_snapshot');
+      }
+      await query('RELEASE SAVEPOINT form_monitor_snapshot');
+    }
     for(const [index,form] of scopedForms.entries()){
       const name='report_'+form.formId;
       report.failedStep=`${form.relation}:catalog`;
@@ -276,9 +295,12 @@ export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,in
       const latestForm=factoryLatestTargets.find(item=>item.station===target.station)!.form;
       const checkDefinitions=async (form:Form)=>{
         report.failedStep=`${form.relation}:definition`;
-        const {rows:definitions}=await query(`SELECT s.def_top_id AS form,s.def_sheet_no AS sheet,s.def_sheet_id AS definition,c.cluster_id AS cluster,
+        const observed=report.metadata?.forms.filter(value=>value.id===form.formId||value.id===latestForm);
+        const definitions=observed?.every(value=>value.definitions!==null)
+          ? observed.flatMap(value=>value.definitions!.map(definition=>({...definition,form:value.id})))
+          : (await query(`SELECT s.def_top_id AS form,s.def_sheet_no AS sheet,s.def_sheet_id AS definition,c.cluster_id AS cluster,
           c.cluster_type AS type,c.cluster_name AS label,c.cell_addr AS address FROM public.def_sheet s
-          JOIN public.def_cluster c USING(def_sheet_id) WHERE s.def_top_id=ANY($1::integer[])`,[[form.formId,latestForm]]);
+          JOIN public.def_cluster c USING(def_sheet_id) WHERE s.def_top_id=ANY($1::integer[])`,[[form.formId,latestForm]])).rows;
         requireRead(definitions.some(row=>row.form===form.formId),'HISTORICAL_FIELD_DEFINITION_UNAVAILABLE');
         if(discover&&!form.catalog){
           const latestFields=new Set(definitions.filter(row=>row.form===latestForm).map(row=>`${row.sheet}:${row.cluster}`));
@@ -303,6 +325,7 @@ export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,in
           requireRead(legacy[0].type===current[0].type||checkedDate,'HISTORICAL_FIELD_TYPE_DRIFT');
           fieldDefinitions.set(field.name,{type:legacy[0].type,sheet:legacy[0].definition});
         }
+        report.verifiedDefinitions.add(form.formId);
         return fieldDefinitions;
       };
 

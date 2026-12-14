@@ -1,6 +1,7 @@
 import { pageLabels } from '../lib/page-labels';
 import { Activity as ActivityIcon, History, LogOut, Menu, Users, X, ShieldAlert, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { FormNotice } from '../features/system-log/FormNotice';
 import { accountService, ApiError, type AccountService, type Session, type User, type UserInput } from '../lib/account-service';
 import { LoginPage } from '../features/auth/LoginPage';
 import { UserManagement } from '../features/users/UserManagement';
@@ -198,5 +199,6 @@ export function App({ service = accountService }: { service?: AccountService }) 
       {verificationState==='ready'&&<DashboardWorkspace key={identity+':'+workspaceEpoch} page={page}
         userId={session.user_id} onSessionExpired={verifyExpiry} onOpenDetailed={()=>goPage('dashboard')}/>}
     </div>{dialog && <UserDialog key={dialog === 'add' ? 'add' : dialog.user_id} user={dialog === 'add' ? null : dialog} busy={busy} error={dialogError} onClose={() => setDialog(null)} onSave={save} />}{importOpen && session.role==='admin' && <UserImportDialog userId={session.user_id} initialBatch={resumeBatch} onClose={()=>{setImportOpen(false);void loadUsers();}} onHistory={()=>{setImportOpen(false);goHistory();}} onExpired={verifyExpiry}/>}
-  </div></div></>;
+  </div>{session.role === 'admin' && verificationState === 'ready' &&
+    <FormNotice key={identity + ':' + workspaceEpoch} />}</div></>;
 }

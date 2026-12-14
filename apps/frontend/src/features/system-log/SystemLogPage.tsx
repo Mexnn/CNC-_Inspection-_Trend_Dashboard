@@ -11,18 +11,20 @@ import { errorSeverityLabel, errorSourceLabel } from '../system-errors/system-er
 import { ReportError } from '../system-errors/system-error-service';
 import { stageColumns } from '../sync-management/sync-station-columns';
 import { systemLogService } from './system-log-service';
+import { formNoticeService } from './form-notice-service';
 import '../system-errors/system-errors.css';
 import './system-log.css';
 
 const categoryNames: Record<Category, string> = {
   auth: 'เข้าสู่ระบบ', users: 'จัดการผู้ใช้', imports: 'นำเข้าผู้ใช้', sync: 'ซิงค์ข้อมูล', system: 'ระบบ', errors: 'ข้อผิดพลาด',
+  forms: 'การเปลี่ยนแปลง Form',
 };
 const outcomeNames: Record<Outcome, string> = {
   success: 'สำเร็จ', failure: 'ไม่สำเร็จ', partial: 'สำเร็จบางส่วน', progress: 'กำลังดำเนินการ',
   stopped: 'ยกเลิกหรือหยุด', unknown: 'ไม่ทราบผล', context: 'เหตุการณ์บริบท',
 };
 const sources = { activity: 'activity_logs', archive: 'activity_logs · บันทึกถาวร', import: 'user_import_batches',
-  run: 'ประวัติ Sync Worker', setting: 'บันทึกการตั้งค่าซิงค์', error: 'system_error_logs' };
+  run: 'ประวัติ Sync Worker', setting: 'บันทึกการตั้งค่าซิงค์', error: 'system_error_logs', form: 'activity_logs · บันทึกถาวร' };
 const all = { value: '', label: 'ทั้งหมด' };
 const outcomeOptions = [all, ...outcomes.map(value => ({ value, label: outcomeNames[value] }))];
 const severityOptions = [all, { value: 'warning', label: 'เฝ้าระวัง (Warning)' },
@@ -48,8 +50,8 @@ function DetailField({ label, children, wide }: { label: string; children: React
   return <div className={wide ? 'system-log-field-wide' : undefined}><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
-function DisplayField({ label, value }: EventDetail['fields'][number]) {
-  return <DetailField label={label}>{/^\d{4}-\d\d-\d\dT.*Z$/.test(value) ? fullTime(value) : value}</DetailField>;
+function DisplayField({ label, value, wide }: EventDetail['fields'][number] & { wide?: boolean }) {
+  return <DetailField label={label} wide={wide}>{/^\d{4}-\d\d-\d\dT.*Z$/.test(value) ? fullTime(value) : value}</DetailField>;
 }
 
 function StationResults({ stations }: { stations: NonNullable<EventDetail['stations']> }) {
@@ -90,6 +92,10 @@ function LogDetail({ event, snapshot, onClose, onExpired }: {
   const close = useRef<HTMLButtonElement>(null);
   const [detail, setDetail] = useState<EventDetail | null>(null);
   const [failure, setFailure] = useState('');
+  const [acking, setAcking] = useState(false);
+  const [ackFailure, setAckFailure] = useState(false);
+  const ackRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => ackRequest.current?.abort(), []);
   useEffect(() => {
     const node = dialog.current;
     const trigger = document.activeElement;
@@ -118,6 +124,25 @@ function LogDetail({ event, snapshot, onClose, onExpired }: {
   const workingTimes = isSync ? fields.filter(({ label }) => Object.hasOwn(syncTimeLabels, label)) : [];
   const route = isSync ? fields.find(({ label }) => label === syncRouteLabel) : undefined;
   const extraFields = isSync ? fields.filter(({ label }) => !Object.hasOwn(syncTimeLabels, label) && label !== syncRouteLabel) : fields;
+  async function acknowledge() {
+    if (!detail?.reference || ackRequest.current) return;
+    const controller = new AbortController();
+    ackRequest.current = controller;
+    setAcking(true);
+    setAckFailure(false);
+    try {
+      await formNoticeService.acknowledge(detail.reference, controller.signal);
+      if (!controller.signal.aborted) setDetail({ ...detail, formNotice: 'acknowledged' });
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (error instanceof ApiError && error.status === 401) onExpired();
+        else setAckFailure(true);
+      }
+    } finally {
+      ackRequest.current = null;
+      if (!controller.signal.aborted) setAcking(false);
+    }
+  }
 
   return <dialog className="system-log-dialog" ref={dialog} aria-labelledby="system-log-detail-title"
     onCancel={event => { event.preventDefault(); onClose(); }}>
@@ -137,6 +162,13 @@ function LogDetail({ event, snapshot, onClose, onExpired }: {
       </dl>
     </section>
     {failure ? <p className="error" role="alert">{failure}</p> : !detail && <p role="status">กำลังโหลดรายละเอียด…</p>}
+    {detail?.formNotice && <section className="system-log-detail-group" aria-label="สถานะการรับทราบ">
+      <p>{detail.formNotice === 'acknowledged' ? 'รับทราบแล้ว' : detail.formNotice === 'shown'
+        ? 'แสดงการแจ้งเตือนแล้ว ยังไม่ได้กดรับทราบ' : 'รอแสดงการแจ้งเตือน'}</p>
+      {detail.formNotice !== 'acknowledged' && <button type="button" className="button primary" disabled={acking}
+        onClick={() => { void acknowledge(); }}>รับทราบ</button>}
+      {ackFailure && <p role="alert" className="error">บันทึกการรับทราบไม่สำเร็จ กรุณาลองอีกครั้ง</p>}
+    </section>}
     {!!workingTimes.length && <section className="system-log-detail-group">
       <h3>ช่วงเวลาการทำงาน</h3>
       <dl className="system-log-details system-log-working-times">
@@ -155,7 +187,7 @@ function LogDetail({ event, snapshot, onClose, onExpired }: {
           <DetailField label="แหล่งที่มา">{errorSourceLabel(detail.incident.source)}</DetailField>
           {detail.incident.error_code && <DetailField label="รหัสเหตุการณ์">{detail.incident.error_code}</DetailField>}
         </>}
-        {extraFields.map(field => <DisplayField key={field.label} {...field} />)}
+        {extraFields.map(field => <DisplayField key={field.label} wide={event.category === 'forms'} {...field} />)}
       </dl>
     </section>}
     {detail?.incident && <details className="system-log-debug system-log-detail-group">
@@ -228,6 +260,12 @@ export function SystemLogPage({ onExpired }: { onExpired: () => void }) {
             if (filters.category !== category) restart({ ...filters, category, severity: undefined, errorSource: undefined, errorCode: undefined });
           }}>{category ? categoryNames[category] : 'ทั้งหมด'}</button>)}
       </div>
+      {filters.category === 'forms' && page && <p className="muted" role="status">
+        {page.formMonitor?.state === 'verified' ? 'ตรวจ metadata แล้ว'
+          : page.formMonitor?.state === 'deferred' ? 'รอตรวจ metadata หลังงาน Factory ปัจจุบัน'
+            : 'ยังยืนยันสถานะล่าสุดไม่ได้'}
+        {page.formMonitor?.observedAt && ' · ยืนยันครั้งล่าสุด ' + fullTime(page.formMonitor.observedAt)}
+      </p>}
       <div className="system-log-filters">
         <SystemErrorDatePicker label="วันที่เริ่ม" value={filters.from ?? ''} onChange={value => change('from', value)} />
         <SystemErrorDatePicker label="วันที่สิ้นสุด" value={filters.to ?? ''} onChange={value => change('to', value)} />

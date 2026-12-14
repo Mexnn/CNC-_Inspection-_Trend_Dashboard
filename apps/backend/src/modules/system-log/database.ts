@@ -4,6 +4,8 @@ import { serializeSystemError } from '../system-errors/repository.js';
 import { actorText, pageSize, sources, type Actor, type EventDetail, type Filters, type Outcome } from './contract.js';
 import { actionListSql, durableActions, durableEvent, durableTarget, lifecycleActions, syncActions } from './durable-event.js';
 import { projectRun, projectSetting, runOutcomes, systemActor } from './sync-event-detail.js';
+import { projectFormChange } from '../form-monitor/history.js';
+import { formAction, formEvidenceAction, formTarget } from '../form-monitor/store.js';
 
 const authActions = {
   LOGIN_SUCCESS: 'เข้าสู่ระบบ', LOGIN_FAILED: 'เข้าสู่ระบบไม่สำเร็จ', LOGOUT: 'ออกจากระบบ',
@@ -45,6 +47,11 @@ const definitions = {
       })} END`,
     columns: 'l.action AS durable_action, l.target_id AS target, l.details',
   },
+  form: {
+    table: 'activity_logs', key: 'activity_id', at: 'l.occurred_at', user: null,
+    outcome: outcomeSql("coalesce(proof.details->>'compatibility', l.details->>'compatibility')", { verified: 'success', blocked: 'failure' }),
+    columns: "l.target_id AS target, l.details->>'station' AS station, l.details->>'summary' AS summary",
+  },
 } as const;
 export type DatabaseSource = keyof typeof definitions;
 export type Position = { at: string; source: typeof sources[number]; key: string };
@@ -52,6 +59,8 @@ type DbRow = {
   key: string; at: string; actor_id: string | null; display_name: string | null; outcome: Outcome;
   action?: keyof typeof authActions | keyof typeof userActions; target?: string; batch?: string;
   durable_action?: string; details?: unknown;
+  station?: string; summary?: string;
+  proof?: unknown;
   status?: string; started_at?: Date; finished_at?: Date | null;
   total_rows?: number; valid_rows?: number; invalid_rows?: number; inserted_count?: number;
   skipped_count?: number; failed_count?: number; unprocessed_count?: number;
@@ -92,6 +101,7 @@ function mapArchive(row: DbRow): EventDetail {
 
 function map(source: DatabaseSource, row: DbRow): EventDetail {
   if (source === 'archive') return mapArchive(row);
+  if (source === 'form') return projectFormChange(row);
   const actor = namedActor(row.actor_id, row.display_name);
   const base = { id: source + ':' + row.key, source, occurredAt: row.at, actor, outcome: row.outcome, reference: row.key };
   if (source === 'activity' && row.action) {
@@ -159,6 +169,7 @@ export function createLogDatabase(db: Pick<ReadDatabase, 'query'>) {
       where.push(`l.action IN (${actionListSql(actions)})`, 'l.target_table = ' + parameter(durableTarget));
       if (options.references) where.push(`l.target_id = ANY(${parameter(options.references.ids)}::text[])`);
     }
+    if (source === 'form') where.push('l.action = ' + parameter(formAction), 'l.target_table = ' + parameter(formTarget));
     if (options.id) where.push(`${key} = ${parameter(options.id)}::bigint`);
     if (options.through) where.push(`${key} <= ${parameter(options.through)}::bigint`);
     if (options.asOf) where.push(`${d.at} <= ${parameter(options.asOf)}::timestamptz`);
@@ -172,7 +183,7 @@ export function createLogDatabase(db: Pick<ReadDatabase, 'query'>) {
         ? `CASE WHEN l.action IN (${actionListSql(lifecycleActions)}) OR l.details->>'trigger'='AUTO' THEN 'System'
           ELSE coalesce(${name}, 'ผู้ใช้ #' || (l.details->>'actor'), 'ไม่ทราบ') END`
         : d.user ? `coalesce(${name}, 'ผู้ใช้ #' || ${d.user}::text, 'ไม่ทราบ')`
-        : "'ไม่ทราบ'";
+        : source === 'form' ? "'System'" : "'ไม่ทราบ'";
       where.push(`strpos(lower(${actor}), lower(${parameter(filters.actor)})) > 0`);
     }
     if (source === 'error') {
@@ -187,10 +198,18 @@ export function createLogDatabase(db: Pick<ReadDatabase, 'query'>) {
         : `(${d.at}, ${key}) < (${at}, ${parameter(options.before.key)}::bigint)`);
     }
     // Preserve PostgreSQL microseconds for keyset comparisons across sources.
+    const formEvidence = source === 'form' ? `LEFT JOIN LATERAL (
+      SELECT p.details FROM public.activity_logs p WHERE p.target_table = ${parameter(formTarget)}
+        AND p.action = ${parameter(formEvidenceAction)} AND p.details->>'eventId' = l.target_id
+        ${options.through ? 'AND p.activity_id <= ' + parameter(options.through) + '::bigint' : ''}
+        ${options.asOf ? 'AND p.occurred_at <= ' + parameter(options.asOf) + '::timestamptz' : ''}
+      ORDER BY p.activity_id DESC LIMIT 1) proof ON true` : '';
     const rows = await db.query<DbRow>(`
       SELECT ${key}::text AS key, to_char(${d.at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
         ${d.user ?? 'NULL'}::text AS actor_id, ${d.user ? 'u.display_name' : 'NULL::text AS display_name'}, ${d.outcome} AS outcome, ${d.columns}
+        ${source === 'form' && options.id ? ', l.details, proof.details AS proof' : ''}
       FROM public.${d.table} l ${d.user ? 'LEFT JOIN public.users u ON u.user_id = ' + d.user : ''}
+      ${formEvidence}
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
       ORDER BY ${d.at} DESC, ${key} DESC LIMIT ${parameter(options.limit ?? pageSize + 1)}`, values);
     return rows.map(row => map(source, row));

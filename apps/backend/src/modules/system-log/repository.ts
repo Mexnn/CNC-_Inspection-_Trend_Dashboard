@@ -5,13 +5,14 @@ import { actorText, pageSize, sources, type Category, type Coverage, type Event,
 import { bangkokEnd, bangkokStart, databaseId, namedActor, type createLogDatabase, type DatabaseSource, type Position } from './database.js';
 import { canonicalTimestamp, eventUuid } from './durable-event.js';
 import { projectRun, projectSetting, systemActor } from './sync-event-detail.js';
+import type { MonitorStatus } from '../form-monitor/schedule.js';
 
 const lifetime = 15 * 60_000;
 const maxSnapshots = 32;
 const unfinishedLimit = 100;
-const databaseSources = ['activity', 'import', 'error', 'archive'] as const;
+const databaseSources = ['activity', 'import', 'error', 'archive', 'form'] as const;
 const suppliedCategories = {
-  activity: ['auth', 'users'], import: ['imports'], error: ['errors'], archive: ['system', 'sync'],
+  activity: ['auth', 'users'], import: ['imports'], error: ['errors'], archive: ['system', 'sync'], form: ['forms'],
 } satisfies Record<DatabaseSource, Category[]>;
 const baseCoverage: Coverage[] = [
   { category: 'auth', state: 'partial', reason: 'การเข้าสู่ระบบที่ไม่สำเร็จบางกรณีอาจไม่มีบันทึกหรือข้อมูลผู้ดำเนินการ' },
@@ -99,7 +100,7 @@ async function syncEntries(
 export class SnapshotExpired extends Error {}
 
 export function createSystemLogRepository(db: ReturnType<typeof createLogDatabase>, readSync: () => SyncSnapshot | null,
-  captureStatus?: () => 'waiting' | 'ready' | 'partial') {
+  captureStatus?: () => 'waiting' | 'ready' | 'partial', formMonitor?: () => MonitorStatus | null) {
   const snapshots = new Map<string, Snapshot>();
   const secret = randomBytes(32);
   const sign = (body: string) => createHmac('sha256', secret).update(body).digest();
@@ -119,8 +120,8 @@ export function createSystemLogRepository(db: ReturnType<typeof createLogDatabas
   async function begin(owner: string, filters: Filters) {
     const at = new Date().toISOString();
     const coverage = baseCoverage.filter(item => !filters.category || item.category === filters.category);
-    const selected = databaseSources.filter(source =>
-      !filters.category || (suppliedCategories[source] as Category[]).includes(filters.category));
+    const selected = databaseSources.filter(source => (source !== 'form' || formMonitor) &&
+      (!filters.category || (suppliedCategories[source] as Category[]).includes(filters.category)));
     const marks = await Promise.allSettled(selected.map(source => db.watermark(source)));
     const watermarks: Snapshot['watermarks'] = {};
     const missing = (source: DatabaseSource) => {
@@ -212,7 +213,8 @@ export function createSystemLogRepository(db: ReturnType<typeof createLogDatabas
         if (snapshots.size >= maxSnapshots) snapshots.delete(snapshots.keys().next().value!);
         snapshots.set(id, snapshot);
       }
-      return { items: rows.slice(0, pageSize).map(item => summary(item.detail)), nextCursor, snapshot: id, coverage: snapshot.coverage };
+      return { items: rows.slice(0, pageSize).map(item => summary(item.detail)), nextCursor, snapshot: id, coverage: snapshot.coverage,
+        ...(snapshot.filters.category === 'forms' && formMonitor ? { formMonitor: formMonitor() } : {}) };
     },
     async detail(owner: string, id: string, snapshotId?: string) {
       const raw = Buffer.from(id, 'base64url').toString();
@@ -234,7 +236,9 @@ export function createSystemLogRepository(db: ReturnType<typeof createLogDatabas
         return detail ? entry(detail).detail : null;
       }
       if (!databaseSources.some(value => value === source) || !databaseId(key)) return null;
-      const [detail] = await db.read(source as DatabaseSource, {}, { id: key, limit: 1 });
+      if (source === 'form' && (!formMonitor || (snapshot && snapshot.watermarks.form === undefined))) return null;
+      const [detail] = await db.read(source as DatabaseSource, {}, { id: key, limit: 1,
+        ...(source === 'form' && snapshot ? { through: snapshot.watermarks.form, asOf: snapshot.at } : {}) });
       return detail ? entry(detail).detail : null;
     },
   };

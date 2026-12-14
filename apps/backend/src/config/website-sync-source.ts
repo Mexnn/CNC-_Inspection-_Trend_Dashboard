@@ -5,6 +5,8 @@ import {historicalTimestampKey,readHistoricalDocuments,selectHistoricalWinner} f
 import {losslessTextTypes,type LosslessRow} from './factory-latest-read.js';
 import {classifyWebsiteRow,hasKnownWebsiteStatus,requireWebsite,websiteProvenance,WebsiteSyncError,
   type Selection,type WebsiteStationPlan} from './website-sync-contract.js';
+import type { Observation } from '../modules/form-monitor/schedule.js';
+import type { Station, SyncEvidence } from '../modules/form-monitor/metadata.js';
 
 export const websiteBatchSize=100;
 export const websiteWorkBudgetMs=60_000;
@@ -120,19 +122,37 @@ export type FactoryWebsiteSource={
     identityVerified:boolean;snapshot:NonNullable<HistoricalRead['snapshot']>|null;
     rollback:HistoricalRead['rollback'];close:HistoricalRead['close'];
     elapsedMs:number;workingBytesEstimated:number;stations:ReturnType<typeof coverage>[];
+    scopeChanges?:HistoricalRead['scopeChanges']; scopeIssue?:HistoricalRead['scopeIssue'];
   };
   tables:Map<string,Map<number,SourceEntry>>;
 };
 
 export async function readFactoryForWebsite(config:DatabaseConfig,plan:Parameters<typeof readHistoricalDocuments>[1],
-  inventory:Parameters<typeof readHistoricalDocuments>[2],plans:WebsiteStationPlan[]):Promise<FactoryWebsiteSource>{
-  const read=await readHistoricalDocuments(config,plan,inventory,true);
+  inventory:Parameters<typeof readHistoricalDocuments>[2],plans:WebsiteStationPlan[],
+  monitor?: { wantsSyncMetadata(): boolean; offer(observation:Observation):void }):Promise<FactoryWebsiteSource>{
+  const read=await readHistoricalDocuments(config,plan,inventory,true,monitor?.wantsSyncMetadata());
   const tables=new Map<string,Map<number,SourceEntry>>();
   const stations=plans.map(coverage);
   const report={status:read.status,stage:read.failedStep,error:read.error??null,
     identityVerified:read.identityVerified,snapshot:read.snapshot??null,rollback:read.rollback,close:read.close,
-    elapsedMs:read.elapsedMs,workingBytesEstimated:read.workingBytesEstimated,stations};
-  if(read.status!=='COMPLETE')return {report,tables};
+    elapsedMs:read.elapsedMs,workingBytesEstimated:read.workingBytesEstimated,stations,
+    scopeChanges:read.scopeChanges,scopeIssue:read.scopeIssue};
+  const relation=read.scopeIssue?.relation??read.failedStep.match(/^public\.report_\d+/)?.[0];
+  const id=relation?Number(relation.split('_').at(-1)):null;
+  const blockedStation=read.metadata?.forms.find(form=>form.id===id)?.station;
+  if(!report.scopeIssue&&relation&&read.error?.startsWith('HISTORICAL_'))report.scopeIssue={relation};
+  const offer=()=>{
+    if(!read.metadata||!read.identityVerified||read.rollback!=='CONFIRMED'||read.close!=='CONFIRMED')return;
+    const evidence:Partial<Record<Station,SyncEvidence>>={};
+    if(report.status==='COMPLETE'){
+      for(const item of stations)evidence[item.station]={compatibility:'verified',issue:null,
+        checkedForms:read.metadata.forms.filter(form=>form.station===item.station&&read.verifiedDefinitions.has(form.id)).map(form=>form.id)};
+    }else if(blockedStation&&read.error&&/^HISTORICAL_(?:FORM|RELATION|SCHEMA|NEW_FORM|KEY|FIELD|DEFINED_FIELD)/.test(read.error)){
+      evidence[blockedStation]={compatibility:'blocked',issue:read.error,checkedForms:id===null?[]:[id]};
+    }
+    monitor?.offer({snapshot:read.metadata,evidence});
+  };
+  if(read.status!=='COMPLETE'){offer();return {report,tables};}
   try{
     for(const [i,destination] of plans.entries()){
       const source=plan.find(item=>item.station===destination.station)!;
@@ -163,5 +183,6 @@ export async function readFactoryForWebsite(config:DatabaseConfig,plan:Parameter
     report.status='BLOCKED';
     report.error=websiteSyncError(error);
   }
+  offer();
   return {report,tables};
 }

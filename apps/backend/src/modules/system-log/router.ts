@@ -6,6 +6,7 @@ import { requireAdmin, requireSession, type SessionLookup } from '../auth/author
 import type { AccessConfig } from '../auth/security.js';
 import { categories, outcomes, pageSize } from './contract.js';
 import { SnapshotExpired, type createSystemLogRepository } from './repository.js';
+import type { createFormMonitorStore } from '../form-monitor/store.js';
 
 const path = '/api/v1/admin/system-log';
 const day = z.iso.date().refine(value => value >= '0001-01-02' && value <= '9998-12-31');
@@ -26,7 +27,8 @@ const problem = (res: Response, status: number, code: string) =>
 const send = (res: Response, data: unknown) => res.json({ data, meta: { request_id: res.locals.requestId } });
 
 /** System Log is an Admin-only GET projection over existing events. Refresh starts a new snapshot. */
-export function systemLogRouter(config: AccessConfig, lookup: SessionLookup, store: ReturnType<typeof createSystemLogRepository>) {
+export function systemLogRouter(config: AccessConfig, lookup: SessionLookup, store: ReturnType<typeof createSystemLogRepository>,
+  formNotices?: Pick<ReturnType<typeof createFormMonitorStore>, 'status'>) {
   const router = Router();
   router.use(path, (_req, res, next) => {
     res.locals.requestId = randomUUID();
@@ -54,6 +56,8 @@ export function systemLogRouter(config: AccessConfig, lookup: SessionLookup, sto
     if (!key.success || !query.success) return problem(res, 400, 'INVALID_REQUEST');
     try {
       const detail = await store.detail(res.locals.user.userId as string, key.data, query.data.snapshot);
+      if (detail?.category === 'forms' && detail.reference && formNotices)
+        detail.formNotice = await formNotices.status(res.locals.user.userId as string, detail.reference);
       return detail ? send(res, detail) : problem(res, 404, 'NOT_FOUND');
     } catch (error) { return readFailure(res, error); }
   });

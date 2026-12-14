@@ -19,6 +19,12 @@ export const syncStageSchema = z.object({
   status: z.enum(['COMPLETE', 'FAILED', 'BUSY', 'UNCONFIRMED']),
   attempt: date, success: date.nullable(), elapsedMs: count, error: code.nullable(),
   stations: z.array(syncStationSchema).max(3),
+  scope: z.object({
+    changes: z.array(z.object({ station: z.enum(['CENTER', 'ARM', 'BOOM']), formId: count, revision: count, change: code })).max(24),
+    issue: z.object({ relation: z.string().regex(/^public\.report_\d+$/),
+      columns: z.array(z.string().max(63)).max(24).optional() }).nullable(),
+    truncated: z.boolean(),
+  }).optional(),
 });
 const run = z.object({
   id: z.uuid(), trigger: z.enum(['AUTO', 'MANUAL']), actor: actor.nullable(), startedAt: date,

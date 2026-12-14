@@ -104,7 +104,7 @@ it('keeps sanitized error detail without empty Sync groups', async () => {
   expect(dialog.querySelector('table')).toBeNull();
 });
 
-it('shows the seven tabs, ICT, unknown actor, partial coverage, and uses a snapshot for next and previous', async () => {
+it('shows all eight tabs, ICT, unknown actor, partial coverage, and uses a snapshot for next and previous', async () => {
   const list = vi.spyOn(systemLogService, 'list').mockResolvedValueOnce(first)
     .mockResolvedValueOnce({ ...first, items: [{ ...event, labelTh: 'เหตุการณ์หน้า 2' }], nextCursor: null })
     .mockResolvedValue({ ...first, items: [], nextCursor: null });
@@ -112,7 +112,7 @@ it('shows the seven tabs, ICT, unknown actor, partial coverage, and uses a snaps
   expect(host.textContent).toContain('กำลังโหลดประวัติเหตุการณ์');
   await flush();
   expect([...host.querySelectorAll('.system-log-tabs button')].map(el => el.textContent)).toEqual([
-    'ทั้งหมด', 'เข้าสู่ระบบ', 'จัดการผู้ใช้', 'นำเข้าผู้ใช้', 'ซิงค์ข้อมูล', 'ระบบ', 'ข้อผิดพลาด',
+    'ทั้งหมด', 'เข้าสู่ระบบ', 'จัดการผู้ใช้', 'นำเข้าผู้ใช้', 'ซิงค์ข้อมูล', 'ระบบ', 'ข้อผิดพลาด', 'การเปลี่ยนแปลง Form',
   ]);
   expect(host.querySelectorAll('tbody tr')).toHaveLength(15);
   expect(host.textContent).toContain('10/12/202600:00:01');
