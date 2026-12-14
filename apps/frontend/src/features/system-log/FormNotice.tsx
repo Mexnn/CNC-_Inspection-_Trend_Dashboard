@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { changeSummary } from '../../../../backend/src/modules/form-monitor/summary';
 import type { FormNotice as Notice } from '../../../../backend/src/modules/form-monitor/store';
 import { formNoticeService } from './form-notice-service';
@@ -6,7 +6,7 @@ import './form-notice.css';
 
 const pollingMs = 60_000;
 const displayMs = 10_000;
-const available = () => document.visibilityState !== 'hidden' && !document.querySelector('dialog[open]');
+const available = () => document.visibilityState !== 'hidden' && !document.querySelector('dialog[open]:not(.form-notice)');
 type PresentedNotice = Notice & { requestedAt: number };
 
 export function FormNotice({ service = formNoticeService }: { service?: typeof formNoticeService }) {
@@ -14,6 +14,9 @@ export function FormNotice({ service = formNoticeService }: { service?: typeof f
   const [seconds, setSeconds] = useState(10);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
   const control = useRef<{
     signal: AbortSignal; dismiss(id: string, delay?: number): void; acknowledge(id: string): Promise<void>;
     presented(notice: PresentedNotice): void;
@@ -101,7 +104,14 @@ export function FormNotice({ service = formNoticeService }: { service?: typeof f
 
   useEffect(() => {
     const active = control.current;
-    if (!notice || !active) return;
+    const modal = dialog.current;
+    if (!notice || !active || !modal) return;
+    if (!available() || Date.now() - notice.requestedAt >= 24_000) {
+      active.dismiss(notice.id, 36_000);
+      return;
+    }
+    const previousFocus = document.activeElement;
+    modal.showModal();
     const render = new AbortController();
     const signal = AbortSignal.any([active.signal, render.signal]);
     let frame = 0;
@@ -119,15 +129,22 @@ export function FormNotice({ service = formNoticeService }: { service?: typeof f
         }, 100);
       });
     });
-    return () => { render.abort(); cancelAnimationFrame(frame); clearInterval(timer); };
+    return () => {
+      render.abort();
+      cancelAnimationFrame(frame);
+      clearInterval(timer);
+      if (modal.open) modal.close();
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+    };
   }, [notice, service]);
 
   if (!notice) return null;
-  return <section className="form-notice" aria-label="แจ้งเตือนการเปลี่ยนแปลงตารางและคอลัมน์">
-    <div role="status"><strong>{changeSummary(notice.station, notice.summary)}</strong>
-      <p>ดูรายละเอียดใน System Log</p></div>
+  return <dialog className="form-notice" ref={dialog} aria-labelledby={titleId} aria-describedby={descriptionId}
+    onCancel={event => { event.preventDefault(); control.current?.dismiss(notice.id); }}>
+    <h2 id={titleId}>{changeSummary(notice.station, notice.summary)}</h2>
+    <p id={descriptionId}>ดูรายละเอียดใน System Log</p>
     <button type="button" className="button primary" disabled={busy} aria-label="รับทราบ"
       onClick={() => { void control.current?.acknowledge(notice.id); }}>รับทราบ <span aria-hidden="true">({seconds})</span></button>
     {failure && <p role="alert">บันทึกการรับทราบไม่สำเร็จ</p>}
-  </section>;
+  </dialog>;
 }

@@ -9,9 +9,14 @@ const oldForm = { id: 'first', token: 'claim-a', station: 'ARM', summary: 'table
 const newForm = { id: 'second', token: 'claim-b', station: 'CENTER', summary: 'added' } satisfies Notice;
 let host: HTMLElement;
 let root: Root;
+const missingDialogMethods = Object.entries({
+  showModal(this: HTMLDialogElement) { this.open = true; },
+  close(this: HTMLDialogElement) { this.open = false; },
+}).filter(([name]) => !(name in HTMLDialogElement.prototype));
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  for (const [name, value] of missingDialogMethods) Object.defineProperty(HTMLDialogElement.prototype, name, { value, configurable: true });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date',
     'requestAnimationFrame', 'cancelAnimationFrame'] });
   host = document.createElement('div');
@@ -21,6 +26,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  for (const [name] of missingDialogMethods) Reflect.deleteProperty(HTMLDialogElement.prototype, name);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -35,6 +41,7 @@ it('starts countdown after paint, persists seen separately and proceeds through 
   const service = fixture();
   await act(async () => root.render(<FormNotice service={service} />));
   await advance(1);
+  expect(host.querySelector('dialog')?.open).toBe(true);
   expect(host.textContent).toContain('ตรวจพบตารางใหม่ในสถานี ARM');
   expect(host.textContent).toContain('รับทราบ (10)');
   expect(service.shown).not.toHaveBeenCalled();
@@ -50,6 +57,20 @@ it('starts countdown after paint, persists seen separately and proceeds through 
   await act(async () => host.querySelector('button')!.click());
   expect(service.acknowledge).toHaveBeenCalledWith(newForm.id, expect.any(AbortSignal));
   expect(host.textContent).toBe('');
+});
+
+it('closes the dialog with Escape as a dismissal and leaves the next notice available', async () => {
+  const service = fixture();
+  await act(async () => root.render(<FormNotice service={service} />));
+  await advance(40);
+  const dialog = host.querySelector('dialog')!;
+  expect(dialog.open).toBe(true);
+  await act(async () => dialog.dispatchEvent(new Event('cancel', { cancelable: true })));
+  expect(host.querySelector('dialog')).toBeNull();
+  expect(service.acknowledge).not.toHaveBeenCalled();
+  await advance(2_100);
+  expect(host.querySelector('dialog')?.open).toBe(true);
+  expect(host.textContent).toContain('การเพิ่มคอลัมน์ในสถานี CENTER');
 });
 
 it('does not claim behind a dialog and aborts in-flight work when the Admin workspace is removed', async () => {
