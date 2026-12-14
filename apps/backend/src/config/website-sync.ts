@@ -43,6 +43,14 @@ export function stationReport(plan:WebsiteStationPlan){
 }
 const tally=(object:Record<string,number>,key:string)=>{object[key]=(object[key]??0)+1;};
 const same=(row:LosslessRow,other:LosslessRow)=>row.length===other.length&&row.every((value,i)=>value===other[i]);
+const editMetadataColumns=new Set(['sys_update_time','edit_refer_status','sys_update_term','sys_update_user']);
+
+function matchesEarlierWebsiteCopy(plan:WebsiteStationPlan,source:LosslessRow,stored:LosslessRow){
+  const sourceTime=historicalTimestampKey(source[plan.updated]);
+  const storedTime=historicalTimestampKey(stored[plan.updated]);
+  return Boolean(sourceTime&&storedTime&&sourceTime>storedTime&&source.length===plan.columns.length&&stored.length===source.length&&
+    plan.columns.every((column,i)=>source[i]===stored[i]||editMetadataColumns.has(column.name)));
+}
 
 function authority(plan:WebsiteStationPlan,source:LosslessRow,destination:LosslessRow){
   const a=source[plan.registered],b=destination[plan.registered];
@@ -59,7 +67,8 @@ function replacementConflict(plan:WebsiteStationPlan,document:SourceEntry,prior:
   source:Map<number,SourceEntry>,stored:Map<number,LosslessRow>){
   const latest=document.replacementId===undefined?undefined:source.get(document.replacementId);
   if(!latest?.authoritative||!(latest.selection.eligible||latest.selection.removable))return 'INELIGIBILITY_UNCERTAIN';
-  if(!same(document.row,prior))return 'SUPERSEDED_DESTINATION_MISMATCH';
+  if(!same(document.row,prior)&&!(latest.selection.eligible&&matchesEarlierWebsiteCopy(plan,document.row,prior)))
+    return 'SUPERSEDED_DESTINATION_MISMATCH';
   const existing=stored.get(latest.id);
   if(!existing||same(latest.row,existing))return null;
   const conflict=authority(plan,latest.row,existing);

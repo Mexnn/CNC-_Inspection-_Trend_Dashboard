@@ -23,14 +23,14 @@ function field(column: string) {
 
 function makeFixtureInputs() {
   const receiptStations = stations.map(({ section, station, formId, formRevision, count }) => {
-    const selected = [...registry[section].columns, ...websiteProvenance];
+    const selected = [...registry[section].columns, ...websiteProvenance, 'sys_update_term', 'sys_update_user'];
     const names = [...selected, ...Array.from({ length: count - selected.length }, (_, i) => 'fixture_only_' + i)];
     return { station, relation: 'public.report_' + formId, revision: formRevision, status: 'COMPLETE',
       columns: names.map((name, index) => ({
         position: index + 1, name, nullable: name !== 'rep_top_id',
         type: name === 'rep_top_id' || websiteProvenance.some(column => column === name) ? 'integer' :
           name.endsWith('_n') ? 'numeric(19,10)' :
-          name.endsWith('_d') || name.startsWith('sys_') ? 'timestamp without time zone' : 'text',
+          name.endsWith('_d') || name === 'sys_regist_time' || name === 'sys_update_time' ? 'timestamp without time zone' : 'text',
       })),
       keys: [{ primary: true, unique: true, valid: true, partial: false, expression: false, columns: ['rep_top_id'] }],
       formVerified: true, endOfStream: true, columnsRead: count,

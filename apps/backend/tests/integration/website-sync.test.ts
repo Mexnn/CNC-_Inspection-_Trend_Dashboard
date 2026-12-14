@@ -40,6 +40,17 @@ function compareLineage(plan:Plan,docs:ReturnType<typeof version>[],stored:Map<n
   return {changes:compareStation(plan,source,stored,summary),summary};
 }
 
+function earlierWebsiteCopy(plan:Plan,row:LosslessRow,updated:string|null){
+  const copy=row.slice();
+  copy[plan.updated]=updated;
+  for(const name of ['edit_refer_status','sys_update_term','sys_update_user']){
+    const index=plan.columns.findIndex(column=>column.name===name);
+    assert.ok(index>=0);
+    copy[index]=name==='edit_refer_status'?'4':'earlier '+name;
+  }
+  return copy;
+}
+
 test('direct reconciliation holds same-time differences and preserves a destination missing from the snapshot',()=>{
   const plan=plans[0];
   const document=version(plan,1,1,'2026-12-03 01:00:00');
@@ -248,6 +259,10 @@ test('keeps the old Website row when snapshot lineage, eligibility or destinatio
   assert.deepEqual(confirmedIneligible.changes.removed,[old.id]);
   assert.deepEqual(confirmedIneligible.changes.inserted,[]);
   assert.equal(confirmedIneligible.summary.held,0);
+  const earlier=earlierWebsiteCopy(plan,old.row,'2026-12-02 00:00:00');
+  const withoutEligibleReplacement=compareLineage(plan,[old,missingResult],new Map([[old.id,earlier]]));
+  assert.deepEqual(withoutEligibleReplacement.changes.removed,[]);
+  assert.deepEqual(withoutEligibleReplacement.summary.holdReasons,{SUPERSEDED_DESTINATION_MISMATCH:1});
   const separate=[...selectWebsiteLineage(plan,[old]),...selectWebsiteLineage(plan,[{...latest,original:latest.id}])];
   const separateSummary=stationReport(plan);
   const unrelated=compareStation(plan,new Map(separate.map(entry=>[entry.id,entry])),new Map([[old.id,old.row]]),separateSummary);
@@ -257,9 +272,14 @@ test('keeps the old Website row when snapshot lineage, eligibility or destinatio
   const absent=compareLineage(plan,[latest],new Map([[old.id,old.row]]));
   assert.deepEqual(absent.changes.removed,[]);
   assert.deepEqual(absent.summary.holdReasons,{SOURCE_KEY_MISSING:1});
-  for(const raw of ['2026-12-02 00:00:00','2026-12-04 00:00:00']){
-    const altered=old.row.slice();
-    altered[plan.updated]=raw;
+  const changedMeasurement=earlier.slice();
+  changedMeasurement[plan.points[0].actual]='2';
+  const changedOrigin=earlier.slice();
+  const originIndex=plan.columns.findIndex(column=>column.name==='rep_top_org');
+  assert.ok(originIndex>=0);
+  changedOrigin[originIndex]='999';
+  for(const altered of [changedMeasurement,changedOrigin,
+    ...[old.updated,'2026-12-04 00:00:00',null].map(time=>earlierWebsiteCopy(plan,old.row,time))]){
     const {changes,summary}=compareLineage(plan,[old,latest],new Map([[old.id,altered]]));
     assert.deepEqual(changes.removed,[]);
     assert.deepEqual(summary.holdReasons,{SUPERSEDED_DESTINATION_MISMATCH:1});
@@ -298,6 +318,7 @@ test('commits all station replacements together, with rollback and persisted rea
     const old=plans.map(plan=>version(plan,10,10,'2026-12-03 00:00:00'));
     const latest=plans.map(plan=>version(plan,20,10,'2026-12-03 00:10:00'));
     const initial=old.map(doc=>[doc.row.slice()]);
+    initial[0][0]=earlierWebsiteCopy(plans[0],old[0].row,'2026-12-02 23:59:59');
     if(fault==='held old version')initial[1][0][plans[1].updated]='2026-12-03 00:11:00';
     let persisted=structuredClone(initial),rows=persisted,readOnly=true,committed=false,index=0,fetches=0;
     const deletes:number[]=[],inserts:number[]=[];
