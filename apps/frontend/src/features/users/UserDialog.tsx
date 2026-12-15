@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { Role, User, UserInput } from '../../lib/account-service';
-import { ShieldCheck, UserRound, X } from 'lucide-react';
+import { ShieldCheck, X } from 'lucide-react';
 import { AdminSelect } from '../../components/AdminSelect';
 import { validateNewEmployeeId } from './employee-id-validation';
 import './user-management-modern.css';
@@ -12,7 +12,11 @@ export function UserDialog({ user, busy, error, onClose, onSave }: Props) {
   const [fullName, setFullName] = useState(user?.full_name ?? '');
   const [role, setRole] = useState<Role>(user?.role ?? 'viewer');
   const [active, setActive] = useState(user?.is_active ?? true);
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
   function changeEmployeeId(next: string) {
     // A 6-digit paste is rejected entirely, never silently truncated to a different ID.
     if (!user && next && validateNewEmployeeId(next)) {
@@ -24,6 +28,7 @@ export function UserDialog({ user, busy, error, onClose, onSave }: Props) {
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     if (!user) {
       const issue = employeeIdError || validateNewEmployeeId(employeeId);
       if (issue) { setEmployeeIdError(issue); return; }
@@ -32,10 +37,16 @@ export function UserDialog({ user, busy, error, onClose, onSave }: Props) {
       onSave({ employee_id: employeeId.trim(), full_name: fullName.trim(), role, is_active: active });
     }
   }
-  return <dialog ref={dialog} className="user-dialog account-dialog" aria-labelledby="dialog-title" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
-    <div className="account-dialog-header"><span className="account-dialog-icon"><UserRound size={22} aria-hidden="true"/></span><div><h2 id="dialog-title">{user ? 'แก้ไขข้อมูลผู้ใช้' : 'เพิ่มผู้ใช้'}</h2><p>กำหนดข้อมูลและสิทธิ์สำหรับบัญชีผู้ใช้งาน</p></div><button type="button" className="account-dialog-close" aria-label="ปิดหน้าต่าง" disabled={busy} onClick={onClose}><X size={20} aria-hidden="true"/></button></div>
-    <form onSubmit={submit}>
-      <div className="account-form-heading">ข้อมูลบัญชี</div>
+  return <dialog ref={dialog} className="user-dialog account-dialog" aria-labelledby="dialog-title"
+    closedby={busy ? 'none' : 'closerequest'}
+    onKeyDown={event => {
+      if (event.key === 'Escape' && event.target instanceof HTMLElement && event.target.closest('.admin-select-root.is-open')) {
+        event.preventDefault(); // AdminSelect handles Escape while its listbox is open.
+      }
+    }}
+    onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+    <div className="account-dialog-header"><div><h2 id="dialog-title">{user ? 'แก้ไขข้อมูลผู้ใช้' : 'เพิ่มผู้ใช้'}</h2><p>กำหนดข้อมูลและสิทธิ์สำหรับบัญชีผู้ใช้งาน</p></div><button type="button" className="account-dialog-close" aria-label="ปิดหน้าต่าง" disabled={busy} onClick={onClose}><X size={20} aria-hidden="true"/></button></div>
+    <form onSubmit={submit} aria-busy={busy}>
       <label htmlFor="user-employee">รหัสพนักงาน</label>
       <input id="user-employee" type="text" inputMode="numeric" autoComplete="off"
        pattern={user ? '[0-9]+' : '[0-9]{1,5}'}
@@ -47,7 +58,7 @@ export function UserDialog({ user, busy, error, onClose, onSave }: Props) {
       {!user && employeeIdError && <p id="user-employee-error" className="account-employee-error" role="alert">{employeeIdError}</p>}
       <label htmlFor="user-name">ชื่อ-นามสกุล</label><input id="user-name" type="text" maxLength={150} required value={fullName} onChange={e => setFullName(e.target.value)} />
       <AdminSelect id="user-role" label="สิทธิ์การใช้งาน (Role)" value={role}
-       options={[{value:'viewer',label:'Viewer · ผู้ดูข้อมูล'},{value:'admin',label:'Admin · ผู้ดูแลระบบ'}]}
+       options={[{value:'viewer',label:'Viewer'},{value:'admin',label:'Admin'}]}
        disabled={busy} onChange={value=>setRole(value as Role)}/>
       <p className="account-role-help"><ShieldCheck size={15} aria-hidden="true"/>{role === 'admin' ? 'Admin: จัดการผู้ใช้และดูข้อมูล' : 'Viewer: เข้าดูข้อมูลตามสิทธิ์'}</p>
       {user && <label className="check-label account-active"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /><span><strong>เปิดใช้งานบัญชี</strong><small>อนุญาตให้ผู้ใช้นี้เข้าสู่ระบบ</small></span></label>}

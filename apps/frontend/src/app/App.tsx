@@ -1,6 +1,6 @@
 import { pageLabels } from '../lib/page-labels';
 import { Activity as ActivityIcon, History, LogOut, Menu, Users, X, ShieldAlert, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FormNotice } from '../features/system-log/FormNotice';
 import { accountService, ApiError, type AccountService, type Session, type User, type UserInput } from '../lib/account-service';
 import { LoginPage } from '../features/auth/LoginPage';
@@ -56,6 +56,9 @@ export function App({ service = accountService }: { service?: AccountService }) 
   const [menuOpen, setMenuOpen] = useState(false);
   const [dashboardOpen, setDashboardOpen] = useState(true);
   const [page, setPage] = useState<SavedPage | 'import-detail'>('live');
+  const [userSaveNotice, setUserSaveNotice] = useState<{ message: string }>();
+  const userNoticeScope = useRef<object | null>(null);
+  const dismissUserSaveNotice = useCallback(() => setUserSaveNotice(undefined), []);
   const [formLogView, setFormLogView] = useState<'forms' | 'pending-forms'>();
   const [importOpen, setImportOpen] = useState(false);
   const [resumeBatch, setResumeBatch] = useState<Batch | undefined>();
@@ -160,6 +163,12 @@ export function App({ service = accountService }: { service?: AccountService }) 
   useEffect(() => { let active = true; service.currentSession().then(value => { if (active) {if(!value && sessionMarker())setExpired(true); establishSession(value);} }).catch(() => { if (active) setError('ไม่สามารถตรวจสอบ session ได้ โปรดลองเข้าสู่ระบบ'); }).finally(() => { if (active) setInitializing(false); }); return () => { active = false; }; }, [service, establishSession]);
   useEffect(() => { if (session?.role === 'admin' && verificationState==='ready') void loadUsers(); }, [session?.role,session?.user_id,verificationState,loadUsers]);
   const identity=session?JSON.stringify([session.user_id,session.role]):null;
+  const canShowUserNotice = page === 'users' && session?.role === 'admin' && verificationState === 'ready';
+  useLayoutEffect(() => {
+    dismissUserSaveNotice();
+    userNoticeScope.current = canShowUserNotice ? {} : null;
+    return () => { userNoticeScope.current = null; };
+  }, [canShowUserNotice, identity, workspaceEpoch, dismissUserSaveNotice]);
   useEffect(() => {
     if (!identity) return;
     const onFocus=()=>{
@@ -197,7 +206,27 @@ export function App({ service = accountService }: { service?: AccountService }) 
     } finally { setBusy(false); }
   }
   async function logout() { loggingOut.current=true; setBusy(true); setError(null); try { await service.logout(); authGeneration.current++; sessionMarker(false); requiredCheck.current=false; if(session)clearPreferences(session.user_id); sessionRef.current=null; setSession(null); setUsers([]); setImportOpen(false); setResumeBatch(undefined); setBatchId(''); setDialog(null); setMenuOpen(false); setPage('live'); if(window.location.hash)history.replaceState(null,'',window.location.pathname+window.location.search); signalSessionChange(); } catch (e) { setError(message(e)); } finally { loggingOut.current=false; setBusy(false); } }
-  async function save(data: UserInput) { if (!dialog) return; setBusy(true); setDialogError(null); try { if (dialog === 'add') await service.createUser(data); else await service.updateUser(dialog.user_id, data); setDialog(null); await loadUsers(); } catch (e) { if (e instanceof ApiError && e.status === 401) { verifyExpiry(); setDialogError('ไม่สามารถบันทึกได้ กรุณาตรวจสอบและลองอีกครั้ง'); } else setDialogError(message(e)); } finally { setBusy(false); } }
+  async function save(data: UserInput) {
+    if (!dialog) return;
+    const scope = userNoticeScope.current;
+    const generation = authGeneration.current;
+    dismissUserSaveNotice();
+    setBusy(true);
+    setDialogError(null);
+    try {
+      if (dialog === 'add') await service.createUser(data);
+      else await service.updateUser(dialog.user_id, data);
+      setDialog(null);
+      if (scope && scope === userNoticeScope.current && generation === authGeneration.current &&
+          sessionRef.current?.role === 'admin' && !loggingOut.current && !requiredCheck.current) {
+        setUserSaveNotice({ message: dialog === 'add' ? 'เพิ่มผู้ใช้สำเร็จ' : 'บันทึกข้อมูลผู้ใช้สำเร็จ' });
+      }
+      await loadUsers();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) { verifyExpiry(); setDialogError('ไม่สามารถบันทึกได้ กรุณาตรวจสอบและลองอีกครั้ง'); }
+      else setDialogError(message(e));
+    } finally { setBusy(false); }
+  }
   if (initializing) return <main className="center-state" role="status">กำลังตรวจสอบ session…</main>;
   if (!session) return <><div inert={expired || undefined}><LoginPage busy={busy} error={error} errorEmployeeId={loginErrorEmployeeId} retryUntil={loginCooldown?.until} retryEmployeeId={loginCooldown?.employeeId} onLogin={login} /></div>{expired && <SessionExpiredModal onContinue={()=>{sessionMarker(false);setExpired(false);requestAnimationFrame(()=>document.getElementById('employee-id')?.focus());}} />}</>;
   return <>{verificationState!=='ready' && <main className="center-state" role="status">{verificationState==='checking' ? 'กำลังตรวจสอบ session…' : <div><p>{verificationState==='denied'?'ไม่สามารถยืนยันสิทธิ์เข้าถึงข้อมูล กรุณาลองอีกครั้ง':'ไม่สามารถตรวจสอบ session ได้ กรุณาตรวจสอบการเชื่อมต่อ'}</p><button className="button primary" type="button" onClick={()=>verifySession('retry')}>ลองอีกครั้ง</button></div>}</main>}<div hidden={verificationState!=='ready'} inert={verificationState!=='ready' || undefined}><div className="app-shell">
@@ -207,7 +236,7 @@ export function App({ service = accountService }: { service?: AccountService }) 
       {error && <p className="error page-error" role="alert">{error}</p>}
       {verificationState==='ready'&&(session.role==='admin' && page==='sync-management' ? <SyncManagementPage key={session.user_id} onExpired={verifyExpiry}
         onOpenFormLog={pending => goPage('system-errors', pending ? 'pending-forms' : 'forms')}/> : session.role==='admin' && page==='system-errors' ? <SystemLogPage key={session.user_id + ':' + (formLogView ?? 'all')}
-        onExpired={verifyExpiry} initialFilters={formLogView ? { category: 'forms', outcome: formLogView === 'pending-forms' ? 'unknown' : undefined } : undefined}/> : session.role==='admin' && page==='import-history' ? <UserImportHistory key={session.user_id} userId={session.user_id} onOpen={goHistory} onBack={()=>goPage('users')} onExpired={verifyExpiry}/> : session.role==='admin' && page==='import-detail' ? <UserImportDetail key={batchId} batchId={batchId} userId={session.user_id} onBack={()=>goHistory()} onContinue={batch=>{setResumeBatch(batch);setImportOpen(true);}} onExpired={verifyExpiry}/> : page==='users' && session.role==='admin' ? <UserManagement key={session.user_id} userId={session.user_id} users={users} loading={loadingUsers} error={usersError} onRefresh={() => { void loadUsers(); }} onAdd={() => {setDialogError(null); setDialog('add');}} onEdit={user => {setDialogError(null); setDialog(user);}} onImport={()=>{setResumeBatch(undefined);setImportOpen(true);}} onHistory={()=>goHistory()} /> : null)}
+        onExpired={verifyExpiry} initialFilters={formLogView ? { category: 'forms', outcome: formLogView === 'pending-forms' ? 'unknown' : undefined } : undefined}/> : session.role==='admin' && page==='import-history' ? <UserImportHistory key={session.user_id} userId={session.user_id} onOpen={goHistory} onBack={()=>goPage('users')} onExpired={verifyExpiry}/> : session.role==='admin' && page==='import-detail' ? <UserImportDetail key={batchId} batchId={batchId} userId={session.user_id} onBack={()=>goHistory()} onContinue={batch=>{setResumeBatch(batch);setImportOpen(true);}} onExpired={verifyExpiry}/> : page==='users' && session.role==='admin' ? <UserManagement key={session.user_id} userId={session.user_id} users={users} loading={loadingUsers} error={usersError} saveNotice={canShowUserNotice ? userSaveNotice : undefined} onDismissSaveNotice={dismissUserSaveNotice} onRefresh={() => { void loadUsers(); }} onAdd={() => {setDialogError(null); setDialog('add');}} onEdit={user => {setDialogError(null); setDialog(user);}} onImport={()=>{setResumeBatch(undefined);setImportOpen(true);}} onHistory={()=>goHistory()} /> : null)}
       {verificationState==='ready'&&<DashboardWorkspace key={identity+':'+workspaceEpoch} page={page}
         userId={session.user_id} onSessionExpired={verifyExpiry} onOpenDetailed={()=>goPage('dashboard')}/>}
     </div>{dialog && <UserDialog key={dialog === 'add' ? 'add' : dialog.user_id} user={dialog === 'add' ? null : dialog} busy={busy} error={dialogError} onClose={() => setDialog(null)} onSave={save} />}{importOpen && session.role==='admin' && <UserImportDialog userId={session.user_id} initialBatch={resumeBatch} onClose={()=>{setImportOpen(false);void loadUsers();}} onHistory={()=>{setImportOpen(false);goHistory();}} onExpired={verifyExpiry}/>}

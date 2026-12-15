@@ -35,8 +35,10 @@ it('keeps six original table columns and exactly one set of row data plus mobile
  expect(html).toContain('00002');
  expect(html).toContain('เพิ่มผู้ใช้หลายคน');
  expect(html).toContain('ประวัติการเพิ่มผู้ใช้');
- expect(html).toContain('01 / ค้นหาบัญชี');
- expect(html).toContain('02 / รายชื่อผู้ใช้งาน');
+ expect(html).toContain('id="user-list-title">รายชื่อผู้ใช้งาน');
+ expect(html).toContain('ค้นหารหัสพนักงานหรือชื่อ');
+ expect(html).not.toContain('01 /');
+ expect(html).not.toContain('02 /');
  expect(html).not.toContain('<select');
 });
 
@@ -58,12 +60,21 @@ it('Role control in add/edit dialog uses Admin Select while preserving saved rol
  const html=renderToStaticMarkup(<UserDialog user={records[1]} busy={false} error={null} onSave={()=>{}} onClose={()=>{}}/>);
  expect(html).toContain('id="user-role"');
  expect(html).toContain('aria-label="สิทธิ์การใช้งาน (Role)"');
- expect(html).toContain('Viewer · ผู้ดูข้อมูล');
+ expect(html).toContain('>Viewer</span>');
+ expect(html).not.toContain('ผู้ดูข้อมูล');
  expect(html).toContain('เปิดใช้งานบัญชี');
  expect(html).toContain('type="checkbox"');
  expect(html).toContain('บันทึก');
  expect(html).not.toContain('<select');
  const create=renderToStaticMarkup(<UserDialog user={null} busy={false} error={null} onSave={()=>{}} onClose={()=>{}}/>);
  expect(create).toContain('สร้างผู้ใช้');
+ expect(create).toContain('>Viewer</span>');
  expect(create).not.toContain('เปิดใช้งานบัญชี');
+});
+
+it('disables implicit dismissal and submit controls while saving',()=>{
+ const html=renderToStaticMarkup(<UserDialog user={null} busy={true} error={null} onSave={()=>{}} onClose={()=>{}}/>);
+ expect(html).toContain('closedby="none"');
+ expect(html).toContain('aria-busy="true"');
+ expect(html).toMatch(/type="submit" disabled="">กำลังบันทึก…/);
 });

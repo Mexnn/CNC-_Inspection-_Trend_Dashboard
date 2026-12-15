@@ -10,13 +10,13 @@ it('renders one restrained account overview strip with all four unchanged counts
  expect((html.match(/class="user-admin-stat user-admin-stat-(?:total|admin|viewer|active)"/g)??[])).toHaveLength(4);
  expect(html).not.toContain('user-overview-card');
  expect(html).not.toContain('user-overview-icon');
- expect(html).toContain('สรุปจากรายชื่อผู้ใช้ในระบบ');
+ expect(html).not.toContain('สรุปจากรายชื่อผู้ใช้ในระบบ');
  expect(html).toContain('<dt>ผู้ใช้ทั้งหมด</dt><dd><strong>2</strong>');
- expect(html).toContain('<dt>ผู้ดูแลระบบ</dt><dd><strong>1</strong>');
- expect(html).toContain('<dt>ผู้ดูข้อมูล</dt><dd><strong>1</strong>');
+ expect(html).toContain('<dt>Admin</dt><dd><strong>1</strong>');
+ expect(html).toContain('<dt>Viewer</dt><dd><strong>1</strong>');
  expect(html).toContain('<dt>เปิดใช้งาน</dt><dd><strong>2</strong>');
  expect(html).toContain('user-admin-stat-active');
- expect(html).toContain('user-admin-stat-helper');
+ expect(html).not.toContain('user-admin-stat-helper');
  expect(html).toContain('รายชื่อผู้ใช้งาน');
  expect(html).toContain('2');
 });
@@ -44,6 +44,22 @@ it('renders a refresh action and the first 15 accounts plus direct page picker f
  const loading=renderToStaticMarkup(<UserManagement users={users} loading={true} error={null} onRefresh={()=>{}} onAdd={()=>{}} onEdit={()=>{}} />);
  expect(loading).toContain('กำลังรีเฟรช…');
  expect(loading).toMatch(/disabled=""[^>]*aria-label="รีเฟรชรายชื่อผู้ใช้"/);
+ expect(loading).toContain('role="status">กำลังโหลดรายชื่อผู้ใช้…');
+ expect(loading).toContain('class="user-admin-skeleton" aria-hidden="true"');
+ expect(loading).not.toContain('<tbody>');
  const short=renderToStaticMarkup(<UserManagement users={users.slice(0,15)} loading={false} error={null} onRefresh={()=>{}} onAdd={()=>{}} onEdit={()=>{}} />);
  expect(short).not.toContain('aria-label="เลือกหน้ารายชื่อผู้ใช้"');
+});
+
+it('keeps a failed refresh separate from confirmed feedback and an empty directory',()=>{
+ const common={users:[],loading:false,onRefresh:()=>{},onAdd:()=>{},onEdit:()=>{}};
+ const empty=renderToStaticMarkup(<UserManagement {...common} error={null}/>);
+ expect(empty).toContain('ยังไม่มีผู้ใช้ในระบบ');
+ expect(empty).not.toContain('user-admin-skeleton');
+ const failed=renderToStaticMarkup(<UserManagement {...common} error="ลองใหม่" saveNotice={{message:'เพิ่มผู้ใช้สำเร็จ'}}/>);
+ expect(failed).toContain('role="alert"');
+ expect(failed).toContain('ลองอีกครั้ง');
+ expect(failed).toContain('เพิ่มผู้ใช้สำเร็จ');
+ expect(failed).not.toContain('user-admin-skeleton');
+ expect(failed).not.toContain('ยังไม่มีผู้ใช้ในระบบ');
 });
