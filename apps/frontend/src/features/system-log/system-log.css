@@ -9,7 +9,7 @@
 .system-log-tabs {
   display: flex; gap: 6px; overflow-x: auto; padding: 4px 4px 10px; border-bottom: 1px solid #e4ebf3;
 }
-.system-log-tabs .button[aria-pressed=true] { background: #1e5279; border-color: #1e5279; color: white; }
+.system-log-tabs .button.secondary[aria-pressed=true] { background: #1e5279; border-color: #1e5279; color: white; }
 .system-log-filters { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; padding: 15px 0 6px; }
 .system-log-filters .system-filter-field { flex: 1 1 145px; min-width: 0; }
 .system-log-filters input {
