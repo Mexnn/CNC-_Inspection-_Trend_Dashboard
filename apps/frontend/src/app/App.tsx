@@ -208,7 +208,7 @@ export function App({ service = accountService }: { service?: AccountService }) 
     } catch (e) {
       setError(message(e));
       setLoginErrorEmployeeId(id);
-      if (e instanceof ApiError && e.status === 429 && e.retryAfterSeconds)
+      if (e instanceof ApiError && e.status === 429 && e.code === 'LOGIN_COOLDOWN' && e.retryAfterSeconds)
         setLoginCooldown({ employeeId: id, until: Date.now() + e.retryAfterSeconds * 1000 });
     } finally { setBusy(false); }
   }

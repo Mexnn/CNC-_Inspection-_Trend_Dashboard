@@ -7,8 +7,14 @@ export class DashboardError extends Error {
  constructor(public readonly status:number, public readonly code:string, public readonly requestId:string | null, message:string) { super(message); }
 }
 export function createDashboardService(fetcher:typeof fetch=fetch) {
+ const retryAt = new Map<string, number>();
  async function get<T extends object>(endpoint:string, query:Record<string,string>, signal:AbortSignal):Promise<T> {
   const params=new URLSearchParams(query); const url=`/api/v1/dashboard/${endpoint}${params.size ? `?${params}` : ''}`;
+  const retryKey=JSON.stringify([accountService.sessionEpoch?.(),url]);
+  if(signal.aborted) throw signal.reason;
+  if((retryAt.get(retryKey) ?? 0)>Date.now())
+   throw new DashboardError(429,'DASHBOARD_BUSY',null,'ระบบกำลังอ่านข้อมูลจำนวนมาก กรุณาลองใหม่');
+  retryAt.delete(retryKey);
   async function send() { return fetcher(url,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(10_000)])}); }
   let response=await send();
   if(response.status===401) {
@@ -22,6 +28,11 @@ export function createDashboardService(fetcher:typeof fetch=fetch) {
   if(!response.ok) {
    const body: {error?:{code?:string;message_th?:string};request_id?:string} = await response.json().catch(()=>({}));
    if(response.status===401) throw new ApiError(401,'UNAUTHENTICATED');
+   if(response.status===429 && body.error?.code==='DASHBOARD_BUSY' && !signal.aborted) {
+    const seconds=Math.min(60,Math.max(1,Number(response.headers.get('Retry-After'))||2));
+    if(retryAt.size>=128)retryAt.delete(retryAt.keys().next().value!);
+    retryAt.set(retryKey,Date.now()+seconds*1000);
+   }
    if(response.status>=500&&body.error?.code!=='DASHBOARD_DATA_UNAVAILABLE') reportClientError('CLIENT_API_FAILURE','dashboard');
    throw new DashboardError(response.status,body.error?.code ?? 'UNKNOWN',body.request_id ?? null,body.error?.message_th ?? 'ไม่สามารถโหลดข้อมูลได้ กรุณาลองอีกครั้ง');
   }

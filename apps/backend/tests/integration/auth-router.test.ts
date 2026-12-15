@@ -226,3 +226,34 @@ it('exposes only non-secret time metadata on authenticated refresh and me withou
     await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
   }
 });
+it('rejects shutdown admission as busy without authentication or cookies', async () => {
+  const burstSignals: unknown[] = [];
+  const store: AuthStore = {
+    login: async () => assert.fail(),
+    refresh: async () => null,
+    logout: async () => {},
+    lookup: async () => null,
+  };
+  const app = express();
+  app.use(express.json());
+  app.locals.systemIncidentWriter = async (incident: unknown) => { burstSignals.push(incident); return true; };
+  app.use(authRouter({ origin: 'http://localhost:5173', csrfSecret: 'b'.repeat(64), secure: false, accessSecret: 'a'.repeat(64), issuer: 'issuer', audience: 'audience' }, store, AbortSignal.abort()));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const headers = { 'content-type': 'application/json', origin: 'http://localhost:5173' };
+    const body = JSON.stringify({ employee_id: '00001', password: 'wrong' });
+    assert.equal((await fetch(`${base}/api/v1/auth/login`, { method: 'POST', headers, body })).status, 403);
+    const csrf = await fetch(`${base}/api/v1/auth/csrf`);
+    const token = (await csrf.json() as { csrfToken: string }).csrfToken;
+    const cookie = csrf.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(cookie);
+    const result = await fetch(`${base}/api/v1/auth/login`, { method:'POST', headers:{...headers,cookie,'x-csrf-token':token}, body });
+    assert.equal(result.status,429);
+    assert.equal(result.headers.get('retry-after'),'2');
+    assert.equal(result.headers.get('set-cookie'),null);
+    assert.equal(((await result.json()) as {error:{code:string}}).error.code,'LOGIN_BUSY');
+    assert.equal(burstSignals.length,0);
+  } finally {server.close();}
+});

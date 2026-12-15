@@ -1,3 +1,4 @@
+import { Admission, readContext } from '../modules/admission.js';
 import type {ReadDatabase} from '../modules/dashboard/contracts.js';
 import {registry} from '../modules/dashboard/point-registry.js';
 
@@ -12,11 +13,25 @@ type RunTransaction=<T>(work:(tx:Transaction)=>Promise<T>,options:{maxWait:numbe
  * Dashboard builders, never from a public arbitrary-SQL endpoint.
  */
 export function createWebsiteDashboardReadDatabase(run:RunTransaction):ReadDatabase{
-  const query=<T extends object>(sql:string,values:unknown[]):Promise<T[]>=>run(async tx=>{
-    await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
-    await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '6500ms'");
-    return tx.$queryRawUnsafe<T[]>(sql,...values);
-  },{maxWait:1_000,timeout:7_500});
+  const transactions = new Admission(2, 32, 2, 12);
+  const query=<T extends object>(sql:string,values:unknown[]):Promise<T[]>=>{
+    const context = readContext.getStore();
+    const execute = async () => {
+      const started = performance.now();
+      try {
+        return await run(async tx=>{
+          await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+          await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '6500ms'");
+          return tx.$queryRawUnsafe<T[]>(sql,...values);
+        },{maxWait:1_000,timeout:7_500});
+      } finally {
+        // Charge queue time across sequential reads, excluding execution time.
+        if (context) context.deadline = Math.min(context.deadline + performance.now() - started, context.end ?? context.deadline);
+      }
+    };
+    // System Log uses the same adapter outside the Dashboard request context.
+    return context ? transactions.run(context.key,context.signal,context.deadline,execute) : execute();
+  };
   return {query,queryLive:query};
 }
 

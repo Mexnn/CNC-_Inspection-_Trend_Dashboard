@@ -1,3 +1,4 @@
+import { Admission } from '../admission.js';
 import { createHmac } from 'node:crypto';
 
 const MAX_FAILURES = 50;
@@ -13,22 +14,16 @@ export type LoginAttempt<T> =
 
 /**
  * Account-scoped, process-local Login cooldown. HMAC keys avoid retaining raw employee IDs.
- * The promise queue serializes attempts for each account, including concurrent requests.
+ * Bounded admission serializes attempts for each account, including concurrent requests.
  * Multi-instance persistence is intentionally not implied by this implementation.
  */
-export function createLoginCooldown(secret: string, now: () => number = Date.now) {
+export function createLoginCooldown(secret: string, now: () => number = Date.now, admission = new Admission(4, 52, 1, 4)) {
   const failures = new Map<string, Failure>();
-  const queues = new Map<string, Promise<void>>();
   const keyFor = (employeeId: string) => createHmac('sha256', secret).update(employeeId).digest('hex');
 
-  async function attempt<T>(employeeId: string, authenticate: () => Promise<T | null>): Promise<LoginAttempt<T>> {
+  async function attempt<T>(employeeId: string, authenticate: () => Promise<T | null>, signal = new AbortController().signal): Promise<LoginAttempt<T>> {
     const key = keyFor(employeeId);
-    const predecessor = queues.get(key);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    queues.set(key, gate);
-    if (predecessor) await predecessor;
-    try {
+    return admission.run<LoginAttempt<T>>(key, signal, performance.now() + 5500, async () => {
       const start = now();
       let previous = failures.get(key);
       if (previous && previous.blockedUntil > start) {
@@ -64,10 +59,7 @@ export function createLoginCooldown(secret: string, now: () => number = Date.now
       }
       failures.set(key, { count, firstAt: previous?.firstAt ?? time, blockedUntil: 0 });
       return { kind: 'invalid' };
-    } finally {
-      release();
-      if (queues.get(key) === gate) queues.delete(key);
-    }
+    });
   }
   return { attempt };
 }

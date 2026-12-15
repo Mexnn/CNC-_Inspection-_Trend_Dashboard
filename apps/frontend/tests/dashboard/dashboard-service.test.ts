@@ -63,3 +63,19 @@ it('passes verified CENTER freshness metadata only to CENTER views',async()=>{
  expect((await service.live('arm',signal)).center_source).toBeUndefined();
  expect((await service.live('center',signal)).center_source).toBeUndefined();
 });
+
+it('backs off only the busy selection without refreshing auth',async()=>{
+ const fetcher=vi.fn().mockImplementation(async()=>new Response(JSON.stringify({error:{code:'DASHBOARD_BUSY'}}),
+  {status:429,headers:{'Retry-After':'2'}}));
+ const service=createDashboardService(fetcher);
+ const signal=new AbortController().signal;
+ vi.useFakeTimers();
+ try {
+  for(const section of ['center','center','arm'] as const)
+   await expect(service.models(section,'2026-10-27',signal)).rejects.toMatchObject({code:'DASHBOARD_BUSY'});
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  vi.advanceTimersByTime(2000);
+  await expect(service.models('center','2026-10-27',signal)).rejects.toMatchObject({status:429});
+  expect(fetcher).toHaveBeenCalledTimes(3);
+ } finally {vi.useRealTimers();}
+});

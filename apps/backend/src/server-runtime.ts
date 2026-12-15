@@ -90,7 +90,8 @@ async function main(env:Record<string,string|undefined>,config:RuntimeConfig,bui
   const formNotices = createFormMonitorStore(db);
   const log = createSystemLogRepository(createLogDatabase(dashboardDatabase), () => syncWorker.snapshot(), archive.status,
     () => syncWorker.formMonitorStatus());
-  const app = createApp([userImportRouter(config, auth.lookup, imports), syncManagementRouter(config, auth.lookup, syncWorker), authRouter(config, auth), usersRouter(config, users), dashboardRouter(config, auth.lookup, dashboardDatabase, createWebsiteDashboardReadiness(dashboardDatabase)), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, systemHealth), systemLogRouter(config, auth.lookup, log, formNotices), formNoticeRouter(config, auth.lookup, formNotices), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, publicOrigin: config.origin, trustedProxyIps: config.trustedProxyIps, builtWebRoot: builtWebRoot });
+  const admissionStop = new AbortController();
+  const app = createApp([userImportRouter(config, auth.lookup, imports), syncManagementRouter(config, auth.lookup, syncWorker), authRouter(config, auth, admissionStop.signal), usersRouter(config, users), dashboardRouter(config, auth.lookup, dashboardDatabase, createWebsiteDashboardReadiness(dashboardDatabase), undefined, admissionStop.signal), userImportTemplateRouter(config, auth.lookup), systemErrorsRouter(config, auth.lookup, systemHealth), systemLogRouter(config, auth.lookup, log, formNotices), formNoticeRouter(config, auth.lookup, formNotices), clientTelemetryRouter(config, auth.lookup, incidentWriter)], { allowHttpProduction: config.allowHttpProduction, autoPublicOrigin: config.autoPublicOrigin, publicOrigin: config.origin, trustedProxyIps: config.trustedProxyIps, builtWebRoot: builtWebRoot });
   app.locals.systemIncidentWriter = incidentWriter;
   const healthId = randomUUID();
   app.locals.launchHealthId = (request: Parameters<typeof resolvePublicRequest>[0]) => {
@@ -125,6 +126,7 @@ async function main(env:Record<string,string|undefined>,config:RuntimeConfig,bui
   const shutdown = () => {
     if(stopped)return stopped;
     stopping=true;
+    admissionStop.abort();
     stopIncidentRecovery();
     const listening = new Promise<boolean>(resolve => server.close(error => resolve(!error)));
     stopped = Promise.allSettled([listening, syncWorker.stop(), worker?.stop()]).then(async results => {

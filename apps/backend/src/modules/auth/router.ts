@@ -1,3 +1,4 @@
+import { Busy, clientSignal } from '../admission.js';
 import { Router, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { loginSchema } from '../users/validation.js';
@@ -44,7 +45,7 @@ function clearCookies(request: Request, response: Response, config: AuthConfig) 
   response.clearCookie('csrf_nonce', { ...common, path: '/api/v1' });
 }
 
-export function authRouter(config: AuthConfig, store: AuthStore) {
+export function authRouter(config: AuthConfig, store: AuthStore, shutdown = new AbortController().signal) {
   const router = Router();
   const failureMonitor = createLoginFailureMonitor(config.csrfSecret);
   const loginCooldown = createLoginCooldown(config.csrfSecret);
@@ -63,7 +64,17 @@ export function authRouter(config: AuthConfig, store: AuthStore) {
   router.post('/api/v1/auth/login', async (request, response) => {
     const data = loginSchema.safeParse(request.body);
     if (!data.success) { response.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'Invalid request' } }); return; }
-    const result = await loginCooldown.attempt(data.data.employee_id, () => store.login(data.data.employee_id, data.data.password));
+    const client = clientSignal(response);
+    const result = await loginCooldown.attempt(data.data.employee_id, () => store.login(data.data.employee_id, data.data.password),
+      AbortSignal.any([client, shutdown])).catch((error: unknown) => {
+        if (!(error instanceof Busy)) throw error;
+        return null;
+      });
+    if (!result) {
+      if (!client.aborted) response.set('Retry-After', '2').status(429).json({ error: { code: 'LOGIN_BUSY', message: 'Try again shortly' } });
+      return;
+    }
+    if (client.aborted && result.kind !== 'invalid') return;
     if (result.kind === 'cooldown') {
       response.set('Retry-After', String(result.retryAfterSeconds));
       response.status(429).json({ error: { code: 'LOGIN_COOLDOWN', message: 'Try again later' } });
@@ -79,7 +90,7 @@ export function authRouter(config: AuthConfig, store: AuthStore) {
           }).catch(() => { process.stderr.write('{"event":"LOGIN_FAILURE_BURST_LOG_FAILED"}\n'); });
         } else process.stderr.write('{"event":"LOGIN_FAILURE_BURST"}\n');
       }
-      response.status(401).json({ error: { code: 'INVALID_CREDENTIALS', message: 'Invalid credentials' } }); return;
+      if (!client.aborted) response.status(401).json({ error: { code: 'INVALID_CREDENTIALS', message: 'Invalid credentials' } }); return;
     }
     const timing = setCookies(request, response, result.session, config);
     response.json({ user: publicUser(result.session.user), ...timing });

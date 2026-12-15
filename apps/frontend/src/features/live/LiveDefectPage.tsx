@@ -308,6 +308,7 @@ export function LiveDefectPage({ onSessionExpired, onOpenDetailed = () => {}, us
           controller.abort();onSessionExpired();return;
         }
         const message=caught instanceof LiveRequestTimeoutError?'โหลดข้อมูลเกินเวลา 8 วินาที':
+          caught instanceof DashboardError && caught.code==='DASHBOARD_BUSY'?caught.message:
           caught instanceof DashboardError?'โหลดไม่สำเร็จ ('+caught.code+(caught.requestId?' · '+caught.requestId:'')+')':
           'เชื่อมต่อข้อมูลไม่สำเร็จ';
         setErrors(previous=>({...previous,[section]:message}));

@@ -116,3 +116,45 @@ it('reports unavailable Website schema without attempting a Dashboard query', as
   await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
  }
 });
+
+it('isolates concurrent session, filter, role and checkpoint changes while keeping request IDs',async()=>{
+ const config={accessSecret:'a'.repeat(64),issuer:'test',audience:'test'};
+ let release!:()=>void;
+ const held=new Promise<void>(done=>{release=done;});
+ let checks=0, queries=0, lookups=0;
+ let role:'viewer'|'admin'='viewer';
+ let version:string|null='a';
+ const router=dashboardRouter(config,async userId=>{
+  lookups++;
+  return {userId,employeeId:'1',fullName:'Test',role,isActive:true};
+ },{query:async()=>{queries++;await held;return [];}},async()=>{},async()=>{
+  checks++;
+  return version===null?{status:'stale',version:null,last_confirmed_at:null}:
+   {status:'confirmed',version,last_confirmed_at:'fixture'};
+ });
+ const server=createApp([router]).listen(0,'127.0.0.1');
+ await once(server,'listening');
+ try{
+  const base='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/api/v1/dashboard/models?section=center&date=2026-10-';
+  const jobs:Promise<Response>[]=[];
+  async function issue(sid='one',day='01',user='1'){
+   const headers={cookie:'access_token='+createAccessToken(user,sid,config)};
+   jobs.push(fetch(base+day,{headers}));
+   for(let i=0;checks<jobs.length&&i<100;i++)await new Promise(done=>setTimeout(done,2));
+   assert.equal(checks,jobs.length);
+  }
+  await issue();await issue();await issue('two');await issue('one','02');await issue('one','01','2');
+  role='admin';await issue();
+  version='b';await issue();
+  version=null;await issue();await issue();
+  release();
+  const ids=new Set<string>();
+  for(const response of await Promise.all(jobs)){
+   assert.equal(response.status,200);
+   ids.add(((await response.json()) as {meta:{request_id:string}}).meta.request_id);
+  }
+  assert.equal(ids.size,9);
+  assert.equal(lookups,9);
+  assert.equal(queries,8);
+ } finally {release();server.close();}
+});

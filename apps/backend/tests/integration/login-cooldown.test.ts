@@ -1,3 +1,4 @@
+import { Admission } from '../../src/modules/admission.js';
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { createLoginCooldown } from '../../src/modules/auth/login-cooldown.js';
@@ -41,7 +42,7 @@ it('resets failure counter after a successful login and after its 15-minute wind
 });
 
 it('serializes concurrent attempts per account and never incorrectly blocks a different account', async () => {
-  const limiter = createLoginCooldown('d'.repeat(64));
+  const limiter = createLoginCooldown('d'.repeat(64), Date.now, new Admission(4, 80, 1, 75));
   let calls = 0;
   const results = await Promise.all(Array.from({ length: 75 }, () => limiter.attempt('00004', async () => {
     calls++;

@@ -1,3 +1,6 @@
+import { Busy, clientSignal, readContext } from '../admission.js';
+import { createReadAdmission } from './read-admission.js';
+import type { AuthenticatedUser } from '../auth/authorization.js';
 import { randomUUID } from 'node:crypto';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
@@ -40,7 +43,9 @@ function dashboardUnavailable(response:Response,path:string){
 }
 
 export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:ReadDatabase,
- verify:()=>Promise<void>=async()=>{},freshness=createDashboardFreshness()){
+ verify:()=>Promise<void>=async()=>{},freshness=createDashboardFreshness(),shutdown=new AbortController().signal){
+ const read=createReadAdmission();
+ const metadata=new Set(['sections','points','boom-availability','distribution-groups']);
  const router=Router(), prefix='/api/v1/dashboard';
  const service=createDashboardService(db);
  const live=createLiveRepository(db);
@@ -60,11 +65,30 @@ export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:Read
    }
    if(!parsed.success){invalid('INVALID_QUERY');return;}
    try{
-    if(ready)await verify();
-    const data=await load(parsed.data);
+    const client=clientSignal(response);
+    const signal=AbortSignal.any([client,shutdown]);
+    const user=response.locals.user as AuthenticatedUser;
+    const session=response.locals.sessionId as string;
+    const data=!ready ? await load(parsed.data) : await read(user.userId,signal,async()=>{
+     if(metadata.has(name))return null;
+     const state=await freshness();
+     return state.status==='confirmed'
+      ? JSON.stringify([user.userId,session,user.role,name,parsed.data,state.version]) : null;
+    },async()=>{
+     // Readiness is shared across sessions. Its transaction belongs to the server.
+     await readContext.run({key:'readiness',signal:shutdown,deadline:performance.now()+1400},verify);
+     if(readContext.getStore()?.signal.aborted)throw new Busy();
+     return load(parsed.data);
+    });
+    if(client.aborted)return;
     if(data===undefined){invalid('INVALID_POINT');return;}
     response.json({data,meta:{request_id:requestId}});
-   }catch{
+   }catch(error){
+    if(response.destroyed)return;
+    if(error instanceof Busy){
+     response.set('Retry-After','2').status(429).json({error:{code:'DASHBOARD_BUSY',message_th:'ระบบกำลังอ่านข้อมูลจำนวนมาก กรุณาลองใหม่'},request_id:requestId});
+     return;
+    }
     dashboardUnavailable(response,prefix+'/'+name);
    }
   });
