@@ -56,7 +56,7 @@ function Stage({ kind, title, stage, state, interrupted }: {
       {state === 'COMPLETE' && stage.success && <> · ยืนยันผลแล้ว {time(stage.success)}</>}
     </p>}
     {heldRows.length > 0 && <>
-      <p className="sync-draining">{stage?.error === 'SYNC2_UNRESOLVED_DESTINATION_ROWS'
+      <p className="sync-draining">{state==='PARTIAL'?'บันทึกรายการที่ยืนยันได้แล้ว และพักเฉพาะกลุ่มเอกสารที่ยังตรวจสอบไม่ได้':stage?.error === 'SYNC2_UNRESOLVED_DESTINATION_ROWS'
         ? 'มีใบที่ระบบยังยืนยันไม่ได้ จึงหยุดการบันทึกข้อมูลของขั้นนี้'
         : 'ระบบระงับการเปลี่ยนแปลงรายการที่เกี่ยวข้อง'}</p>
       <ul>{heldRows.map(row => <li key={row.station}>
@@ -73,6 +73,10 @@ function Stage({ kind, title, stage, state, interrupted }: {
           ? null : rows.reduce((total, row) => total + (row[key] ?? 0), 0))}</td>)}</tr></tfoot>
       </table>
     </div>
+      {rows.filter(row=>row.deleteIneligible>0).map(row=><p key={row.station} className="muted">
+        {row.station} · ถอนสำเนา {value(row.deleteIneligible)} ใบ
+        {row.removedReasons && <> · ยืนยันการลบจากโรงงาน {value((row.removedReasons.SOURCE_DELETED??0)+(row.removedReasons.SOURCE_ABSENT??0))} ใบ</>}
+      </p>)}
       <p id={descriptionId} className="muted">นับเป็นเอกสารและอาจรวมหลายเวอร์ชันของรถคันเดียว · ข้อมูลต้นทางอาจมากกว่าข้อมูลปลายทางตามเงื่อนไขการนำเข้า</p>
     </>}
   </section>;

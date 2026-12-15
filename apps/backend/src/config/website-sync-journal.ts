@@ -12,7 +12,7 @@ export function openSyncCommitJournal(config:DatabaseConfig,path=websiteSyncPend
   const target=createHash('sha256').update(JSON.stringify([config.host,config.port,config.database,config.login])).digest('hex');
   const clear=()=>unlinkSync(path);
   return {
-    async reconcile(query:Query){
+    async reconcile(query:Query,checkpoint?:string){
       let value:string;
       try{value=readFileSync(path,'utf8');}
       catch(error){
@@ -24,6 +24,12 @@ export function openSyncCommitJournal(config:DatabaseConfig,path=websiteSyncPend
         typeof prior.runId!=='string'||!/^[a-f0-9-]{36}$/.test(prior.runId))throw Error('PRIOR_COMMIT_UNRESOLVED');
       const {rows:[row]}=await query('SELECT pg_catalog.txid_status($1::bigint) AS status',[prior.id]);
       if(row?.status!=='committed'&&row?.status!=='aborted')throw Error('PRIOR_COMMIT_UNRESOLVED');
+      // A committed transaction may have crashed before checkpoint publication.
+      // Never expose the previous generation when the pending marker disappears.
+      if(checkpoint&&row.status==='committed'){
+        try{unlinkSync(checkpoint);}
+        catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
+      }
       clear();
       return row.status;
     },

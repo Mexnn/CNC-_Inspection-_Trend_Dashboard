@@ -13,7 +13,7 @@ const at = z.iso.datetime();
 const actor = z.string().refine(value => /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n);
 const counters = syncStationSchema.pick({
   station: true, scanned: true, persisted: true, insert: true, update: true, skip: true, held: true,
-});
+}).extend({ deleteIneligible: z.number().int().nonnegative().optional() });
 const archiveStage = syncStageSchema.pick({ error: true }).extend({ stations: z.array(counters).max(3) });
 const runDetails = z.strictObject({
   trigger: z.enum(['AUTO', 'MANUAL']), actor: actor.nullable(), startedAt: at, endedAt: at,
@@ -51,7 +51,9 @@ export function persistedSyncEvents(state: SyncSettings) {
   let skipped = 0;
   for (const run of state.runs) {
     if (run.outcome === 'RUNNING') continue;
-    const stage = (value: SyncRun['sync1']) => value && archiveStage.parse(value);
+    const stage = (value: SyncRun['sync1']) => value && archiveStage.parse({
+      ...value, stations: value.stations.map(row => row.removedReasons ? row : { ...row, deleteIneligible: undefined }),
+    });
     const parsed = durableEvent.safeParse({
       id: run.id.toLowerCase(), action: 'SYNC_RUN_ARCHIVED', occurredAt: run.endedAt,
       details: {

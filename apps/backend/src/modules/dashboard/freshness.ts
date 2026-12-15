@@ -13,6 +13,8 @@ const defaults={
 };
 const stations=z.enum(['CENTER','ARM','BOOM']);
 const checkpoint=z.object({
+ outcome:z.literal('PARTIAL').optional(),
+ digest:z.string().regex(/^[a-f0-9]{64}(?:[.][a-f0-9]{64}){2}$/).optional(),
  runId:z.uuid(),
  persistedAt:z.iso.datetime(),
  source:z.object({sha256:z.string().regex(/^[a-f0-9]{64}$/),isolation:z.literal('repeatable read'),startedAt:z.string().min(1)}),
@@ -20,6 +22,7 @@ const checkpoint=z.object({
 });
 type Freshness =
  | {status:'confirmed';version:string;last_confirmed_at:string}
+ | {status:'partial'|'outdated';version:string;last_confirmed_at:string|null}
  | {status:'stale'|'unavailable';version:null;last_confirmed_at:null};
 
 async function notPresent(path:string){
@@ -47,21 +50,29 @@ export function createDashboardFreshness(paths=defaults){
    const settings=openSyncSettings(paths.settings);
    const state=settings.read();
    if(settings.diagnostic())return unavailable;
-   // An existing confirmed checkpoint can still serve until the first successful direct run.
-   const stageFor=(run:typeof state.runs[number])=>state.directSuccess?run.direct:run.sync2;
-   const completed=state.runs.find(run=>run.outcome==='COMPLETE'&&run.phase==='DONE'&&
-    stageFor(run)?.status==='COMPLETE'&&stageFor(run)?.success===(state.directSuccess??state.sync2Success));
-   const stage=completed&&stageFor(completed);
-   if(!completed||!stage?.success)return unavailable;
    const saved=await readCheckpoint(paths.checkpoint);
-   const persisted=Date.parse(saved.persistedAt), finished=Date.parse(stage.success);
-   // Direct checkpoints share the run ID. Older ones share only the stage window and counts.
-   if((state.directSuccess&&saved.runId!==completed.id)||persisted<Date.parse(stage.attempt)||persisted>finished||
+   const partial=saved.outcome==='PARTIAL';
+   const full=state.directSuccess??state.sync2Success;
+   const direct=state.runs.find(run=>run.phase==='DONE'&&
+    (run.direct?.status==='COMPLETE'||run.direct?.status==='PARTIAL'));
+   const completed=direct??state.runs.find(run=>run.outcome==='COMPLETE'&&run.phase==='DONE'&&
+    run.sync2?.status==='COMPLETE'&&run.sync2.success===full);
+   const stage=direct?direct.direct:completed?.sync2;
+   if(!completed||!stage)return unavailable;
+   if(completed.outcome!==(partial?'PARTIAL':'COMPLETE')||stage.status!==completed.outcome||
+      (partial?(!saved.digest||stage.success!==null||!stage.stations.some(item=>item.held)):
+        (!stage.success||stage.success!==full)))return stale;
+   const finished=partial?completed.endedAt:stage.success;
+   const persisted=Date.parse(saved.persistedAt);
+   if(!finished||(direct&&saved.runId!==completed.id)||persisted<Date.parse(stage.attempt)||persisted>Date.parse(finished)||
       new Set(saved.stations.map(item=>item.station)).size!==3||stage.stations.length!==3||
       !saved.stations.every(item=>stage.stations.some(station=>station.station===item.station&&station.persisted===item.rows))||
       !await journalsClear())return stale;
-   return {status:'confirmed',version:createHash('sha256').update(saved.runId+'|'+stage.success).digest('hex'),
-    last_confirmed_at:stage.success};
+   const outdated=state.runs.slice(0,state.runs.indexOf(completed)).some(run=>run.direct!==undefined&&
+    (run.outcome==='FAILED'||run.outcome==='INTERRUPTED'));
+   const version=createHash('sha256').update(partial?'partial|'+saved.digest:saved.runId+'|'+stage.success).digest('hex');
+   if(outdated||partial)return {status:outdated?'outdated':'partial',version,last_confirmed_at:full};
+   return {status:'confirmed',version,last_confirmed_at:finished};
   }catch{return unavailable;}
  }
  return ()=>{

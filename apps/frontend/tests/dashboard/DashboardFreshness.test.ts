@@ -50,3 +50,15 @@ it('discards a timed-out or hidden response and polls only one active request wh
  expect(publish.mock.lastCall?.[0]).toMatchObject({status:'confirmed',generation:1});
  poll.stop();
 });
+
+it('refreshes once per partial data change and again on full publication',async()=>{
+ vi.useFakeTimers();
+ const partial={version:'two',last_confirmed_at:confirmed('one').last_confirmed_at,status:'partial'} as const;
+ const read=vi.fn<()=>Promise<DashboardFreshness>>().mockResolvedValueOnce(confirmed('one'))
+  .mockResolvedValueOnce(partial).mockResolvedValueOnce(partial).mockResolvedValue(confirmed('three'));
+ const publish=vi.fn();
+ const poll=startDashboardFreshnessPolling({read,publish,visible:()=>true,sessionExpired:()=>false,intervalMs:100});
+ await vi.advanceTimersByTimeAsync(300);
+ expect(publish.mock.calls.map(([value])=>value.generation)).toEqual([0,1,1,2]);
+ poll.stop();
+});

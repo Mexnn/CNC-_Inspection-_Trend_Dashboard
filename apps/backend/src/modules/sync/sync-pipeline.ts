@@ -13,7 +13,7 @@ export function startCoordinatedSyncSchedulers(options: {
   enabled: boolean; schedule: { intervalMs: number }; scheduleAutomatic?: boolean; settings: ReturnType<typeof openSyncSettings>;
   acquire(): Promise<SyncPipelineLease>; recover?(): Promise<void>;
   publish(): void; clock?: Clock;
-  direct(runId: string): Promise<SyncStage>;
+  direct(runId: string, verify:()=>Promise<void>): Promise<SyncStage>;
 }) {
   const { settings, schedule } = options;
   const clock = options.clock ?? systemClock;
@@ -70,10 +70,10 @@ export function startCoordinatedSyncSchedulers(options: {
         await lease.verify();
       }
       if (stopped) { done(run, 'INTERRUPTED', 'SYNC_SHUTDOWN'); return; }
-      const direct=await options.direct(run.id);
+      const direct=await options.direct(run.id,()=>lease.verify());
       run={...run,direct};
-      done(run,direct.status==='COMPLETE'?'COMPLETE':direct.status==='BUSY'?'BUSY':'FAILED',
-        direct.status==='COMPLETE'?null:direct.error??'DIRECT_SYNC_UNCONFIRMED');
+      done(run,direct.status==='COMPLETE'||direct.status==='PARTIAL'?direct.status:direct.status==='BUSY'?'BUSY':'FAILED',
+        direct.status==='COMPLETE'||direct.status==='PARTIAL'?null:direct.error??'DIRECT_SYNC_UNCONFIRMED');
     } catch (error) {
       if (!storageFailed && !ownerLost) {
         try { done(run, 'FAILED', maskedSyncError(error)); }
@@ -126,7 +126,7 @@ export function startCoordinatedSyncSchedulers(options: {
         ? { ...run, outcome: 'INTERRUPTED', phase: 'DONE', endedAt: now(), error: 'SYNC_WORKER_INTERRUPTED' } : run) });
     } catch { /* Storage failure disables work and is exposed in status. */ }
   }
-  const lastDirect = current().runs.find(run => run.direct?.status === 'COMPLETE');
+  const lastDirect = current().runs.find(run => run.direct?.status === 'COMPLETE' || run.direct?.status === 'PARTIAL');
   arm(Math.max(clock.now(), lastDirect ? Date.parse(lastDirect.startedAt) + schedule.intervalMs : 0));
   function status() {
     const state = current();
@@ -139,7 +139,7 @@ export function startCoordinatedSyncSchedulers(options: {
       nextDue: nextDue === null ? null : new Date(nextDue).toISOString(),
       diagnostic: ownerLost ? 'SYNC_WORKER_OWNER_LOST' : storageFailed ? 'SYNC_STATE_WRITE_FAILED' : settings.diagnostic(),
       effective: storageFailed || ownerLost ? 'UNAVAILABLE' as const : busy ? 'RUNNING' as const
-        : !wantsAuto() ? 'OFF' as const : latest && latest.outcome !== 'COMPLETE' ? 'FAILED' as const : 'IDLE' as const,
+        : !wantsAuto() ? 'OFF' as const : latest?.outcome === 'PARTIAL' ? 'PARTIAL' as const : latest && latest.outcome !== 'COMPLETE' ? 'FAILED' as const : 'IDLE' as const,
       schedule };
   }
   function viewRun(run: SyncRun): SyncRun {

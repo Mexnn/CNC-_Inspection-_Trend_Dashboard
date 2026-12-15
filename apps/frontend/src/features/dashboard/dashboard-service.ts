@@ -68,6 +68,8 @@ export function createDashboardService(fetcher:typeof fetch=fetch) {
  return {
   freshness:async(signal:AbortSignal)=>{
    const data=await get<DashboardFreshness>('freshness',{},signal);
+   if((data?.status==='partial'||data?.status==='outdated')&&typeof data.version==='string'&&/^[a-f0-9]{64}$/.test(data.version)&&
+      (data.last_confirmed_at===null||typeof data.last_confirmed_at==='string'&&Number.isFinite(Date.parse(data.last_confirmed_at))))return data;
    if(data?.status==='confirmed'&&typeof data.version==='string'&&/^[a-f0-9]{64}$/.test(data.version)&&
       typeof data.last_confirmed_at==='string'&&Number.isFinite(Date.parse(data.last_confirmed_at)))return data;
    if((data?.status==='stale'||data?.status==='unavailable')&&data.version===null&&data.last_confirmed_at===null)return data;

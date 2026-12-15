@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {existsSync,mkdtempSync,rmSync} from 'node:fs';
+import {writeFileSync,existsSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -8,6 +8,7 @@ import { syntheticWebsiteSyncPlan } from '../harness/sync-evidence-fixture.js';
 import {compareStation,stationReport,syncWebsiteStations} from '../../src/config/website-sync.js';
 import {selectWebsiteLineage,type FactoryWebsiteSource,type WebsiteSqlClient} from '../../src/config/website-sync-source.js';
 import {columnsSql,entrySql,keySql} from '../../src/config/station-schema.js';
+import {openSyncCommitJournal} from '../../src/config/website-sync-journal.js';
 import {probeSql} from '../../src/config/database-probe.js';
 import {websiteVerificationIdentitySQL} from '../../src/config/website-connection-verification.js';
 import type {LosslessRow} from '../../src/config/factory-latest-read.js';
@@ -189,9 +190,9 @@ test('uses each actual source ID once, keeps lineage reasons separate, and prese
   previous[plan.updated]='2026-12-03 00:15:00';
   const comparison=compareStation(plan,new Map(decisions.map(d=>[d.id,d])),new Map([[old.id,old.row],[current.id,previous],
     [1000,completeRow(plan)]]),summary);
-  assert.deepEqual(comparison.removed,[987]);
-  assert.equal(summary.held,2);
-  assert.deepEqual(summary.holdReasons,{INELIGIBILITY_UNCERTAIN:1,SOURCE_KEY_MISSING:1});
+  assert.deepEqual(comparison.removed,[123,987]);
+  assert.equal(summary.held,1);
+  assert.deepEqual(summary.holdReasons,{SOURCE_KEY_MISSING:1});
   const tied=[...selectWebsiteLineage(plan,[old,{...current,updated:old.updated}])];
   assert.ok(tied.every(entry=>!entry.selection.eligible&&!entry.selection.removable));
   assert.deepEqual(tied.flatMap(item=>item.selection.reasons),['SOURCE_IDENTITY_OR_TIME_UNRESOLVED','SOURCE_IDENTITY_OR_TIME_UNRESOLVED']);
@@ -237,13 +238,11 @@ test('keeps the old Website row when snapshot lineage, eligibility or destinatio
     ['missing origin',(old,latest)=>{old.original=latest.original=999;}],
     ['different registration',(_,latest)=>{latest.row[plan.registered]=latest.registered='2026-12-02 00:00:00';}],
     ['invalid registration',(old,latest)=>{for(const doc of [old,latest])doc.row[plan.registered]=doc.registered='infinity';}],
-    ['different model',(_,latest)=>{latest.row[plan.model]='another model';}],
-    ['latest serial cleared',(_,latest)=>{latest.row[plan.serial]=' ';}],
-    ['different serial',(_,latest)=>{latest.row[plan.serial]='another serial';}],
+    ['different form',(_,latest)=>{latest.form=200;}],
     ['tied update',(old,latest)=>{latest.row[plan.updated]=latest.updated=old.updated;}],
     ['invalid update',(old)=>{old.row[plan.updated]=old.updated='infinity';}],
     ['unknown old status',(old)=>{old.editStatus='9';}],
-    ['unknown latest status',(_,latest)=>{latest.deleted='1';}],
+    ['unknown latest status',(_,latest)=>{latest.deleted='2';}],
   ];
   for(const [label,mutate] of cases){
     const [old,latest]=create();
@@ -251,7 +250,7 @@ test('keeps the old Website row when snapshot lineage, eligibility or destinatio
     const {changes,summary}=compareLineage(plan,[old,latest],new Map([[old.id,old.row.slice()]]));
     assert.deepEqual(changes.removed,[],label);
     assert.equal(summary.held,1,label);
-    assert.equal(changes.expected.has(old.id),false,label);
+    assert.equal(changes.expected.has(old.id),true,label);
   }
   const [old,latest]=create();
   const missingResult={...latest,row:latest.row.slice()};
@@ -262,8 +261,8 @@ test('keeps the old Website row when snapshot lineage, eligibility or destinatio
   assert.equal(confirmedIneligible.summary.held,0);
   const earlier=earlierWebsiteCopy(plan,old.row,'2026-12-02 00:00:00');
   const withoutEligibleReplacement=compareLineage(plan,[old,missingResult],new Map([[old.id,earlier]]));
-  assert.deepEqual(withoutEligibleReplacement.changes.removed,[]);
-  assert.deepEqual(withoutEligibleReplacement.summary.holdReasons,{SUPERSEDED_DESTINATION_MISMATCH:1});
+  assert.deepEqual(withoutEligibleReplacement.changes.removed,[old.id]);
+  assert.deepEqual(withoutEligibleReplacement.summary.holdReasons,{});
   const separate=[...selectWebsiteLineage(plan,[old]),...selectWebsiteLineage(plan,[{...latest,original:latest.id}])];
   const separateSummary=stationReport(plan);
   const unrelated=compareStation(plan,new Map(separate.map(entry=>[entry.id,entry])),new Map([[old.id,old.row]]),separateSummary);
@@ -303,9 +302,10 @@ test('commits all station replacements together, with rollback and persisted rea
   const identity={expectedDatabaseOwner:'fixture',expectedDatabaseMarker:'fixture'};
   const cases=[
     {fault:'none',error:null},
+    {fault:'lease lost',error:'SYNC2_FAILED'},
     {fault:'incomplete source',error:'DIRECT_FACTORY_SOURCE_INCOMPLETE'},
     {fault:'unverified source',error:'DIRECT_FACTORY_SOURCE_INCOMPLETE'},
-    {fault:'held old version',error:'SYNC2_UNRESOLVED_DESTINATION_ROWS'},
+    {fault:'held old version',error:null},
     {fault:'baseline changed once',error:null},
     {fault:'baseline changed twice',error:'SYNC2_WEBSITE_CHANGED_DURING_FACTORY_READ'},
     {fault:'baseline rollback unconfirmed',error:'SYNC2_WEBSITE_CHANGED_DURING_FACTORY_READ'},
@@ -365,7 +365,10 @@ test('commits all station replacements together, with rollback and persisted rea
       if(text.startsWith('SELECT i.indisprimary'))return result('SELECT',[primaryKey,...plan.indexColumns.map(name=>
         ({primary:false,unique:false,valid:true,columns:[name]}))]);
       if(text.startsWith('SELECT c.oid::text'))return result('SELECT',[{relkind:'r',schema:params[0]}]);
-      if(command==='DECLARE')fetches=0;
+      if(command==='DECLARE'){
+        fetches=0;
+        if(text.startsWith('DECLARE i_reporter_sync2 '))index=plans.findIndex(item=>text.includes('FROM ONLY '+item.relation+' '));
+      }
       if(text.startsWith('FETCH')&&text.endsWith('_protected')){
         const hash=deletes.length===3&&fault==='protected parity'?'2':'1';
         return result('FETCH',fetches++===0?[{hash:hash.repeat(64)}]:[]);
@@ -404,6 +407,7 @@ test('commits all station replacements together, with rollback and persisted rea
       return result(command);
     }};
     const report=await syncWebsiteStations({plans,checkpointPath,journalPath,identity:()=>identity,
+      verify:async()=>{if(fault==='lease lost')throw Error('lost');},
       load:()=>websiteConfig,readSource:async()=>{
         sourceReads++;
         if(fault==='baseline changed twice'||(fault.startsWith('baseline')&&sourceReads===1)){
@@ -423,6 +427,15 @@ test('commits all station replacements together, with rollback and persisted rea
     assert.equal(report.factoryWrites,0,fault);
     assert.equal(existsSync(checkpointPath),error===null,fault);
     assert.equal(existsSync(journalPath),['commit rollback','commit lost','persisted parity'].includes(fault),fault);
+    if(fault==='held old version'){
+      assert.equal(report.status,'PARTIAL');
+      assert.equal(report.succeededAt,null);
+      assert.deepEqual(deletes,[0,2]);
+      assert.deepEqual(inserts,[0,2]);
+      assert.deepEqual(persisted,[[latest[0].row],initial[1],[latest[2].row]]);
+      assert.ok(report.stations.every(row=>row.persistedParity));
+      continue;
+    }
     assert.deepEqual(persisted,committed?latest.map(doc=>[doc.row]):beforeSyncWrites,fault);
     if(error===null){
       assert.equal(report.status,'COMPLETE');
@@ -430,11 +443,57 @@ test('commits all station replacements together, with rollback and persisted rea
       assert.equal(report.protectedParity,true);
       assert.ok(report.stations.every(station=>station.deleteIneligible===1&&station.removedReadback===1&&station.persistedParity));
     }
-    if(sourceBlocked||fault==='held old version'||fault==='replacement relation'||(fault.startsWith('baseline')&&error))
+    if(sourceBlocked||fault==='lease lost'||fault==='replacement relation'||(fault.startsWith('baseline')&&error))
       assert.deepEqual(inserts,[]);
     if(fault==='mismatch at delete'){
       assert.deepEqual(deletes,[0]);
       assert.equal(report.rollback,'CONFIRMED');
     }
+  }
+});
+
+for(const plan of plans)test(plan.station+' deletion, restoration, corrections and isolated uncertainty',()=>{
+  const old=version(plan,1,1,'2026-12-03 01:00:00');
+  const newer=version(plan,1,1,'2026-12-03 02:00:00');
+  const stored=new Map([[1,old.row]]);
+  const deleted={...newer,deleted:'1',editStatus:'1'};
+  const removal=compareLineage(plan,[deleted],stored);
+  assert.deepEqual(removal.changes.removed,[1]);
+  assert.deepEqual(removal.summary.removedReasons,{SOURCE_DELETED:1});
+  assert.deepEqual(compareLineage(plan,[deleted],removal.changes.expected).changes.removed,[]);
+  assert.deepEqual(compareLineage(plan,[newer],removal.changes.expected).changes.inserted,[newer.row]);
+  newer.row[plan.model]='another model';
+  newer.row[plan.serial]='corrected serial';
+  assert.deepEqual(compareLineage(plan,[newer],stored).changes.updated,[newer.row]);
+  const child=version(plan,2,1,'2026-12-03 03:00:00');
+  const safe=version(plan,3,3,'2026-12-03 03:00:00');
+  assert.deepEqual(compareLineage(plan,[newer,child],new Map([[1,newer.row]])).changes.inserted,[child.row]);
+  assert.equal(compareLineage(plan,[old,{...child,deleted:'1'}],stored).changes.expected.size,0);
+  assert.equal(compareLineage(plan,[child],new Map()).summary.held,1);
+  const entries=[...selectWebsiteLineage(plan,[old,{...child,deleted:'9'}]),...selectWebsiteLineage(plan,[safe])];
+  const partial=compareStation(plan,new Map(entries.map(entry=>[entry.id,entry])),stored,stationReport(plan));
+  assert.deepEqual(partial.inserted,[safe.row]);
+  assert.deepEqual(partial.expected,new Map([...stored,[3,safe.row]]));
+  assert.deepEqual(compareStation(plan,new Map(),stored,stationReport(plan)).removed,[]);
+  assert.deepEqual(compareStation(plan,new Map(),stored,stationReport(plan),new Set([1])).removed,[]);
+  for(const [name,value] of Object.entries({deleted:'0',edit_refer_status:'1',def_top_id:'100'}))
+    old.row[plan.columns.findIndex(column=>column.name===name)]=value;
+  assert.deepEqual(compareStation(plan,new Map(),stored,stationReport(plan),new Set([1])).removed,[1]);
+});
+
+test('recovery never exposes the previous generation after an interrupted commit',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'website-recovery-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const config={target:'website' as const,database:'fixture_website',host:'127.0.0.1',port:2,login:'fixture',password:'unused'};
+  const path=join(dir,'journal'),checkpoint=join(dir,'checkpoint');
+  const journal=openSyncCommitJournal(config,path);
+  writeFileSync(checkpoint,'old');
+  for(const status of ['aborted','committed']){
+    journal.record('123','a'.repeat(36));
+    await assert.rejects(journal.reconcile(async()=>({rows:[]}),checkpoint),/PRIOR_COMMIT_UNRESOLVED/);
+    assert.ok(existsSync(path));
+    assert.equal(await journal.reconcile(async()=>({rows:[{status}]}),checkpoint),status);
+    assert.equal(existsSync(checkpoint),status==='aborted');
+    assert.ok(!existsSync(path));
   }
 });

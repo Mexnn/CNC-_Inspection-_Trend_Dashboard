@@ -47,7 +47,7 @@ async function main() {
   let monitor: ReturnType<typeof startFormMonitor> | undefined;
   const coordinator = startCoordinatedSyncSchedulers({
     ...dependencies, enabled: args.length === 1, settings, publish,
-    direct: runId => dependencies.direct(runId, monitor),
+    direct: (runId,verify) => dependencies.direct(runId,verify,monitor),
   });
   const db = monitorStateReady ? new PrismaClient({ adapter: createWebsitePrismaDbAdapter(config.databaseUrl, 1) }) : undefined;
   if (db) {

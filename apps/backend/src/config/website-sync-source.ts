@@ -1,7 +1,7 @@
 import {performance} from 'node:perf_hooks';
 import type {DatabaseConfig} from '../../../../config/database-config.mjs';
 import type {createReadOnlyClient} from './database-probe.js';
-import {historicalTimestampKey,readHistoricalDocuments,selectHistoricalWinner} from './factory-historical-read.js';
+import {type PublishedKey,historicalTimestampKey,readHistoricalDocuments,selectHistoricalWinner} from './factory-historical-read.js';
 import {losslessTextTypes,type LosslessRow} from './factory-latest-read.js';
 import {classifyWebsiteRow,hasKnownWebsiteStatus,requireWebsite,websiteProvenance,WebsiteSyncError,
   type Selection,type WebsiteStationPlan} from './website-sync-contract.js';
@@ -66,22 +66,24 @@ export async function streamWebsiteSql(sql:WebsiteSql,projection:string,relation
 type Document={id:number;original:number;registered:string|null;updated:string|null;row:LosslessRow;form:number|null;
   deleted:string|null;editStatus:string|null};
 export type SourceEntry={id:number;row:LosslessRow;form:number|null;authoritative:boolean;selection:Selection;
-  replacementId?:number};
+  original?:number;replacementId?:number};
 export function* selectWebsiteLineage(plan:WebsiteStationPlan,docs:Document[]){
   let winner:number|null=null;
   try{winner=selectHistoricalWinner(docs);}catch{/* Ambiguous lineages can never authorize deletion. */}
+  if(!docs.every(doc=>doc.form===docs[0].form&&historicalTimestampKey(doc.registered))||
+    !docs.some(doc=>doc.id===doc.original))winner=null;
   const latest=docs.find(doc=>doc.id===winner);
   const latestSelection=latest&&classifyWebsiteRow(plan,latest.row,latest.deleted,latest.editStatus,latest.form);
   const replacementId=latest&&(latestSelection?.eligible||latestSelection?.removable)&&
     docs.length>1&&historicalTimestampKey(latest.registered)&&
-    docs.every(doc=>doc.row[plan.model]===latest.row[plan.model]&&doc.row[plan.serial]===latest.row[plan.serial]&&
+    docs.every(doc=>
       hasKnownWebsiteStatus(doc.deleted,doc.editStatus))?latest.id:undefined;
   for(const doc of docs){
     const authoritative=winner===doc.id;
     const code=winner===null?'SOURCE_IDENTITY_OR_TIME_UNRESOLVED':'SUPERSEDED_SOURCE_VERSION';
     const selection=authoritative&&latestSelection?latestSelection:
       {eligible:false,removable:false,reasons:[code]};
-    const entry:SourceEntry={id:doc.id,row:doc.row,form:doc.form,authoritative,selection};
+    const entry:SourceEntry={original:doc.original,id:doc.id,row:doc.row,form:doc.form,authoritative,selection};
     if(replacementId!==undefined&&!authoritative)entry.replacementId=replacementId;
     yield entry;
   }
@@ -117,6 +119,7 @@ function recordLineages(plan:WebsiteStationPlan,lineages:Map<number,Document[]>,
 
 type HistoricalRead=Awaited<ReturnType<typeof readHistoricalDocuments>>;
 export type FactoryWebsiteSource={
+  absent?:Set<number>;
   report:{
     status:HistoricalRead['status'];stage:HistoricalRead['failedStep'];error:string|null;
     identityVerified:boolean;snapshot:NonNullable<HistoricalRead['snapshot']>|null;
@@ -129,8 +132,8 @@ export type FactoryWebsiteSource={
 
 export async function readFactoryForWebsite(config:DatabaseConfig,plan:Parameters<typeof readHistoricalDocuments>[1],
   inventory:Parameters<typeof readHistoricalDocuments>[2],plans:WebsiteStationPlan[],
-  monitor?: { wantsSyncMetadata(): boolean; offer(observation:Observation):void }):Promise<FactoryWebsiteSource>{
-  const read=await readHistoricalDocuments(config,plan,inventory,true,monitor?.wantsSyncMetadata());
+  monitor?: { wantsSyncMetadata(): boolean; offer(observation:Observation):void },baseline?:PublishedKey[]):Promise<FactoryWebsiteSource>{
+  const read=await readHistoricalDocuments(config,plan,inventory,true,baseline!==undefined||monitor?.wantsSyncMetadata(),baseline);
   const tables=new Map<string,Map<number,SourceEntry>>();
   const stations=plans.map(coverage);
   const report={status:read.status,stage:read.failedStep,error:read.error??null,
@@ -174,7 +177,7 @@ export async function readFactoryForWebsite(config:DatabaseConfig,plan:Parameter
           updated:row[destination.updated],deleted,editStatus});
         lineage.set(origin,versions);
       }
-      requireWebsite(lineage.size===Number(progress.rowsRead),'DIRECT_FACTORY_LINEAGE_COUNT_MISMATCH');
+      requireWebsite(lineage.size===Number(progress.rowsExpected),'DIRECT_FACTORY_LINEAGE_COUNT_MISMATCH');
       totals.rows=Number(progress.rowsRead)+originals.size;
       tables.set(destination.table,recordLineages(destination,lineage,totals));
       totals.endOfStream=true;
@@ -184,5 +187,5 @@ export async function readFactoryForWebsite(config:DatabaseConfig,plan:Parameter
     report.error=websiteSyncError(error);
   }
   offer();
-  return {report,tables};
+  return {report,tables,absent:read.absent};
 }

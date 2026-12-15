@@ -6,7 +6,7 @@ export const runOutcomes: Record<SyncRun['outcome'], Outcome> = {
   RUNNING: 'progress', COMPLETE: 'success', FAILED: 'failure', PARTIAL: 'partial', BUSY: 'stopped', INTERRUPTED: 'stopped',
 };
 type Stage = { error: string | null; scope?: SyncStage['scope']; stations: {
-  station: string; scanned: number; persisted: number | null; held: number; insert: number; update: number; skip: number;
+  station: string; deleteIneligible?: number; scanned: number; persisted: number | null; held: number; insert: number; update: number; skip: number;
 }[] };
 type Run = Pick<SyncRun, 'trigger' | 'startedAt' | 'endedAt' | 'outcome' | 'error'> & {
   direct?: Stage | null; sync1: Stage | null; sync2: Stage | null;
@@ -22,6 +22,9 @@ export function projectRun(run: Run, id: string, actor: Actor, source: 'run' | '
   if (run.trigger === 'MANUAL') fields.push({ label: 'ผู้ริเริ่ม', value: actorText(actor) },
     { label: 'ผู้ประมวลผล', value: 'System / Sync Worker' });
   if (run.error) fields.push({ label: 'รหัสผลการซิงค์', value: run.error });
+  for (const row of run.direct?.stations ?? []) {
+    if (row.deleteIneligible) fields.push({ label: 'ถอนสำเนาบนเว็บไซต์ ' + row.station, value: String(row.deleteIneligible) });
+  }
   const scope = run.direct?.scope;
   if (scope?.issue) {
     fields.push({ label: 'ตารางต้นทางที่ต้องตรวจสอบ', value: scope.issue.relation });

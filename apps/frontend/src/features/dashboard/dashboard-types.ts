@@ -2,6 +2,7 @@ export type SectionId = 'center' | 'arm' | 'boom';
 export type Section = {id: SectionId; label: string; available: boolean};
 export type DashboardFreshness =
  | {status:'confirmed';version:string;last_confirmed_at:string}
+ | {status:'partial'|'outdated';version:string;last_confirmed_at:string|null}
  | {status:'stale'|'unavailable';version:null;last_confirmed_at:null};
 export type BoomSourceStatus = {state:'fresh'|'stale'; sourceAt:string};
 export type CenterSourceStatus = {generation:number;captured_at:string;stale:boolean};

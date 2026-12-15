@@ -6,26 +6,26 @@ import {performance} from 'node:perf_hooks';
 import {loadDatabaseConfig} from '../../../../config/database-config.mjs';
 import {validateWebsiteConnectionConfig} from './config.js';
 import {createReadOnlyClient,probeSql,verifyProbe} from './database-probe.js';
-import {historicalTimestampKey} from './factory-historical-read.js';
+import {type PublishedKey,historicalTimestampKey} from './factory-historical-read.js';
 import type {LosslessRow} from './factory-latest-read.js';
 import {openSyncCommitJournal,websiteSyncPendingFile} from './website-sync-journal.js';
 import {loadWebsiteRuntimeEnv} from './load-env.js';
 import {selectPostgresTransport} from './postgres-connection.js';
 import {projectWebsiteConnection} from './website-connection-policy.js';
 import {websiteVerificationIdentitySQL} from './website-connection-verification.js';
-import {requireWebsite,type WebsiteStationPlan} from './website-sync-contract.js';
+import {classifyWebsiteRow,requireWebsite,type WebsiteStationPlan} from './website-sync-contract.js';
 import {inspectWebsiteStation,protectedWebsiteSnapshot,websiteDestinationRows,websiteRowsDigest,
   writeWebsiteRows} from './website-sync-destination.js';
 import {openBoundedWebsiteSql,websiteBatchSize,websiteSyncError,websiteWorkBudgetMs,
   type Cleanup,type FactoryWebsiteSource,type SourceEntry,type WebsiteSqlClient} from './website-sync-source.js';
 
-const checkpointFile=fileURLToPath(new URL('../../../../.secrets/website-sync-checkpoint.json',import.meta.url));
+export const checkpointFile=fileURLToPath(new URL('../../../../.secrets/website-sync-checkpoint.json',import.meta.url));
 const websiteLock=[0x49525054,2];
 type Config=ReturnType<typeof loadDatabaseConfig>;
 type Identity={expectedDatabaseOwner:string;expectedDatabaseMarker:string};
 export type WebsiteSyncOptions={load?:typeof loadDatabaseConfig;identity?:(config:Config)=>Identity;
-  journalPath?:string;checkpointPath?:string;createWebsiteClient?:typeof createReadOnlyClient;
-  plans:WebsiteStationPlan[];runId?:string;readSource:(plans:WebsiteStationPlan[])=>Promise<FactoryWebsiteSource>};
+  verify?:()=>Promise<void>;journalPath?:string;checkpointPath?:string;createWebsiteClient?:typeof createReadOnlyClient;
+  plans:WebsiteStationPlan[];runId?:string;readSource:(plans:WebsiteStationPlan[],keys:PublishedKey[])=>Promise<FactoryWebsiteSource>};
 
 export function canonicalIdentity(config:Config):Identity{
   const managed=validateWebsiteConnectionConfig(loadWebsiteRuntimeEnv());
@@ -52,74 +52,85 @@ function matchesEarlierWebsiteCopy(plan:WebsiteStationPlan,source:LosslessRow,st
     plan.columns.every((column,i)=>source[i]===stored[i]||editMetadataColumns.has(column.name)));
 }
 
-function authority(plan:WebsiteStationPlan,source:LosslessRow,destination:LosslessRow){
-  const a=source[plan.registered],b=destination[plan.registered];
-  const sameHeader=Boolean(source[plan.model]?.trim()&&source[plan.serial]?.trim()&&
-    source[plan.model]===destination[plan.model]&&source[plan.serial]===destination[plan.serial]);
-  if(a!==null&&b!==null?a!==b||!historicalTimestampKey(a):!sameHeader)return 'DESTINATION_IDENTITY_UNCERTAIN';
-  const sourceTime=historicalTimestampKey(source[plan.updated]),destTime=historicalTimestampKey(destination[plan.updated]);
-  if((source[plan.updated]!==null&&!sourceTime)||(destination[plan.updated]!==null&&!destTime)||
-    (destTime&&(!sourceTime||sourceTime<destTime)))return 'DESTINATION_TIME_CONFLICT';
-  return null;
-}
-
-function replacementConflict(plan:WebsiteStationPlan,document:SourceEntry,prior:LosslessRow,
-  source:Map<number,SourceEntry>,stored:Map<number,LosslessRow>){
-  const latest=document.replacementId===undefined?undefined:source.get(document.replacementId);
-  if(!latest?.authoritative||!(latest.selection.eligible||latest.selection.removable))return 'INELIGIBILITY_UNCERTAIN';
-  if(!same(document.row,prior)&&!(latest.selection.eligible&&matchesEarlierWebsiteCopy(plan,document.row,prior)))
-    return 'SUPERSEDED_DESTINATION_MISMATCH';
-  const existing=stored.get(latest.id);
-  if(!existing||same(latest.row,existing))return null;
-  const conflict=authority(plan,latest.row,existing);
-  if(conflict)return conflict;
-  const sourceTime=historicalTimestampKey(latest.row[plan.updated]);
-  const destTime=historicalTimestampKey(existing[plan.updated]);
-  if(latest.row[plan.model]!==existing[plan.model]||latest.row[plan.serial]!==existing[plan.serial]||
-    latest.row[plan.registered]!==existing[plan.registered])return 'DESTINATION_IDENTITY_UNCERTAIN';
-  return sourceTime&&destTime&&sourceTime>destTime?null:'DESTINATION_TIME_CONFLICT';
+export function publishedKeys(plan:WebsiteStationPlan,rows:Map<number,LosslessRow>):PublishedKey[]{
+  const origin=plan.columns.findIndex(c=>c.name==='rep_top_org'),form=plan.columns.findIndex(c=>c.name==='def_top_id');
+  return [...rows].map(([id,row])=>({station:plan.station,id,root:Number(row[origin])||id,
+    form:Number(row[form]),registered:row[plan.registered],updated:row[plan.updated]}));
 }
 
 export function compareStation(plan:WebsiteStationPlan,source:Map<number,SourceEntry>,stored:Map<number,LosslessRow>,
-  summary:ReturnType<typeof stationReport>){
+  summary:ReturnType<typeof stationReport>,absent=new Set<number>(),repeated=new Set<number>()){
   const inserted:LosslessRow[]=[],updated:LosslessRow[]=[],removed:number[]=[];
   const expected=new Map<number,LosslessRow>();
-  const identityColumns=['rep_top_org','def_top_id','sys_regist_time']
-    .map(name=>plan.columns.findIndex(column=>column.name===name));
-  function currentVersionConflict(row:LosslessRow,prior:LosslessRow){
-    const conflict=authority(plan,row,prior);
-    if(conflict)return conflict;
-    if(identityColumns.some(index=>index<0||row[index]!==prior[index])||!historicalTimestampKey(row[plan.registered]))
-      return 'DESTINATION_IDENTITY_UNCERTAIN';
-    const sourceTime=historicalTimestampKey(row[plan.updated]),priorTime=historicalTimestampKey(prior[plan.updated]);
-    return sourceTime&&priorTime&&sourceTime>priorTime?null:'DESTINATION_TIME_CONFLICT';
+  const identity=['rep_top_org','def_top_id','sys_regist_time'].map(name=>plan.columns.findIndex(c=>c.name===name));
+  // Connect both snapshots, including a changed parent, before authorizing any member.
+  const parents=new Map<number,number>();
+  function root(id:number){
+    let key=id;
+    while(parents.has(key))key=parents.get(key)!;
+    if(key!==id)parents.set(id,key);
+    return key;
   }
-  for(const document of source.values()){
-    const {id,row,selection}=document;
-    const prior=stored.get(id);
-    if(selection.eligible){
-      expected.set(id,row);
-      if(!prior)inserted.push(row);
-      else if(same(row,prior))summary.skip++;
-      else{
-        const conflict=currentVersionConflict(row,prior);
-        if(conflict){summary.held++;tally(summary.holdReasons,conflict);}
-        else updated.push(row);
+  function link(id:number,parent:number){
+    const a=root(id),b=root(parent);
+    if(a!==b)parents.set(a,b);
+  }
+  for(const doc of source.values())link(doc.id,doc.original??doc.id);
+  for(const key of publishedKeys(plan,stored))link(key.id,key.root);
+  const groups=new Map<number,number[]>();
+  for(const id of new Set([...source.keys(),...stored.keys()])){
+    const key=root(id),group=groups.get(key)??[];
+    group.push(id);
+    groups.set(key,group);
+  }
+  function conflict(id:number){
+    const doc=source.get(id),prior=stored.get(id);
+    if(!doc){
+      if(!absent.has(id)||!prior)return 'SOURCE_KEY_MISSING';
+      const field=(name:string)=>prior[plan.columns.findIndex(column=>column.name===name)];
+      const eligible=classifyWebsiteRow(plan,prior,field('deleted'),field('edit_refer_status'),Number(field('def_top_id')));
+      return eligible.eligible&&Number(prior[0])===id?null:'DESTINATION_IDENTITY_UNCERTAIN';
+    }
+    const {row,selection}=doc;
+    if(!doc.authoritative){
+      const latest=doc.replacementId===undefined?undefined:source.get(doc.replacementId);
+      if(!latest?.authoritative||!(latest.selection.eligible||latest.selection.removable))return 'INELIGIBILITY_UNCERTAIN';
+      if(!prior||same(row,prior)||matchesEarlierWebsiteCopy(plan,row,prior))return null;
+      // A corrected historical copy requires complete immutable provenance as well as newer time.
+      if(identity.some(i=>i<0||row[i]===null||row[i]!==prior[i])||
+        Number(row[0])!==id||Number(row[identity[1]])!==doc.form)return 'SUPERSEDED_DESTINATION_MISMATCH';
+    }else if(!selection.eligible&&!selection.removable)return 'INELIGIBILITY_UNCERTAIN';
+    if(!prior||same(row,prior))return null;
+    if(identity.some(i=>i<0||row[i]!==prior[i])||!historicalTimestampKey(row[plan.registered]))
+      return 'DESTINATION_IDENTITY_UNCERTAIN';
+    const time=historicalTimestampKey(row[plan.updated]),before=historicalTimestampKey(prior[plan.updated]);
+    if(time&&before&&(time>before||time===before&&repeated.has(id)))return null;
+    return doc.authoritative?'DESTINATION_TIME_CONFLICT':'SUPERSEDED_DESTINATION_MISMATCH';
+  }
+  for(const ids of groups.values()){
+    const issue=ids.some(id=>!source.has(id)&&!absent.has(id))?'SOURCE_KEY_MISSING':
+      ids.map(conflict).find(Boolean);
+    if(issue){
+      summary.held++;
+      tally(summary.holdReasons,issue);
+      for(const id of ids){
+        const prior=stored.get(id);
+        if(prior){expected.set(id,prior);summary.skip++;}
       }
-    }else if(prior){
-      const conflict=selection.removable?currentVersionConflict(row,prior):
-        replacementConflict(plan,document,prior,source,stored);
-      if(conflict){summary.held++;tally(summary.holdReasons,conflict);}
-      else{
+      continue;
+    }
+    for(const id of ids){
+      const doc=source.get(id),prior=stored.get(id);
+      if(doc?.selection.eligible){
+        expected.set(id,doc.row);
+        if(!prior)inserted.push(doc.row);
+        else if(same(doc.row,prior))summary.skip++;
+        else updated.push(doc.row);
+      }else if(prior){
         removed.push(id);
-        for(const reason of selection.reasons)tally(summary.removedReasons,reason);
+        for(const reason of doc?.selection.reasons??['SOURCE_ABSENT'])tally(summary.removedReasons,reason);
       }
     }
-  }
-  for(const id of stored.keys()){
-    if(source.has(id))continue;
-    summary.held++;
-    tally(summary.holdReasons,'SOURCE_KEY_MISSING');
   }
   return {inserted,updated,removed,expected};
 }
@@ -142,12 +153,12 @@ export async function syncWebsiteStations(options:WebsiteSyncOptions){
     first.rollback!=='CONFIRMED'||first.websiteClose!=='CONFIRMED')return first;
 
   // A competing change invalidated the preflight baseline. Read both sides again before planning writes.
-  const second=await syncWebsiteStationsOnce(attempt,baseline);
+  const second=await syncWebsiteStationsOnce(attempt,baseline,false);
   return {...second,attemptedAt:first.attemptedAt,elapsedMs:Math.round(performance.now()-started)};
 }
 
 async function syncWebsiteStationsOnce(options:WebsiteSyncOptions&{runId:string},
-  baseline:Map<string,{oid:string;digest:string}>){
+  baseline:Map<string,{oid:string;digest:string}>,allowConfirmation=true){
   const started=performance.now();
   const report={runId:options.runId,attemptedAt:new Date().toISOString(),
     succeededAt:null as string|null,status:'BLOCKED',stage:'evidence',activeStation:null as string|null,error:null as string|null,
@@ -197,8 +208,9 @@ async function syncWebsiteStationsOnce(options:WebsiteSyncOptions&{runId:string}
     requireWebsite(locked,'SYNC2_ALREADY_RUNNING');
     const journal=openSyncCommitJournal(target,options.journalPath??websiteSyncPendingFile);
     report.stage='website-commit-reconciliation';
-    report.previousCommit=await journal.reconcile(sql.query);
+    report.previousCommit=await journal.reconcile(sql.query,options.checkpointPath??checkpointFile);
     report.stage='website-baseline';
+    const keys:PublishedKey[]=[],priorRows=new Map<string,Map<number,LosslessRow>>();
     for(const plan of plans){
       report.activeStation=plan.station;
       await sql.query('LOCK TABLE ONLY '+plan.relation+' IN ACCESS SHARE MODE');
@@ -206,6 +218,8 @@ async function syncWebsiteStationsOnce(options:WebsiteSyncOptions&{runId:string}
       const previous=baseline.get(plan.table);
       requireWebsite(!previous||oid===previous.oid,'SYNC2_WEBSITE_RELATION_CHANGED_DURING_FACTORY_READ');
       const rows=await websiteDestinationRows(sql,plan);
+      keys.push(...publishedKeys(plan,rows));
+      priorRows.set(plan.table,rows);
       baseline.set(plan.table,{oid,digest:websiteRowsDigest(rows)});
     }
     requireWebsite((await sql.query('ROLLBACK')).command==='ROLLBACK','SYNC2_BASELINE_ROLLBACK_UNCONFIRMED');
@@ -213,13 +227,33 @@ async function syncWebsiteStationsOnce(options:WebsiteSyncOptions&{runId:string}
 
     report.stage='source-snapshot';
     report.activeStation=null;
-    const source=await options.readSource(plans);
-    report.source=source.report;
-    requireWebsite(source.report.status==='COMPLETE'&&source.report.snapshot&&source.report.identityVerified&&
-      source.report.rollback==='CONFIRMED'&&source.report.close==='CONFIRMED'&&source.report.stations.length===plans.length&&
-      plans.every((plan,i)=>source.report.stations[i].station===plan.station&&source.report.stations[i].endOfStream&&source.tables.has(plan.table)),
-      source.report.error??'DIRECT_FACTORY_SOURCE_INCOMPLETE');
-
+    const read=async()=>{
+      const source=await options.readSource(plans,keys);
+      report.source=source.report;
+      requireWebsite(source.report.status==='COMPLETE'&&source.report.snapshot&&source.report.identityVerified&&
+        source.report.rollback==='CONFIRMED'&&source.report.close==='CONFIRMED'&&source.report.stations.length===plans.length&&
+        plans.every((plan,i)=>source.report.stations[i].station===plan.station&&source.report.stations[i].endOfStream&&source.tables.has(plan.table)),
+        source.report.error??'DIRECT_FACTORY_SOURCE_INCOMPLETE');
+      return source;
+    };
+    let source=await read();
+    const repeated=new Set<number>();
+    const tied=plans.flatMap(plan=>[...source.tables.get(plan.table)!.values()].filter(doc=>{
+      const prior=priorRows.get(plan.table)!.get(doc.id);
+      return prior&&doc.authoritative&&(doc.selection.eligible||doc.selection.removable)&&!same(prior,doc.row)&&
+        historicalTimestampKey(prior[plan.updated])&&prior[plan.updated]===doc.row[plan.updated]&&
+        prior[plan.registered]===doc.row[plan.registered];
+    }).map(doc=>({plan,doc})));
+    if(allowConfirmation&&tied.length){
+      sql.check();
+      source=await read();
+      sql.check();
+      for(const {plan,doc} of tied){
+        const fresh=source.tables.get(plan.table)!.get(doc.id);
+        if(fresh?.authoritative&&fresh.original===doc.original&&same(fresh.row,doc.row))repeated.add(doc.id);
+      }
+    }
+    priorRows.clear();
     report.stage='website-write-preflight';
     sql=openBoundedWebsiteSql(session);
     transaction='write';
@@ -237,14 +271,17 @@ async function syncWebsiteStationsOnce(options:WebsiteSyncOptions&{runId:string}
       const rows=await websiteDestinationRows(sql,plan);
       requireWebsite(websiteRowsDigest(rows)===previous.digest,'SYNC2_WEBSITE_CHANGED_DURING_FACTORY_READ');
       summary.initialRows=rows.size;
-      const changes=compareStation(plan,source.tables.get(plan.table)!,rows,summary);
-      requireWebsite(changes.expected.size===source.report.stations[i].eligible,'SYNC2_ELIGIBLE_COUNT_MISMATCH');
+      const entries=source.tables.get(plan.table)!;
+      const changes=compareStation(plan,entries,rows,summary,source.absent,repeated);
+      requireWebsite(entries.size===source.report.stations[i].rows&&
+        [...entries.values()].filter(entry=>entry.selection.eligible).length===source.report.stations[i].eligible,'SYNC2_ELIGIBLE_COUNT_MISMATCH');
       prepared.push({plan,summary,oid,changes});
     }
     requireWebsite((await protectedWebsiteSnapshot(sql)).sha256===protectedBefore.sha256,'SYNC2_PROTECTED_BASELINE_CHANGED');
     report.destinationBoundaryVerified=true;
     report.activeStation=null;
-    requireWebsite(prepared.every(record=>record.summary.held===0),'SYNC2_UNRESOLVED_DESTINATION_ROWS');
+    const partial=prepared.some(record=>record.summary.held>0);
+    await options.verify?.();
     let wrote=false;
     for(const {plan,summary,changes} of prepared){
       report.activeStation=plan.station;
@@ -271,6 +308,7 @@ async function syncWebsiteStationsOnce(options:WebsiteSyncOptions&{runId:string}
     report.protectedFingerprints.after=(await protectedWebsiteSnapshot(sql)).sha256;
     report.protectedParity=report.protectedFingerprints.after===protectedBefore.sha256;
     requireWebsite(report.protectedParity,'SYNC2_PROTECTED_BASELINE_CHANGED');
+    await options.verify?.();
     if(wrote){
       const {rows:[xact]}=await sql.query('SELECT pg_catalog.txid_current()::text AS id');
       requireWebsite(typeof xact?.id==='string'&&/^\d+$/.test(xact.id),'SYNC2_TRANSACTION_ID_UNCONFIRMED');
@@ -308,7 +346,8 @@ async function syncWebsiteStationsOnce(options:WebsiteSyncOptions&{runId:string}
     transaction='none';
     report.stage='checkpoint';
     try{
-      writeWebsiteCheckpoint(options.checkpointPath??checkpointFile,{runId:report.runId,source:source.report.snapshot,
+      writeWebsiteCheckpoint(options.checkpointPath??checkpointFile,{...(partial&&{outcome:'PARTIAL',
+        digest:prepared.map(record=>websiteRowsDigest(record.changes.expected)).join('.')}),runId:report.runId,source:source.report.snapshot,
         persistedAt:new Date().toISOString(),stations:report.stations.map(row=>({station:row.station,rows:row.persistedRows}))});
       if(wrote)journal.clear();
       report.checkpoint='CONFIRMED';
@@ -334,7 +373,9 @@ async function syncWebsiteStationsOnce(options:WebsiteSyncOptions&{runId:string}
   }
   if(!report.error&&report.commit==='CONFIRMED'&&report.readback==='CONFIRMED'&&
     report.checkpoint==='CONFIRMED'&&report.websiteClose==='CONFIRMED'){
-    report.status='COMPLETE';report.stage='complete';report.succeededAt=new Date().toISOString();
+    const partial=report.stations.some(row=>row.held>0);
+    report.status=partial?'PARTIAL':'COMPLETE';report.stage='complete';
+    if(!partial)report.succeededAt=new Date().toISOString();
   }else if(report.commit==='CONFIRMED'||report.commit==='UNCONFIRMED'||report.rollback==='UNCONFIRMED'){
     report.status='INCOMPLETE';report.error??='SYNC2_CLEANUP_UNCONFIRMED';
   }else if(report.error==='SYNC2_ALREADY_RUNNING')report.status='BUSY';

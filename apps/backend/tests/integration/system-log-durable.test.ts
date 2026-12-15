@@ -76,3 +76,14 @@ test('replays lifecycle after outage and restart and reconciles durable Sync wit
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('archives partial removal counts without private source details',()=>{
+ const station={...stage.stations[0],deleteIneligible:1,removedReasons:{SOURCE_DELETED:1}};
+ const {events}=persistedSyncEvents({...settings,runs:[{...run,outcome:'PARTIAL',
+  direct:{...stage,status:'PARTIAL',success:null,stations:[station]}}]});
+ const event=events[0];
+ assert.ok(event.action==='SYNC_RUN_ARCHIVED');
+ assert.equal(event.details.outcome,'PARTIAL');
+ assert.equal(event.details.direct?.stations[0].deleteIneligible,1);
+ assert.ok(!JSON.stringify(event).includes('PRIVATE_REASON'));
+});

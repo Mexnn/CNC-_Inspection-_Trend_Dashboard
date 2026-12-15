@@ -58,3 +58,29 @@ test('only paired confirmed checkpoint and Sync 2 history advance the opaque Das
  assert.equal((await read()).status,'unavailable');
  unlinkSync(files.checkpoint);unlinkSync(files.settings);
 });
+
+test('pairs a partial checkpoint with its run, preserves full time and rejects interrupted publications',async()=>{
+ const directory=mkdtempSync(join(tmpdir(),'reporter-partial-'));
+ const files={checkpoint:join(directory,'checkpoint'),settings:join(directory,'settings'),journals:[join(directory,'pending')]};
+ const read=createDashboardFreshness(files),settings=openSyncSettings(files.settings);
+ const full=clock(1,25),stage=stages(2);
+ stage.status='PARTIAL';stage.success=null;stage.stations[0].held=1;
+ const current:SyncRun={...run(2),sync2:null,direct:stage,outcome:'PARTIAL'};
+ const state={...settings.read(),runs:[current],directSuccess:full};
+ settings.save(state);
+ const saved={runId:current.id,persistedAt:clock(2,24),outcome:'PARTIAL',digest:Array(3).fill('b'.repeat(64)).join('.'),
+  source:{sha256:'a'.repeat(64),isolation:'repeatable read',startedAt:clock(2,20)},
+  stations:stage.stations.map(item=>({station:item.station,rows:item.persisted}))};
+ writeFileSync(files.checkpoint,JSON.stringify(saved));
+ const result=await read();
+ assert.equal(result.status,'partial');assert.equal(result.last_confirmed_at,full);
+ assert.deepEqual(await createDashboardFreshness(files)(),result);
+ writeFileSync(files.journals[0],'pending');
+ assert.equal((await read()).status,'stale');
+ unlinkSync(files.journals[0]);
+ writeFileSync(files.checkpoint,JSON.stringify({...saved,runId:randomUUID()}));
+ assert.equal((await read()).status,'stale');
+ writeFileSync(files.checkpoint,JSON.stringify(saved));
+ settings.save({...state,runs:[{...run(3),direct:null,outcome:'FAILED'},current]});
+ assert.deepEqual(await read(),{...result,status:'outdated'});
+});

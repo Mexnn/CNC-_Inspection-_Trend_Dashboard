@@ -282,3 +282,15 @@ test('supervisor restarts a failed child, accepts IPC acknowledgments and drains
   assert.equal(worker.snapshot()?.status.effective, 'UNAVAILABLE');
   assert.equal((await worker.command({ action: 'run', revision: 'fixture', actor: '1' })).status, 'DISABLED');
 });
+
+test('partial publication does not advance direct success or mark the automatic scheduler failed',async t=>{
+ const settings=openSyncSettings(storage(t)),clock=controlledClock();
+ settings.save({...settings.read(),directSuccess:iso(0)});
+ const control=startCoordinatedSyncSchedulers({...options,settings,clock,direct:async()=>outcome(iso(1),'PARTIAL')});
+ await automatic(control,true);
+ await clock.at(0);
+ assert.equal(control.status().latest?.outcome,'PARTIAL');
+ assert.equal(control.status().effective,'PARTIAL');
+ assert.equal(control.status().directSuccess,iso(0));
+ await control.stop();
+});

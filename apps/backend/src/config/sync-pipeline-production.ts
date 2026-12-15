@@ -11,7 +11,7 @@ import { selectPostgresTransport } from './postgres-connection.js';
 import { websiteVerificationIdentitySQL } from './website-connection-verification.js';
 import { loadDirectSyncEvidence } from './sync-evidence.js';
 import { readFactoryForWebsite } from './website-sync-source.js';
-import { canonicalIdentity, syncWebsiteStations } from './website-sync.js';
+import { canonicalIdentity, checkpointFile, syncWebsiteStations } from './website-sync.js';
 import { inventoryBaseline, readFactoryFormMetadata } from './factory-form-metadata.js';
 import { type Station } from '../modules/form-monitor/metadata.js';
 import type { createFormMonitorStore } from '../modules/form-monitor/store.js';
@@ -20,6 +20,7 @@ import type { Observation, startFormMonitor } from '../modules/form-monitor/sche
 function stageStatus(report: { status: string; commit: string; readback: string; succeededAt: string | null }): SyncStage['status'] {
   if (report.status === 'COMPLETE' && report.commit === 'CONFIRMED' && report.readback === 'CONFIRMED' && report.succeededAt)
     return 'COMPLETE';
+  if (report.status === 'PARTIAL' && report.commit === 'CONFIRMED' && report.readback === 'CONFIRMED')return 'PARTIAL';
   if (report.status === 'BUSY') return 'BUSY';
   return report.commit === 'UNCONFIRMED' || report.commit === 'CONFIRMED' ? 'UNCONFIRMED' : 'FAILED';
 }
@@ -45,6 +46,7 @@ function recordWebsiteSyncStage(report: WebsiteStageReport): SyncStage {
       insert: row.persistedParity ? row.insert : 0, update: row.persistedParity ? row.update : 0,
       skip: row.persistedParity ? row.skip : 0, excluded: snapshot ? totals.excluded : null,
       deleteIneligible: row.persistedParity ? row.deleteIneligible : 0, held: row.held, reasons: totals.reasons,
+      ...(row.persistedParity && row.deleteIneligible > 0 && {removedReasons:row.removedReasons}),
       ...(row.held > 0 && { holdReasons: row.holdReasons }) };
   }) ?? [], ...(source?.scopeChanges?.length || source?.scopeIssue ? {
     scope: { changes: source.scopeChanges?.slice(0, 24) ?? [], issue: source.scopeIssue ? {
@@ -70,7 +72,7 @@ async function recoverPending(path: string) {
     if (identity?.owner !== reference.expectedDatabaseOwner || identity.marker !== reference.expectedDatabaseMarker ||
       identity.database !== config.database || identity.sessionLogin !== config.login || identity.currentRole !== config.login)
       throw Error('SYNC_PENDING_TARGET_INVALID');
-    await openSyncCommitJournal(config, path).reconcile(db.query.bind(db));
+    await openSyncCommitJournal(config, path).reconcile(db.query.bind(db),checkpointFile);
   } finally { await db.end(); }
 }
 
@@ -94,9 +96,9 @@ export function prepareProductionSync() {
     async recover() {
       await recoverPending(websiteSyncPendingFile);
     },
-    async direct(runId: string, monitor?: Pick<ReturnType<typeof startFormMonitor>, 'wantsSyncMetadata' | 'offer'>): Promise<SyncStage> {
-      const report = await syncWebsiteStations({ runId, plans,
-        readSource: selected => readFactoryForWebsite(factory, source, history, selected, monitor) });
+    async direct(runId: string, verify?:()=>Promise<void>,monitor?: Pick<ReturnType<typeof startFormMonitor>, 'wantsSyncMetadata' | 'offer'>): Promise<SyncStage> {
+      const report = await syncWebsiteStations({ runId, plans, verify,
+        readSource: (selected,keys) => readFactoryForWebsite(factory, source, history, selected, monitor,keys) });
       return recordWebsiteSyncStage(report);
     },
   };

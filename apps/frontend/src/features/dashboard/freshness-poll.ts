@@ -5,7 +5,7 @@ type Update={
  initialized:boolean;
  generation:number;
  lastConfirmedAt:string|null;
- status:'checking'|'confirmed'|'stale'|'unavailable';
+ status:'checking'|'partial'|'outdated'|'confirmed'|'stale'|'unavailable';
 };
 export const initialFreshness:Update={initialized:false,generation:0,lastConfirmedAt:null,status:'checking'};
 
@@ -39,7 +39,7 @@ export function startDashboardFreshnessPolling(options:{
    if(stopped||controller.signal.aborted)return;
    failures=0;
    const next={...state,initialized:true,status:result.status};
-   if(result.status==='confirmed'){
+   if(result.version!==null){
     if(state.initialized&&version!==result.version)next.generation++;
     version=result.version;
     next.lastConfirmedAt=result.last_confirmed_at;

@@ -127,7 +127,50 @@ function formProgress(form:Inventory['forms'][number]){
     models:{} as Record<string,number>};
 }
 
-export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,inventory:Inventory,discover=false,observe=false){
+export type PublishedKey={station:Station;id:number;root:number;form:number;registered:string|null;updated:string|null};
+
+// Called only after full logical/header/physical/mirror parity. A missing revision can be
+// superseded only by a proven newer winner, never by falling back to a surviving older one.
+export async function provePublishedAbsence(missing:PublishedKey[],
+  documents:Map<number,Pick<Document,'id'|'original'|'form'|'registered'|'updated'>>,
+  query:(sql:string,values:unknown[])=>Promise<{rows:Record<string,unknown>[]}>) {
+  const families=new Map<number,Array<Pick<Document,'id'|'original'|'form'|'registered'|'updated'>>>();
+  for(const doc of documents.values()){
+    const family=families.get(doc.original)??[];
+    family.push(doc);
+    families.set(doc.original,family);
+  }
+  const absent=new Set<number>();
+  for(let offset=0;offset<missing.length;offset+=batchSize){
+    const batch=missing.slice(offset,offset+batchSize);
+    const {rows}=await query(`SELECT k.id,
+      (SELECT count(*)::integer FROM public.rep_top h WHERE h.rep_top_id=k.root OR h.rep_top_org=k.root) AS members
+      FROM unnest($1::integer[], $2::integer[]) AS k(id,root)
+      WHERE NOT EXISTS (SELECT FROM public.rep_top h WHERE h.rep_top_id=k.id OR h.rep_top_org=k.id)
+      AND NOT EXISTS (SELECT FROM public.rep_sheet s WHERE s.rep_top_id=k.id)
+      AND (EXISTS (SELECT FROM public.rep_top h WHERE h.rep_top_id=k.root)
+        OR NOT EXISTS (SELECT FROM public.rep_sheet s WHERE s.rep_top_id=k.root))`,
+      [batch.map(key=>key.id),batch.map(key=>key.root)]);
+    for(const row of rows){
+      const key=batch.find(key=>key.id===row.id);
+      requireRead(key,'HISTORICAL_ABSENCE_KEY_MISMATCH');
+      const family=families.get(key.root)??[];
+      if(row.members!==family.length||documents.has(key.id))continue;
+      if(family.length){
+        if(family.some(doc=>doc.form!==key.form||doc.registered!==key.registered))continue;
+        let winner:number;
+        try{winner=selectHistoricalWinner(family);}catch{continue;}
+        const time=historicalTimestampKey(documents.get(winner)?.updated??null);
+        const before=historicalTimestampKey(key.updated);
+        if(!time||!before||time<=before||winner===key.root)continue;
+      }
+      absent.add(key.id);
+    }
+  }
+  return absent;
+}
+
+export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,inventory:Inventory,discover=false,observe=false,baseline?:PublishedKey[]){
   const start=performance.now();
   const documents=new Map<number,Document>();
   const winners=new Map<Station,LosslessRow[]>();
@@ -138,7 +181,7 @@ export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,in
     coverage:[] as ReturnType<typeof formProgress>[],logicalCellsRead:0,workingBytesEstimated:0,
     scopeChanges:[] as {station:Station;formId:number;revision:number;change:string}[],
     scopeIssue:null as {relation:string;columns?:string[]}|null, metadata:null as Snapshot|null,
-    verifiedDefinitions:new Set<number>(),
+    verifiedDefinitions:new Set<number>(),absent:new Set<number>(),
     stations:[] as {station:Station;rowsExpected:string;rowsRead:string;columnsRead:number;endOfStream:boolean}[],
     winners,older};
   let client:Session|undefined;
@@ -331,7 +374,7 @@ export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,in
 
       for(const form of forms.filter(form=>form.catalog)){
         const progress=byForm.get(form.formId)!;
-        if(verifyDefinitions.has(form.formId))await checkDefinitions(form);
+        if(baseline||verifyDefinitions.has(form.formId))await checkDefinitions(form);
         report.failedStep=form.relation+':physical';
         const sourceNames=new Set(form.columns.map(column=>column.name));
         const select=target.columns.map(column=>sourceNames.has(column.name)?q(column.name):'NULL::'+column.type+' AS '+q(column.name));
@@ -422,7 +465,12 @@ export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,in
       const selected:LosslessRow[]=[];
       const prior=new Map<number,LosslessRow>();
       for(const versions of lineages.values()){
-        const winner=selectHistoricalWinner(versions);
+        let winner:number|null=null;
+        try{winner=selectHistoricalWinner(versions);}
+        catch(error){
+          if(!baseline||!(error instanceof BackfillError))throw error;
+          // Keep every payload for direct reconciliation. No arbitrary winner for ambiguous groups.
+        }
         for(const doc of versions){
           requireRead(doc.ownProjection&&doc.row,'HISTORICAL_LOGICAL_VERSION_HAS_NO_PAYLOAD');
           const form=byForm.get(doc.form)!;
@@ -437,6 +485,20 @@ export async function readHistoricalDocuments(config:DatabaseConfig,plan:Plan,in
       older.set(target.station,prior);
       report.stations.push({station:target.station,rowsExpected:String(lineages.size),rowsRead:String(selected.length),
         columnsRead:target.count,endOfStream:true});
+    }
+    if(baseline){
+      report.failedStep='published-key-coverage';
+      requireRead(report.coverage.every(item=>item.endOfStream),'HISTORICAL_COVERAGE_INCOMPLETE');
+      const roots=new Map<number,Station>();
+      for(const doc of [...documents.values(),...baseline.map(key=>({...key,original:key.root}))]){
+        for(const key of [doc.id,doc.original]){
+          requireRead(!roots.has(key)||roots.get(key)===doc.station,'HISTORICAL_DOCUMENT_KEY_COLLISION');
+          roots.set(key,doc.station);
+        }
+      }
+      const missing=baseline.filter(key=>!documents.has(key.id)&&byForm.get(key.form)?.station===key.station&&
+        key.id>0&&key.root>0&&historicalTimestampKey(key.registered)&&historicalTimestampKey(key.updated));
+      report.absent=await provePublishedAbsence(missing,documents,query);
     }
     budget();
     report.status='COMPLETE';
