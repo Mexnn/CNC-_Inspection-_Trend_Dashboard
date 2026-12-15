@@ -10,7 +10,7 @@ export interface AccountService {
   currentSession(): Promise<Session | null>;
   login(employeeId: string, password: string): Promise<Session>;
   logout(): Promise<void>;
-  listUsers(): Promise<User[]>;
+  listUsers(signal?: AbortSignal): Promise<User[]>;
   createUser(user: UserInput): Promise<void>;
   updateUser(id: string, user: UserInput): Promise<void>;
   /** Optional so existing injected Test/Mock AccountService implementations remain compatible. */
@@ -145,11 +145,24 @@ export function createAccountService(fetcher: Fetcher = fetch, coordinator?: Ref
     }
     return refreshInFlight;
   }
-  async function authenticated<T>(action:()=>Promise<T>):Promise<T> {
+  async function authenticated<T>(action:()=>Promise<T>, signal?:AbortSignal):Promise<T> {
+    signal?.throwIfAborted();
     try{return await action();}
     catch(error){
       if(!(error instanceof ApiError)||error.status!==401)throw error;
-      await refresh();
+      signal?.throwIfAborted();
+      if (signal) {
+        let abort: () => void = () => {};
+        const interrupted = new Promise<never>((_, reject) => {
+          abort = () => reject(signal.reason);
+          signal.addEventListener('abort', abort, { once: true });
+        });
+        try { await Promise.race([refresh(), interrupted]); }
+        finally { signal.removeEventListener('abort', abort); }
+      } else {
+        await refresh();
+      }
+      signal?.throwIfAborted();
       return action(); // Exactly one retry.
     }
   }
@@ -189,16 +202,33 @@ export function createAccountService(fetcher: Fetcher = fetch, coordinator?: Ref
       await mutation('/api/v1/auth/logout','POST');
       await csrf();
     },
-    async listUsers(){
-      const users:User[]=[];let cursor:string|null=null;const seen=new Set<string>();
-      do {
-        const params=new URLSearchParams({limit:'100'});if(cursor)params.set('cursor',cursor);
-        const page:{users:User[];next_cursor:string|null}=await authenticated(()=>request('/api/v1/admin/users?'+params));
-        users.push(...page.users);cursor=page.next_cursor;
-        if(cursor&&seen.has(cursor))throw new Error('ไม่สามารถโหลดรายชื่อผู้ใช้ครบได้');
-        if(cursor)seen.add(cursor);
-      }while(cursor);
-      return users;
+    async listUsers(signal = AbortSignal.timeout(20_000)){
+      const users:User[]=[];
+      const ids=new Set<string>(), cursors=new Set<string>();
+      let cursor:string|null=null;
+      const incomplete = 'ไม่สามารถโหลดรายชื่อผู้ใช้ครบได้';
+      // The ceiling bounds a broken cursor chain without returning a truncated roster.
+      for (let pageNumber=0; pageNumber<200; pageNumber++) {
+        const params=new URLSearchParams({limit:'100'});
+        if(cursor)params.set('cursor',cursor);
+        const page=await authenticated(
+          ()=>request<{users:User[];next_cursor:string|null}>('/api/v1/admin/users?'+params,{signal}), signal);
+        signal.throwIfAborted();
+        if(!page || !Array.isArray(page.users) || page.users.length>100)throw new Error(incomplete);
+        for(const user of page.users){
+          if(!user || typeof user.user_id!=='string' || !user.user_id || ids.has(user.user_id) ||
+             typeof user.employee_id!=='string' || typeof user.full_name!=='string' ||
+             (user.role!=='admin' && user.role!=='viewer') || typeof user.is_active!=='boolean' ||
+             (user.last_login!==null && typeof user.last_login!=='string'))throw new Error(incomplete);
+          ids.add(user.user_id);
+          users.push(user);
+        }
+        cursor=page.next_cursor;
+        if(cursor===null)return users;
+        if(typeof cursor!=='string' || !cursor || cursors.has(cursor) || !page.users.length)throw new Error(incomplete);
+        cursors.add(cursor);
+      }
+      throw new Error(incomplete);
     },
     async createUser(user){await ensureSession();await mutation('/api/v1/admin/users','POST',{employee_id:user.employee_id,full_name:user.full_name,role:user.role});},
     async updateUser(id,user){await ensureSession();await mutation('/api/v1/admin/users/'+encodeURIComponent(id),'PATCH',user);},

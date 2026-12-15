@@ -27,6 +27,61 @@ it('loads all user pages and excludes is_active from creation', async () => {
   expect(JSON.parse(String((fetcher.mock.calls[4][1] as RequestInit).body))).toEqual({employee_id:'00001',full_name:'Viewer Test',role:'viewer'});
 });
 
+it('reads complete 100-record cursor pages and rejects duplicated IDs or incomplete envelopes',async()=>{
+  const rows=Array.from({length:301},(_,index)=>({...user,user_id:String(index+1),last_login:null}));
+  const fetcher=vi.fn()
+    .mockResolvedValueOnce(json({users:rows.slice(0,100),next_cursor:'100'}))
+    .mockResolvedValueOnce(json({users:rows.slice(100,200),next_cursor:'200'}))
+    .mockResolvedValueOnce(json({users:rows.slice(200,300),next_cursor:'300'}))
+    .mockResolvedValueOnce(json({users:rows.slice(300),next_cursor:null}));
+  expect(await createAccountService(fetcher).listUsers()).toEqual(rows);
+  expect(fetcher.mock.calls.map(([url])=>String(url))).toEqual([
+    '/api/v1/admin/users?limit=100',
+    '/api/v1/admin/users?limit=100&cursor=100',
+    '/api/v1/admin/users?limit=100&cursor=200',
+    '/api/v1/admin/users?limit=100&cursor=300',
+  ]);
+  fetcher.mockReset().mockResolvedValueOnce(json({users:rows.slice(0,100),next_cursor:'100'}))
+    .mockResolvedValueOnce(json({users:rows.slice(99,102),next_cursor:null}));
+  await expect(createAccountService(fetcher).listUsers()).rejects.toThrow('ไม่สามารถโหลดรายชื่อผู้ใช้ครบได้');
+  fetcher.mockReset().mockResolvedValueOnce(json({users:rows.slice(0,100),next_cursor:'100'}))
+    .mockResolvedValueOnce(json({users:rows.slice(100,102)}));
+  await expect(createAccountService(fetcher).listUsers()).rejects.toThrow('ไม่สามารถโหลดรายชื่อผู้ใช้ครบได้');
+});
+
+it('does not fetch later pages after cancellation',async()=>{
+  const controller=new AbortController();
+  const fetcher=vi.fn(async (_path: RequestInfo|URL, options?: RequestInit)=>{
+    expect(options?.signal).toBe(controller.signal);
+    controller.abort();
+    return json({users:[{...user,last_login:null}],next_cursor:'1'});
+  });
+  await expect(createAccountService(fetcher).listUsers(controller.signal)).rejects.toMatchObject({name:'AbortError'});
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('cancels the list wait during shared authentication recovery without replaying the list',async()=>{
+  const controller=new AbortController();
+  let finishRefresh!: (response:Response)=>void;
+  let enteredRefresh!: ()=>void;
+  const entered=new Promise<void>(resolve=>{enteredRefresh=resolve;});
+  const fetcher=vi.fn(async (path: RequestInfo|URL)=>{
+    const endpoint=String(path);
+    if(endpoint.includes('/admin/users'))return json({},401);
+    if(endpoint.endsWith('/csrf'))return json({csrfToken:'synthetic'});
+    enteredRefresh();
+    return new Promise<Response>(resolve=>{finishRefresh=resolve;});
+  });
+  const service=createAccountService(fetcher);
+  const list=service.listUsers(controller.signal);
+  await entered;
+  controller.abort();
+  await expect(list).rejects.toMatchObject({name:'AbortError'});
+  finishRefresh(json({user}));
+  await Promise.resolve();
+  expect(fetcher.mock.calls.filter(([path])=>String(path).includes('/admin/users'))).toHaveLength(1);
+});
+
 
 it('returns a safe conflict message for a duplicate employee ID', async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(json({user})).mockResolvedValueOnce(json({csrfToken:'csrf'})).mockResolvedValueOnce(json({error:{code:'EMPLOYEE_ID_DUPLICATE',message:'internal detail'}},409));

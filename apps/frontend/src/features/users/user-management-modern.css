@@ -29,17 +29,11 @@
  padding:8px 12px;
  font-size:.84rem;
 }
-.user-admin-page .user-admin-summary{
- margin:0 0 16px;
- overflow:hidden;
- border:1px solid #d9e6f1;
- border-radius:15px;
- background:#fff;
- box-shadow:0 7px 20px -18px rgba(30,75,117,.38);
-}
+.user-admin-page .user-admin-summary{margin:0 0 16px}
 .user-admin-page .user-admin-stat-strip{
  display:grid;
  grid-template-columns:repeat(4,minmax(0,1fr));
+ gap:16px;
  padding:0;
  margin:0;
 }
@@ -48,34 +42,35 @@
  --stat-tint:#f5f9fd;
  display:flex;
  flex-direction:column;
- align-items:flex-start;
  justify-content:space-between;
- gap:6px;
+ gap:12px;
  min-width:0;
- padding:14px 18px;
+ min-height:128px;
+ padding:20px 22px;
+ border:1px solid #d9e6f1;
+ border-radius:15px;
  background:linear-gradient(180deg,var(--stat-tint) 0%,#fff 95%);
+ box-shadow:0 7px 20px -18px rgba(30,75,117,.38);
 }
 .user-admin-page .user-admin-stat-admin{--stat-accent:#5d7ea8;--stat-tint:#f7f9fd}
 .user-admin-page .user-admin-stat-viewer{--stat-accent:#809bb4;--stat-tint:#f9fbfd}
 .user-admin-page .user-admin-stat-active{--stat-accent:#2b8e79;--stat-tint:#f5faf8}
-.user-admin-page .user-admin-stat+.user-admin-stat{border-left:1px solid #e2ebf4}
 .user-admin-page .user-admin-stat dt{
  display:flex;
  align-items:center;
+ justify-content:space-between;
  gap:8px;
  min-width:0;
- font-size:.81rem;
+ font-size:.9375rem;
  font-weight:740;
  color:#3f5871;
  line-height:1.45;
 }
-.user-admin-page .user-admin-stat dt::before{
- content:'';
+.user-admin-page .user-admin-stat dt svg{
  flex:none;
- width:7px;
- height:7px;
- border-radius:50%;
- background:var(--stat-accent);
+ width:24px;
+ height:24px;
+ color:var(--stat-accent);
 }
 .user-admin-page .user-admin-stat dd{
  min-width:0;
@@ -88,7 +83,7 @@
  .user-admin-page .user-admin-stat:hover dd{transform:translateY(-2px)}
 }
 .user-admin-page .user-admin-stat strong{
- font-size:1.55rem;
+ font-size:2rem;
  font-weight:820;
  line-height:1.12;
  letter-spacing:-.035em;
@@ -172,14 +167,36 @@
  line-height:1.65;
 }
 .user-admin-page .user-admin-state p{margin:0}
-.user-admin-page .user-admin-state-error{color:#a63b50}
-.user-admin-page .user-admin-loading .user-admin-state{min-height:0;margin:0;padding:8px}
-.user-admin-page .user-admin-skeleton{display:grid;gap:1px}
-.user-admin-page .user-admin-skeleton span{
- height:48px;
+.user-admin-page .user-admin-list-error{
+ display:flex;
+ align-items:center;
+ flex-wrap:wrap;
+ gap:8px;
+ margin:0 0 12px;
+ font-size:.84rem;
+ color:#a63b50;
+}
+.user-admin-page .user-admin-list-error small{display:block;color:#61738a}
+.user-admin-page .user-admin-refresh{min-inline-size:126px}
+.user-admin-page .user-admin-refresh[aria-disabled="true"]{opacity:.6;cursor:wait;background:#fff;border-color:#cfdae6}
+.user-admin-page .user-admin-skeleton span,
+.user-admin-page .user-admin-items-loading :is(tr:not(.user-admin-skeleton) td,.user-card:not(.user-admin-skeleton))::after{
+ display:block;
+ height:18px;
  border-radius:6px;
  background:#f0f5fa;
  animation:user-admin-pulse 950ms ease-in-out infinite alternate;
+}
+.user-admin-page .user-admin-table .user-admin-skeleton td{height:47px}
+.user-admin-page .user-cards .user-admin-skeleton{min-height:145px}
+.user-admin-page .user-cards .user-admin-skeleton span{margin:8px 0}
+.user-admin-page .user-admin-items-loading :is(tr:not(.user-admin-skeleton) td,.user-card:not(.user-admin-skeleton)){position:relative}
+.user-admin-page .user-admin-items-loading :is(tr:not(.user-admin-skeleton) td,.user-card:not(.user-admin-skeleton))>*{visibility:hidden}
+.user-admin-page .user-admin-items-loading :is(tr:not(.user-admin-skeleton) td,.user-card:not(.user-admin-skeleton))::after{
+ content:'';
+ position:absolute;
+ inset:50% 12px auto;
+ transform:translateY(-50%);
 }
 
 .user-admin-page .user-admin-table-wrap{max-width:100%;overflow-x:auto;border:1px solid #e1eaf2;border-radius:13px}
@@ -378,7 +395,7 @@
 .user-dialog.account-dialog :is(.button,.account-dialog-close){
  transition:background-color 150ms,border-color 150ms,box-shadow 150ms,transform 100ms ease;
 }
-.user-admin-page :is(.button,.text-button,.user-page-actions button:not(.is-current),.user-page-jump button):active:not(:disabled),
+.user-admin-page :is(.button,.text-button,.user-page-actions button:not(.is-current),.user-page-jump button):active:not(:disabled,[aria-disabled="true"]),
 .user-dialog.account-dialog :is(.button,.account-dialog-close):active:not(:disabled){transform:scale(.98)}
 :is(.user-admin-page,.user-dialog.account-dialog) .admin-select-menu{animation:user-admin-dropdown-in 140ms ease-out}
 :is(.user-admin-page,.user-dialog.account-dialog) .admin-select-trigger>svg{transition:transform 150ms ease}
@@ -386,14 +403,18 @@
 .user-admin-page .user-admin-page-change{animation:user-admin-fade 150ms ease-out}
 .user-admin-page .user-admin-refreshing{animation:user-admin-spin 850ms linear infinite}
 
+@container users (width < 860px){
+ .user-admin-page .user-admin-stat-strip{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .user-admin-page .user-admin-stat{min-height:116px;padding:16px}
+ .user-admin-page .user-admin-stat strong{font-size:1.75rem}
+}
 @container users (max-width:740px){
  .user-admin-page fieldset.user-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
  .user-admin-page .user-admin-search-field{grid-column:1/-1}
 }
 @container users (max-width:650px){
- .user-admin-page .user-admin-stat-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
- .user-admin-page .user-admin-stat:nth-child(3){border-left:0}
- .user-admin-page .user-admin-stat:nth-child(n+3){border-top:1px solid #e2ebf4}
+ .user-admin-page .user-admin-stat dt{font-size:.875rem;gap:4px}
+ .user-admin-page .user-admin-stat dt svg{width:20px;height:20px}
  .user-admin-page .user-admin-table-wrap{display:none}
  .user-admin-page .user-cards{display:grid;gap:10px}
  .user-admin-page .user-card{
@@ -411,13 +432,17 @@
  .user-admin-page .user-card>.button{min-height:44px}
 }
 @container users (max-width:450px){
- .user-admin-page .user-admin-stat{padding:12px}
+ .user-admin-page .user-admin-stat{padding:14px}
  .user-admin-page .user-admin-panel{padding:12px}
  .user-admin-page :is(.user-admin-primary-actions,.user-admin-panel-actions) .button{min-height:44px}
  .user-admin-page .user-list-pagination{align-items:stretch;flex-direction:column;text-align:center}
  .user-admin-page .user-page-actions button{min-width:44px;height:44px}
  .user-admin-page .user-page-jump{justify-content:center}
  .user-admin-page .user-page-jump :is(input,button){min-height:44px}
+}
+@container users (max-width:320px){
+ .user-admin-page .user-admin-stat{padding:12px}
+ .user-admin-page .user-admin-stat dt svg{width:18px;height:18px}
 }
 @media(max-width:650px){
  .user-admin-page .user-admin-search-wrap,.user-admin-page .user-filters .user-admin-clear{min-height:46px}
@@ -435,6 +460,7 @@
 @media(prefers-reduced-motion:reduce){
  .user-admin-page,
  .user-admin-page :is(.user-admin-page-change,.user-admin-feedback,.user-admin-skeleton span,.user-admin-refreshing),
+ .user-admin-page .user-admin-items-loading :is(tr:not(.user-admin-skeleton) td,.user-card:not(.user-admin-skeleton))::after,
  .user-dialog.account-dialog[open],
  :is(.user-admin-page,.user-dialog.account-dialog) .admin-select-menu,
  .user-dialog.account-dialog::backdrop{animation:none}

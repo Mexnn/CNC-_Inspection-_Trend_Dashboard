@@ -6,20 +6,27 @@ import { BatchSummary, ImportSteps, PaginationControls } from './UserImportCommo
 import { FileSpreadsheet, Download, Upload, LoaderCircle, CloudUpload, Info, X, CheckCircle2 } from 'lucide-react';
 import './user-import-modern.css';
 
-type Props={userId:string;initialBatch?:Batch;onClose:()=>void;onHistory:()=>void;onExpired:()=>void};
-export function UserImportDialog({userId,initialBatch,onClose,onHistory,onExpired}:Props){
+type Props={userId:string;initialBatch?:Batch;onClose:(reported:boolean)=>void;onHistory:()=>void;onExpired:()=>void;onCommitted?:()=>void};
+export function UserImportDialog({userId,initialBatch,onClose,onHistory,onExpired,onCommitted}:Props){
  const dialog=useRef<HTMLDialogElement>(null), activityTime=useRef(0), mounted=useRef(true), activityInFlight=useRef<Promise<void>|null>(null);
+ const reported=useRef<string|undefined>(undefined);
  const [file,setFile]=useState<File|null>(null),[batch,setBatch]=useState<Batch|null>(initialBatch??null),[preview,setPreview]=useState<Preview|null>(null),[validationErrors,setValidationErrors]=useState<ErrorPage|null>(null),[page,setPage]=useState(1),[filter,setFilter]=useState('all');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[uncertain,setUncertain]=useState(false),[uploadUncertain,setUploadUncertain]=useState(false);
  const [dragging,setDragging]=useState(false);
  function chooseFile(next:File|null){setFile(next);setError('');}
  useEffect(()=>{mounted.current=true;if(!dialog.current?.open)dialog.current?.showModal();return()=>{mounted.current=false;};},[]);
+ useEffect(()=>{
+  if(!batch || !onCommitted || reported.current===batch.batch_id || batch.inserted_count<=0 ||
+    (batch.status!=='success' && batch.status!=='partial'))return;
+  reported.current=batch.batch_id;
+  onCommitted();
+ },[batch,onCommitted]);
  const showError=(e:unknown)=>{if(e instanceof ApiError && e.status===401){onExpired();return;}setError(importErrorMessage(e));};
  useEffect(()=>{if(!batch || !['validating','importing'].includes(batch.status))return;let active=true;const tick=async()=>{if(document.visibilityState!=='visible')return;try{const next=await importService.detail(batch.batch_id);if(active)setBatch(next);}catch(e){if(active)showError(e);}};const timer=window.setInterval(()=>void tick(),5000);return()=>{active=false;window.clearInterval(timer);};},[batch?.batch_id,batch?.status]);
  useEffect(()=>{if(!batch || batch.status!=='awaiting_confirmation')return;let active=true;setPreview(null);importService.preview(batch.batch_id,page).then(value=>{if(active){setPreview(value);setBatch(value.batch);}}).catch(e=>{if(active)showError(e);});return()=>{active=false;};},[batch?.batch_id,batch?.status,page]);
  useEffect(()=>{if(!batch || batch.status!=='validation_failed')return;let active=true;setPreview(null);setValidationErrors(null);importService.errors(batch.batch_id,page).then(value=>{if(active)setValidationErrors(value);}).catch(e=>{if(active)showError(e);});return()=>{active=false;};},[batch?.batch_id,batch?.status,page]);
  async function activity(){if(!batch || busy || !pendingConfirmation(batch.status) || batch.uploaded_by_user_id!==userId || Date.now()-activityTime.current<30000)return;activityTime.current=Date.now();const task=importService.activity(batch.batch_id).catch(e=>showError(e));activityInFlight.current=task;await task;activityInFlight.current=null;}
- async function close(){if(busy)return;setError('');if(uncertain){setError('สถานะยังไม่แน่ชัด กรุณาตรวจสอบสถานะก่อนปิด');return;}if(batch&&pendingConfirmation(batch.status)&&batch.confirmed_at===null&&batch.uploaded_by_user_id===userId){setBusy(true);try{await activityInFlight.current;await importService.cancel(batch.batch_id);}catch(e){try{setBatch(await importService.detail(batch.batch_id));}catch{/* Keep the dialog open if the status cannot be confirmed. */}showError(e);setBusy(false);return;}setBusy(false);}onClose();}
+ async function close(){if(busy)return;setError('');if(uncertain){setError('สถานะยังไม่แน่ชัด กรุณาตรวจสอบสถานะก่อนปิด');return;}if(batch&&pendingConfirmation(batch.status)&&batch.confirmed_at===null&&batch.uploaded_by_user_id===userId){setBusy(true);try{await activityInFlight.current;await importService.cancel(batch.batch_id);}catch(e){try{setBatch(await importService.detail(batch.batch_id));}catch{/* Keep the dialog open if the status cannot be confirmed. */}showError(e);setBusy(false);return;}setBusy(false);}onClose(Boolean(batch && reported.current===batch.batch_id));}
  async function upload(){if(!file||uploadUncertain)return;if(!file.name.toLowerCase().endsWith('.xlsx')||file.size>5*1024*1024){setError('เลือกไฟล์ .xlsx ขนาดไม่เกิน 5 MiB');return;}setBusy(true);setError('');try{setBatch(await importService.upload(file));}catch(e){setUploadUncertain(!(e instanceof ImportError) || e.status>=500);showError(e);}finally{setBusy(false);}}
  const canConfirm=(value:Batch)=>value.status==='awaiting_confirmation' && value.confirmed_at===null;
  async function confirm(){if(!batch || busy || uncertain || !canConfirm(batch))return;setBusy(true);setError('');setUncertain(true);try{await activityInFlight.current;const next=await importService.confirm(batch.batch_id);setBatch(next);setPreview(null);setUncertain(false);}catch(e){try{const conflict=e instanceof ImportError && e.status===409 && e.batch?.batch_id===batch.batch_id ? e.batch : null;const latest=conflict??await importService.detail(batch.batch_id);setBatch(latest);const rejected=e instanceof ImportError && ((e.status===503 && e.code==='IMPORT_WORKER_UNAVAILABLE') || e.status===409);setUncertain(!rejected && canConfirm(latest));showError(e);}catch{setError('ไม่ทราบสถานะการยืนยัน กรุณาตรวจสอบสถานะก่อนดำเนินการต่อ');}}finally{if(mounted.current)setBusy(false);}}
