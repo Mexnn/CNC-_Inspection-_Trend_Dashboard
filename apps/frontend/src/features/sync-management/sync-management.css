@@ -6,30 +6,73 @@
 .sync-summary-states { margin-top: 10px; }
 .sync-schedule { color: #465e77; font-size: .8rem; }
 .sync-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.sync-form-summary {
+.sync-form-summary-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px 20px;
-  margin: 20px 0;
-  padding: 12px 16px;
-  border: 1px solid #dfe8f1;
-  border-radius: 12px;
-  background: #f6f9fc;
+  gap: 10px 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #e3ebf4;
 }
-.sync-form-summary[data-pending="true"] { border-color: #ecdaaf; background: #fff9eb; }
-.sync-form-summary p { margin: 4px 0 0; color: #455d74; font-size: .88rem; }
+.sync-form-summary-header h2,
+.sync-form-summary-schedule,
+.sync-form-summary-result,
+.sync-form-summary .sync-form-summary-pending {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.sync-form-summary-header h2 { color: #183b56; }
+.sync-form-summary svg { flex: none; }
+.sync-form-summary-schedule { font-size: .8125rem; color: #465e77; }
+.sync-form-summary-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 20px;
+  padding-top: 16px;
+}
+.sync-form-summary-body > div { flex: 1 1 180px; min-width: 0; }
+.sync-form-summary-body > div:first-child { flex-basis: 220px; }
+.sync-form-summary .sync-form-summary-label { margin-bottom: 5px; color: #50657b; font-size: .8125rem; }
+.sync-form-summary-result { color: #46586b; }
+.sync-form-summary-result[data-tone="success"] { color: #116242; }
+.sync-form-summary-result[data-tone="warning"] { color: #765005; }
+.sync-form-summary-result[data-tone="progress"] { color: #18568c; }
+.sync-form-summary-time { color: #365876; font-size: .9375rem; font-weight: 620; }
+.sync-form-summary .sync-form-summary-action {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 13px;
+  font-size: .8125rem;
+}
+.sync-form-summary .sync-form-summary-pending {
+  margin-top: 16px;
+  padding: 9px 12px;
+  border: 1px solid #ecdaaf;
+  border-radius: 9px;
+  background: #fff7e1;
+  color: #78530a;
+  font-size: .8125rem;
+}
+.sync-form-summary .sync-form-summary-unconfirmed {
+  margin-top: 12px;
+  color: #465e77;
+  font-size: .8125rem;
+}
 .sync-panel .muted { font-size: .88rem; margin: 8px 0; }
 .sync-controls, .sync-run { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .sync-controls button { min-height: 44px; }
-.sync-automatic-switch {
+.sync-summary .sync-automatic-switch {
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-width: 106px;
-  padding: 5px 10px;
+  gap: 12px;
+  min-height: 48px;
+  width: 148px;
+  max-width: 100%;
+  padding: 5px 12px;
   border: 0;
   border-radius: 999px;
   background: #64748b;
@@ -37,16 +80,57 @@
   font: inherit;
   font-size: .875rem;
   font-weight: 700;
-  cursor: pointer;
+  transition: background-color .16s, box-shadow .16s, transform .16s;
 }
 .sync-automatic-switch[aria-checked="true"] { background: #15803d; }
 .sync-automatic-switch[aria-checked="false"] { background: #6b7280; }
 .sync-automatic-switch:enabled:hover { box-shadow: inset 0 0 0 2px #ffffff90; }
 .sync-automatic-switch:disabled { cursor: not-allowed; }
-.sync-automatic-switch:not([aria-checked]) { background: #edf1f5; color: #46586b; }
-.sync-switch-thumb { flex: 0 0 25px; height: 25px; border-radius: 50%; background: #fff; }
-.sync-automatic-switch[aria-checked="true"] .sync-switch-thumb { order: 1; }
+.sync-automatic-switch:not([aria-checked]) { justify-content: center; background: #edf1f5; color: #46586b; }
+.sync-switch-track {
+  display: flex;
+  align-items: center;
+  flex: 0 0 54px;
+  height: 30px;
+  padding: 3px;
+  background: #ffffff12;
+  box-shadow: inset 0 0 0 1px #ffffff90;
+  border-radius: 999px;
+}
+.sync-switch-thumb {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  color: #6b7280;
+  transition: transform .2s ease-out, color .16s;
+}
+.sync-automatic-switch[aria-checked="true"] .sync-switch-thumb { transform: translateX(24px); color: #15803d; }
 .sync-automatic-switch:disabled .sync-switch-thumb { background: #e2e8f0; }
+.sync-summary .sync-manual-run {
+  gap: 10px;
+  min-height: 48px;
+  width: 198px;
+  max-width: 100%;
+  padding: 8px 16px;
+  border-radius: 11px;
+  transition: background-color .16s, transform .16s, box-shadow .16s;
+}
+.sync-manual-run svg { flex: none; transition: transform .16s; }
+.sync-manual-run:enabled:hover { transform: translateY(-1px); }
+.sync-manual-run:enabled:hover svg { transform: rotate(35deg); }
+.sync-summary :is(.sync-automatic-switch, .sync-manual-run):enabled:active { transform: scale(.98); }
+.sync-manual-run[aria-busy="true"] svg { animation: sync-manual-spin .9s linear infinite; }
+@keyframes sync-manual-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .sync-summary :is(.sync-automatic-switch, .sync-switch-thumb, .sync-manual-run, .sync-manual-run svg),
+  .sync-form-summary .sync-form-summary-action { transition: none; }
+  .sync-summary :is(.sync-automatic-switch, .sync-manual-run):enabled:is(:hover, :active),
+  .sync-manual-run:enabled:hover svg { transform: none; }
+  .sync-manual-run[aria-busy="true"] svg { animation: none; }
+}
 .sync-run { margin: 14px 0; font-size: .85rem; color: #465e77; }
 .sync-stage { padding: 16px 0; border-top: 1px solid #e3ebf4; }
 .sync-stage:first-of-type { margin-top: 14px; }
@@ -86,7 +170,10 @@
 .sync-management :is(button, summary, [tabindex]):focus-visible { outline: 2px solid #2166a6; outline-offset: 2px; }
 @media (max-width: 600px) {
   .sync-panel { padding: 15px; }
-  .sync-form-summary { align-items: start; flex-direction: column; }
+  .sync-form-summary-header h2, .sync-form-summary-result { font-size: .9375rem; }
+  .sync-form-summary-body { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .sync-form-summary-action, .sync-summary .sync-controls,
+  .sync-summary .sync-automatic-switch, .sync-summary .sync-manual-run { width: 100%; }
   .sync-timestamps { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
   .sync-timestamps > div { padding: 9px; }
   .sync-timestamps dd { font-size: .84rem; }

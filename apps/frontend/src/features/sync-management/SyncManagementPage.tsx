@@ -1,5 +1,5 @@
 import { pageLabels } from '../../lib/page-labels';
-import { ArrowRight, ChevronLeft, ChevronRight, Clock3, RefreshCw } from 'lucide-react';
+import { ArrowRight, Check, ChevronLeft, ChevronRight, Clock3, LoaderCircle, Minus, RefreshCw } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ApiError } from '../../lib/account-service';
 import {
@@ -103,7 +103,7 @@ export function SyncManagementPage({ onExpired, onOpenFormLog, service = syncMan
   const [feedback, setFeedback] = useState('');
   const [automaticIntent, setAutomaticIntent] = useState<boolean | null>(null);
   const [lastAutomatic, setLastAutomatic] = useState<boolean>();
-  const [sending, setSending] = useState<'off' | 'change' | null>(null);
+  const [sending, setSending] = useState<'off' | 'on' | 'manual' | null>(null);
   const pendingAutomatic = useRef<boolean | null>(null);
   const expired = useRef(false);
   const mutating = useRef<AbortController | null>(null);
@@ -168,7 +168,7 @@ export function SyncManagementPage({ onExpired, onOpenFormLog, service = syncMan
       setAutomaticIntent(automatic);
       setLastAutomatic(status.automatic);
     }
-    setSending(automatic === false ? 'off' : 'change');
+    setSending(automatic === null ? 'manual' : automatic ? 'on' : 'off');
     poll.current?.abort();
     setFeedback('');
     try {
@@ -213,6 +213,10 @@ export function SyncManagementPage({ onExpired, onOpenFormLog, service = syncMan
   const interrupted = run?.outcome === 'INTERRUPTED' || interruptionCodes.includes(run?.error ?? '');
   const ready = !loading && !pollError && confirmsAutomatic(status) && !sending && !expired.current;
   const hasPendingRun = Boolean(status?.active || status?.effective === 'RUNNING');
+  const manualRunning = !loading && !pollError && !expired.current && confirmsAutomatic(status)
+    && !status.canRun && hasPendingRun;
+  const manualBusy = !expired.current && (sending === 'manual' || manualRunning);
+  const manualLabel = manualBusy ? sending === 'manual' ? 'กำลังส่งคำขอ…' : 'กำลังซิงค์ข้อมูล…' : 'ซิงค์ข้อมูลทันที';
   const workerState = pollError || !status || status.effective==='UNAVAILABLE' ? 'UNAVAILABLE'
     : !status.controlsEnabled ? 'DISABLED' : hasPendingRun ? 'RUNNING'
     : status.canRun ? 'IDLE' : 'UNKNOWN';
@@ -254,11 +258,16 @@ export function SyncManagementPage({ onExpired, onOpenFormLog, service = syncMan
             aria-label={automatic === undefined ? 'การซิงค์ข้อมูลอัตโนมัติ · ' + automaticLabel : 'การซิงค์ข้อมูลอัตโนมัติ'}
             aria-checked={automatic} aria-describedby={showLastAutomatic ? 'sync-automatic-previous' : undefined}
             disabled={!ready || automaticIntent !== null} onClick={() => void change(!status?.automatic)}>
-            {automatic !== undefined && <span className="sync-switch-thumb" aria-hidden="true" />}
-            {automaticLabel}
+            <span>{automaticLabel}</span>
+            {automatic !== undefined && <span className="sync-switch-track" aria-hidden="true">
+              <span className="sync-switch-thumb">{automatic ? <Check size={14} /> : <Minus size={14} />}</span>
+            </span>}
           </button>
-          <button type="button" className="button primary" disabled={!ready || !status?.canRun} onClick={() => void change(null)}>
-            <RefreshCw size={16} aria-hidden="true" /> ซิงค์ข้อมูลทันที</button>
+          <button type="button" className="button primary sync-manual-run" aria-busy={manualBusy}
+            disabled={!ready || !status?.canRun} onClick={() => void change(null)}>
+            {manualBusy ? <LoaderCircle size={18} aria-hidden="true" /> : <RefreshCw size={18} aria-hidden="true" />}
+            <span>{manualLabel}</span>
+          </button>
         </div>
       </div>
       {showLastAutomatic && <p id="sync-automatic-previous" className="muted">แสดงสถานะอัตโนมัติล่าสุดที่ยืนยันได้</p>}

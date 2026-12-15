@@ -6,6 +6,7 @@ import { allowedPage } from '../../src/app/App';
 import { ApiError } from '../../src/lib/account-service';
 import { SyncManagementPage } from '../../src/features/sync-management/SyncManagementPage';
 import { FormSyncSummary } from '../../src/features/sync-management/FormSyncSummary';
+import { formatSyncTime } from '../../src/features/sync-management/sync-management-time';
 import { systemLogService } from '../../src/features/system-log/system-log-service';
 import type { EventPage } from '../../../backend/src/modules/system-log/contract';
 import type { ConnectivitySnapshot, SyncControlStatus, SyncRun, SyncStage } from '../../src/features/sync-management/sync-management-service';
@@ -25,18 +26,23 @@ const history = async () => ({ items: [], page: 1, pageSize: 8, total: 0, audit:
 beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
 afterEach(() => vi.unstubAllGlobals());
 
+const observedAt = '2026-12-14T08:30:00.000Z';
+const verifiedForms: EventPage = {
+  snapshot: 'fixture', nextCursor: null, coverage: [], latestFormChanged: false, items: [],
+  formMonitor: { state: 'verified', observedAt, attemptedAt: observedAt, source: 'metadata', reason: null },
+};
+const pendingForm: EventPage['items'][number] = {
+  id: 'fixture', category: 'forms', source: 'form', occurredAt: observedAt, labelTh: 'Form',
+  actionCode: 'FACTORY_FORM_CHANGED', actor: { kind: 'system', id: null, displayName: null }, outcome: 'unknown', formStation: 'ARM',
+};
+
 test('indicates a confirmed unchanged round and keeps older pending changes visible until resolved', async () => {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
   const open = vi.fn();
-  const at = '2026-12-14T08:30:00.000Z';
-  const result: EventPage = {
-    snapshot: 'fixture', nextCursor: null, coverage: [], latestFormChanged: false,
-    formMonitor: { state: 'verified', observedAt: at, attemptedAt: at, source: 'metadata', reason: null },
-    items: [{ id: 'fixture', category: 'forms', source: 'form', occurredAt: at, labelTh: 'Form',
-      actionCode: 'FACTORY_FORM_CHANGED', actor: { kind: 'system', id: null, displayName: null }, outcome: 'unknown', formStation: 'ARM' }],
-  };
+  const result = { ...verifiedForms, items: [pendingForm] };
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   const list = vi.spyOn(systemLogService, 'list').mockResolvedValueOnce(result)
     .mockResolvedValueOnce({ ...result, items: [] }).mockResolvedValue({
       ...result, items: [], formMonitor: { ...result.formMonitor!, state: 'stale' },
@@ -45,24 +51,106 @@ test('indicates a confirmed unchanged round and keeps older pending changes visi
   try {
     await act(async () => root.render(<FormSyncSummary onOpenLog={open} onExpired={vi.fn()} />));
     expect(list).toHaveBeenCalledWith({ category: 'forms', outcome: 'unknown' }, null, expect.any(AbortSignal));
-    expect(host.textContent).toContain('ยังไม่พบการเปลี่ยนแปลงในรอบล่าสุด');
-    expect(host.textContent).toContain('ตรวจตารางใหม่และคอลัมน์ที่เพิ่ม ลบ หรือแก้ไขในแต่ละสถานี');
+    expect(host.querySelector('h2')?.textContent).toContain('ตรวจสอบตารางและคอลัมน์');
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('ไม่พบการเปลี่ยนแปลง');
+    expect(host.textContent).toContain('ทุก 15 นาที');
     expect(host.textContent).toContain('ตรวจล่าสุด');
+    expect(host.querySelector('time')?.textContent).toBe(formatSyncTime(observedAt));
     expect(host.textContent).toContain('ARM · รอระบบซิงค์ยืนยันว่าอ่านข้อมูลได้');
+    expect(host.querySelector('button')?.textContent).toBe('ดูรายการรอยืนยัน');
     host.querySelector('button')!.click();
     expect(open).toHaveBeenLastCalledWith(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(59_999); });
+    expect(list).toHaveBeenCalledTimes(1);
+    visibility.mockReturnValue('hidden');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(list).toHaveBeenCalledTimes(1);
+    visibility.mockReturnValue('visible');
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(host.textContent).not.toContain('รอระบบซิงค์ยืนยัน');
+    expect(host.querySelector('button')?.textContent).toBe('ดูประวัติการเปลี่ยนแปลง');
     host.querySelector('button')!.click();
     expect(open).toHaveBeenLastCalledWith(false);
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(host.textContent).toContain('ยังยืนยันผลตรวจล่าสุดไม่ได้');
-    expect(host.textContent).not.toContain('ยังไม่พบการเปลี่ยนแปลง');
+    expect(host.textContent).toContain('ตรวจล่าสุดที่ยืนยันได้');
+    expect(host.querySelector('time')?.textContent).toBe(formatSyncTime(observedAt));
+    expect(list).toHaveBeenCalledTimes(3);
   } finally {
     await act(async () => root.unmount());
     host.remove();
     vi.useRealTimers();
+    visibility.mockRestore();
     list.mockRestore();
+  }
+});
+
+test.each([
+  { name: 'changed', data: { latestFormChanged: true }, title: 'พบการเปลี่ยนแปลง', tone: 'warning', time: 'latest' },
+  { name: 'missing change flag', data: { latestFormChanged: undefined }, time: 'previous' },
+  { name: 'missing monitor', data: { formMonitor: null } },
+  { name: 'missing time', data: { formMonitor: { ...verifiedForms.formMonitor!, observedAt: null } } },
+  { name: 'invalid time', data: { formMonitor: { ...verifiedForms.formMonitor!, observedAt: 'invalid' } } },
+  { name: 'waiting', data: { formMonitor: { ...verifiedForms.formMonitor!, state: 'waiting', observedAt: null } }, title: 'รอผลตรวจครั้งแรก' },
+  { name: 'deferred', data: { formMonitor: { ...verifiedForms.formMonitor!, state: 'deferred' } }, title: 'รอการตรวจสอบ', time: 'previous' },
+  { name: 'unavailable coverage', data: { coverage: [{ category: 'forms', state: 'unavailable', reason: 'fixture' }] }, time: 'previous', incomplete: true },
+  { name: 'partial coverage with pending', data: { coverage: [{ category: 'forms', state: 'partial', reason: 'fixture' }], items: [pendingForm] }, time: 'previous', pending: true },
+  { name: 'cursor with pending', data: { items: [pendingForm], nextCursor: 'next' }, title: 'ไม่พบการเปลี่ยนแปลง', tone: 'success', time: 'latest', pending: true },
+  { name: 'cursor without known pending', data: { nextCursor: 'next' }, title: 'ไม่พบการเปลี่ยนแปลง', tone: 'success', time: 'latest', incomplete: true },
+] satisfies { name: string; data: Partial<EventPage>; title?: string; tone?: string; time?: string; pending?: boolean; incomplete?: boolean }[])(
+  'renders the monitor evidence accurately for $name',
+  async ({ data, title = 'ยังยืนยันผลตรวจล่าสุดไม่ได้', tone = 'neutral', time, pending = false, incomplete = false }) => {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const onOpenLog = vi.fn();
+    const list = vi.spyOn(systemLogService, 'list').mockResolvedValue({ ...verifiedForms, ...data });
+    try {
+      await act(async () => root.render(<FormSyncSummary onOpenLog={onOpenLog} onExpired={vi.fn()} />));
+      const status = host.querySelector('[role="status"]');
+      expect(status?.textContent).toBe(title);
+      expect(status?.getAttribute('data-tone')).toBe(tone);
+      expect(host.querySelector('time')?.getAttribute('datetime')).toBe(time ? observedAt : undefined);
+      expect(host.textContent?.includes('ตรวจล่าสุดที่ยืนยันได้')).toBe(time === 'previous');
+      expect(host.textContent?.includes('ยังยืนยันรายการรอยืนยันไม่ได้')).toBe(incomplete);
+      expect(host.textContent).not.toContain('ARM');
+      expect(Boolean(host.querySelector('.sync-form-summary-pending'))).toBe(pending);
+      const action = host.querySelector('button')!;
+      expect(action.textContent).toBe(pending ? 'ดูรายการรอยืนยัน' : 'ดูประวัติการเปลี่ยนแปลง');
+      action.click();
+      expect(onOpenLog).toHaveBeenCalledWith(pending);
+      expect(list).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+      list.mockRestore();
+    }
+  },
+);
+
+test('shows initial monitor loading and an unconfirmed result on error, then cancels polling on expiry', async () => {
+  vi.useFakeTimers();
+  const host = document.createElement('div');
+  const view = createRoot(host);
+  const onExpired = vi.fn();
+  let fail!: (reason: Error) => void;
+  const list = vi.spyOn(systemLogService, 'list')
+    .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }))
+    .mockRejectedValue(new ApiError(401, 'UNAUTHENTICATED'));
+  try {
+    await act(async () => view.render(<FormSyncSummary onOpenLog={vi.fn()} onExpired={onExpired} />));
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('กำลังโหลดผลตรวจ');
+    await act(async () => fail(new TypeError('fixture network error')));
+    expect(host.querySelector('[role="status"]')?.textContent).toBe('ยังยืนยันผลตรวจล่าสุดไม่ได้');
+    expect(onExpired).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(onExpired).toHaveBeenCalledOnce();
+    expect(list.mock.lastCall?.[2]?.aborted).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(list).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => view.unmount());
+    expect(vi.getTimerCount()).toBe(0);
+    list.mockRestore();
+    vi.useRealTimers();
   }
 });
 
@@ -109,6 +197,7 @@ test('paginates history eight at a time and reserves space during loading and on
     expect(button('ถัดไป').disabled).toBe(true);
     await act(async () => view.host.querySelector<HTMLButtonElement>('.sync-history button')!.click());
     expect(view.host.textContent).toContain('ผลการซิงค์จากประวัติ');
+    expect(view.host.querySelector('.sync-manual-run')?.getAttribute('aria-busy')).toBe('false');
     await act(async () => nav().querySelector<HTMLButtonElement>('[aria-label="หน้าที่ 1"]')!.click());
     expect(view.host.textContent).toContain('แสดง 1–8 จากทั้งหมด 17 รายการ');
     expect(service.change).not.toHaveBeenCalled();
@@ -200,6 +289,7 @@ test('shows current and historical stage results and keeps internal counters and
     expect(page.host.querySelector('.sync-stage [data-state="RUNNING"][data-tone="progress"]')).not.toBeNull();
     expect(page.host.querySelectorAll('.sync-stage')).toHaveLength(1);
     expect(page.host.textContent).toContain('รอบที่รับไว้ยังดำเนินต่อ');
+    expect(page.host.querySelector('.sync-manual-run[aria-busy="true"]')?.textContent).toBe('กำลังซิงค์ข้อมูล…');
     expect(page.host.textContent).toContain('ทุก 15 นาที');
     expect(page.host.textContent).not.toContain('ไม่ผ่านเงื่อนไข');
     expect(page.host.textContent).not.toMatch(/ลบตามเงื่อนไข|พักไว้|MODEL_MISSING/);
@@ -215,6 +305,7 @@ test('shows current and historical stage results and keeps internal counters and
     const tables = () => page.host.querySelectorAll<HTMLTableElement>('.sync-stage table');
     await act(async()=>items[0].click());
     expect(page.host.textContent).toContain('ผลการซิงค์จากประวัติ');
+    expect(page.host.querySelector('.sync-manual-run[aria-busy="true"]')?.textContent).toBe('กำลังซิงค์ข้อมูล…');
     expect(page.host.querySelector('[data-state="PARTIAL"][data-tone="warning"]')).not.toBeNull();
     expect(page.host.querySelector('.sync-stage [data-state="FAILED"][data-tone="failure"]')).not.toBeNull();
     expectTable(tables()[0], 'ข้อมูลจากโรงงาน', 'ข้อมูลในฐานกลาง');
@@ -256,10 +347,12 @@ test.each([
     expect(control().textContent).toBe('กำลังโหลด');
     expect(control().disabled).toBe(true);
     expect(control().hasAttribute('aria-checked')).toBe(false);
+    expect(control().querySelector('.sync-switch-thumb')).toBeNull();
     await act(async () => resolveStatus(next));
     expect(control().textContent).toBe('ยังยืนยันสถานะไม่ได้');
     expect(control().disabled).toBe(true);
     expect(control().hasAttribute('aria-checked')).toBe(false);
+    expect(page.host.querySelector('.sync-manual-run[aria-busy="false"]')?.textContent).toBe('ซิงค์ข้อมูลทันที');
     expect(page.host.textContent).toContain(worker);
     expect(service.change).not.toHaveBeenCalled();
   } finally { await page.unmount(); }
@@ -267,7 +360,7 @@ test.each([
 
 test('keeps OFF during an ON request and shows ON only after the server confirms it', async () => {
   let resolveChange!: (result: { status: SyncControlStatus; runId: null }) => void;
-  const on = snapshot('confirmed-on', true);
+  const on = { ...snapshot('confirmed-on', true), effective: 'IDLE' as const, canRun: true };
   const status = vi.fn().mockResolvedValueOnce(snapshot()).mockResolvedValue(on);
   const service = {
     status, history: vi.fn(history),
@@ -280,12 +373,68 @@ test('keeps OFF during an ON request and shows ON only after the server confirms
     expect(page.button.textContent).toBe('ปิดอยู่');
     expect(page.button.disabled).toBe(true);
     expect(page.host.textContent).toContain('กำลังส่งคำขอ');
+    expect(page.host.querySelector('.sync-manual-run[aria-busy="false"]')?.textContent).toBe('ซิงค์ข้อมูลทันที');
     await act(async () => resolveChange({ status: on, runId: null }));
     expect(page.button.getAttribute('aria-checked')).toBe('true');
     expect(page.button.textContent).toBe('เปิดอยู่');
     expect(page.button.disabled).toBe(false);
+    expect(page.button.querySelector('.sync-switch-thumb .lucide-check')).not.toBeNull();
     expect(service.change).toHaveBeenCalledWith('initial', true, expect.any(AbortSignal));
   } finally { await page.unmount(); }
+});
+
+test.each([null, new ApiError(409, 'SYNC_BUSY'), new TypeError('lost response'), new ApiError(401, 'UNAUTHENTICATED')])(
+  'locks manual sending until the actual request settles (%s)',
+  async error => {
+    const status = snapshot();
+    let settle!: () => void;
+    const service = {
+      status: vi.fn(async () => status),
+      history: vi.fn(history),
+      change: vi.fn(() => new Promise<{ status: SyncControlStatus; runId: string }>((resolve, reject) => {
+        settle = () => error ? reject(error) : resolve({ status, runId: 'accepted' });
+      })),
+    };
+    const page = await mountOffControl(service);
+    const manual = page.host.querySelector<HTMLButtonElement>('.sync-manual-run')!;
+    try {
+      await act(async () => { manual.click(); manual.click(); });
+      expect(service.change).toHaveBeenCalledTimes(1);
+      expect(service.change).toHaveBeenCalledWith(status.revision, null, expect.any(AbortSignal));
+      expect(manual.disabled).toBe(true);
+      expect(manual.getAttribute('aria-busy')).toBe('true');
+      expect(manual.textContent).toBe('กำลังส่งคำขอ…');
+      await act(async () => settle());
+      expect(manual.getAttribute('aria-busy')).toBe('false');
+      expect(manual.textContent).toBe('ซิงค์ข้อมูลทันที');
+      const expired = error instanceof ApiError && error.status === 401;
+      expect(manual.disabled).toBe(expired);
+      expect(page.onExpired).toHaveBeenCalledTimes(expired ? 1 : 0);
+      expect(page.host.textContent?.includes('รับคำขอซิงค์ข้อมูลแล้ว')).toBe(!error);
+      expect(page.host.querySelector('.sync-stage [data-state="COMPLETE"]')).toBeNull();
+    } finally { await page.unmount(); }
+  },
+);
+
+test('stops showing a current run when its status can no longer be confirmed', async () => {
+  vi.useFakeTimers();
+  const page = await mountOffControl({
+    status: vi.fn().mockResolvedValueOnce({ ...snapshot(), effective: 'RUNNING', canRun: false })
+      .mockRejectedValue(new TypeError('offline')),
+    history: vi.fn(history),
+    change: vi.fn(),
+  });
+  const manual = page.host.querySelector<HTMLButtonElement>('.sync-manual-run')!;
+  try {
+    expect(manual.getAttribute('aria-busy')).toBe('true');
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(manual.disabled).toBe(true);
+    expect(manual.getAttribute('aria-busy')).toBe('false');
+    expect(manual.textContent).toBe('ซิงค์ข้อมูลทันที');
+  } finally {
+    await page.unmount();
+    vi.useRealTimers();
+  }
 });
 
 test('failed ON and failed refresh identify the last confirmed setting without claiming success', async () => {
