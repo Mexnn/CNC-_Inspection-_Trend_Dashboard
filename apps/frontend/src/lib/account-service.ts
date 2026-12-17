@@ -1,5 +1,5 @@
 import { reportClientError } from './client-telemetry';
-import { browserRefreshCoordinator, type RefreshCoordinator } from './cross-tab-refresh';
+import { beginRotation, browserRefreshCoordinator, finishRotation, pendingRotation, type RefreshCoordinator } from './cross-tab-refresh';
 export type Role = 'admin' | 'viewer';
 export type User = { user_id: string; employee_id: string; full_name: string; role: Role; is_active: boolean; last_login: string | null };
 export type UserInput = Pick<User, 'employee_id' | 'full_name' | 'role'> & { is_active: boolean };
@@ -54,9 +54,18 @@ export function createAccountService(fetcher: Fetcher = fetch, coordinator?: Ref
   let accessDeadlineMs: number | null=null;
   let sessionDeadlineMs: number | null=null;
   let uncertainRotation=false;
+  let retryRefreshAt=0;
+  function changeEpoch() {
+    ++authEpoch;
+    clearTiming();
+    uncertainRotation=false;
+    sessionInFlight=null;
+    refreshInFlight=null;
+    return authEpoch;
+  }
 
   function clearTiming() { accessDeadlineMs=null; sessionDeadlineMs=null; cachedUser=null; }
-  function observeTiming(data: AuthEnvelope, startedAt: number) {
+  function observeTiming(data: AuthEnvelope, startedAt: number, pending: string | null = null) {
     const parsed=timingFromEnvelope(data, Math.max(0,Date.now()-startedAt));
     if (!parsed) return;
     const nextAccess=Date.now()+parsed.accessRemainingMs;
@@ -65,7 +74,10 @@ export function createAccountService(fetcher: Fetcher = fetch, coordinator?: Ref
     if (sessionDeadlineMs!==null && Math.abs(sessionDeadlineMs-nextSession)<5_000
       && accessDeadlineMs!==null && nextAccess+5_000<accessDeadlineMs) return;
     accessDeadlineMs=nextAccess;sessionDeadlineMs=nextSession;cachedUser=data.user;
-    if (parsed.accessRemainingMs>PROACTIVE_REFRESH_MARGIN_MS) uncertainRotation=false;
+    if (parsed.accessRemainingMs>PROACTIVE_REFRESH_MARGIN_MS) {
+      uncertainRotation=false;
+      finishRotation(pending);
+    }
   }
   const getSessionTiming=():SessionTiming | null=>
     accessDeadlineMs===null||sessionDeadlineMs===null?null:
@@ -91,9 +103,10 @@ export function createAccountService(fetcher: Fetcher = fetch, coordinator?: Ref
   }
   async function readSession() {
     const epoch=authEpoch,started=Date.now();
-    const result=await request<AuthEnvelope>('/api/v1/auth/me');
-    if(epoch!==authEpoch)throw new Error('SESSION_CHANGED_DURING_REFRESH');
-    observeTiming(result,started);
+    const pending=pendingRotation();
+    const result=await request<AuthEnvelope>('/api/v1/auth/me',{signal:AbortSignal.timeout(10_000)});
+    ensureEpoch(epoch);
+    observeTiming(result,started,pending);
     cachedUser=result.user;
     return result;
   }
@@ -104,15 +117,29 @@ export function createAccountService(fetcher: Fetcher = fetch, coordinator?: Ref
     if (!refreshInFlight) {
       const epoch=authEpoch;
       refreshInFlight=(async()=>{
-        const rotate=async()=>{
-          if(uncertainRotation) throw new RefreshOutcomeUnknownError();
+        const rotate=async(checkLease?:()=>void)=>{
           ensureEpoch(epoch);
+          if(uncertainRotation) throw new RefreshOutcomeUnknownError();
+          const wait=retryRefreshAt-Date.now();
+          if(wait>0)throw new ApiError(429,'RATE_LIMITED',Math.ceil(wait/1000));
+          if(checkLease && pendingRotation())throw new RefreshOutcomeUnknownError();
           const started=Date.now();
+          const signal=AbortSignal.timeout(10_000);
+          // A failed nonce GET cannot have consumed the rotating cookie.
+          const token=await csrf(signal);
+          signal.throwIfAborted();
+          ensureEpoch(epoch);
+          checkLease?.();
+          const pending=checkLease?beginRotation():null;
+          if(checkLease&&!pending)throw new RefreshOutcomeUnknownError();
           let data:AuthEnvelope;
           try{
-            const signal=AbortSignal.timeout(10_000);
-            data=await mutation<AuthEnvelope>('/api/v1/auth/refresh','POST',undefined,signal);
+            data=await request<AuthEnvelope>('/api/v1/auth/refresh',{method:'POST',signal,headers:{'X-CSRF-Token':token}});
           }catch(error){
+            if(error instanceof ApiError && error.status<500)finishRotation(pending);
+            ensureEpoch(epoch);
+            if(error instanceof ApiError && error.status===429)
+              retryRefreshAt=Date.now()+(error.retryAfterSeconds??30)*1000;
             // An unknown POST outcome may already have rotated the HttpOnly cookie.
             // Never automatically replay that possibly consumed refresh token.
             if (!(error instanceof ApiError) || error.status>=500) {
@@ -120,14 +147,15 @@ export function createAccountService(fetcher: Fetcher = fetch, coordinator?: Ref
             }
             throw error;
           }
+          finishRotation(pending);
           ensureEpoch(epoch);
           observeTiming(data,started);
           cachedUser=data.user;
-          await csrf().catch(()=>{ /* Next protected mutation obtains its own nonce. */ });
+          await csrf(signal).catch(()=>{ /* Next protected mutation obtains its own nonce. */ });
           ensureEpoch(epoch);
           return data.user;
         };
-        const underLock=async()=>{
+        const underLock=async(checkLease?:()=>void)=>{
           ensureEpoch(epoch);
           try{
             const current=await readSession();
@@ -139,17 +167,23 @@ export function createAccountService(fetcher: Fetcher = fetch, coordinator?: Ref
             if(!(error instanceof ApiError) || error.status!==401) throw error;
           }
           ensureEpoch(epoch);
-          return rotate();
+          return rotate(checkLease);
         };
         return crossTabRefresh?crossTabRefresh(underLock):rotate();
-      })().finally(()=>{refreshInFlight=null;});
+      })().finally(()=>{if(epoch===authEpoch)refreshInFlight=null;});
     }
     return refreshInFlight;
   }
   async function authenticated<T>(action:()=>Promise<T>, signal?:AbortSignal):Promise<T> {
     signal?.throwIfAborted();
-    try{return await action();}
+    const epoch=authEpoch;
+    try{
+      const result=await action();
+      ensureEpoch(epoch);
+      return result;
+    }
     catch(error){
+      ensureEpoch(epoch);
       if(!(error instanceof ApiError)||error.status!==401)throw error;
       signal?.throwIfAborted();
       if (signal) {
@@ -164,43 +198,48 @@ export function createAccountService(fetcher: Fetcher = fetch, coordinator?: Ref
         await refresh();
       }
       signal?.throwIfAborted();
-      return action(); // Exactly one retry.
+      ensureEpoch(epoch);
+      const result=await action(); // Exactly one retry.
+      ensureEpoch(epoch);
+      return result;
     }
   }
   async function ensureSession(){return authenticated(readSession);}
   return {
     getSessionTiming,
     sessionEpoch:()=>authEpoch,
-    invalidateSession(){++authEpoch;clearTiming();uncertainRotation=false;},
+    invalidateSession(){changeEpoch();},
     async proactiveRefresh(){
+      const epoch=authEpoch;
       const timing=getSessionTiming();
       // An older Backend without the expiry contract must not trigger blind rotations on focus.
       if(!timing){
         if(cachedUser)return cachedUser;
         try{return (await ensureSession()).user;}
-        catch(error){if(error instanceof ApiError&&error.status===401)return null;throw error;}
+        catch(error){ensureEpoch(epoch);if(error instanceof ApiError&&error.status===401)return null;throw error;}
       }
       if(timing.accessRemainingMs>PROACTIVE_REFRESH_MARGIN_MS && cachedUser) return cachedUser;
       try { return await refresh(PROACTIVE_REFRESH_MARGIN_MS); }
-      catch(error){if(error instanceof ApiError&&error.status===401){clearTiming();return null;}throw error;}
+      catch(error){ensureEpoch(epoch);if(error instanceof ApiError&&error.status===401){clearTiming();return null;}throw error;}
     },
     currentSession(){
+      const epoch=authEpoch;
       if(!sessionInFlight)sessionInFlight=(async()=>{
         try{return (await ensureSession()).user;}
-        catch(error){if(error instanceof ApiError&&error.status===401){clearTiming();return null;}throw error;}
-      })().finally(()=>{sessionInFlight=null;});
+        catch(error){ensureEpoch(epoch);if(error instanceof ApiError&&error.status===401){clearTiming();return null;}throw error;}
+      })().finally(()=>{if(epoch===authEpoch)sessionInFlight=null;});
       return sessionInFlight;
     },
     async login(employeeId,password){
-      const epoch=++authEpoch;
-      clearTiming();uncertainRotation=false;
+      const epoch=changeEpoch();
+      const pending=pendingRotation();
       const started=Date.now();
       const data=await mutation<AuthEnvelope>('/api/v1/auth/login','POST',{employee_id:employeeId,password});
-      ensureEpoch(epoch);observeTiming(data,started);cachedUser=data.user;
+      ensureEpoch(epoch);finishRotation(pending);observeTiming(data,started);cachedUser=data.user;
       await csrf();ensureEpoch(epoch);return data.user;
     },
     async logout(){
-      ++authEpoch;clearTiming();uncertainRotation=false;
+      changeEpoch();
       await mutation('/api/v1/auth/logout','POST');
       await csrf();
     },
