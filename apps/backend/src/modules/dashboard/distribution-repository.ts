@@ -1,6 +1,6 @@
 import { registry, type Point, type Section } from './point-registry.js';
 import { boomMapping } from './boom-mapping.js';
-import { rollingDistributionSelectionSql } from './repository.js';
+import { distributionPeriodSql, rollingDistributionSelectionSql } from './repository.js';
 import type { ReadDatabase } from './contracts.js';
 import {measurementOutcomeSql,measurementUnitSql,nonFinite} from './measurement-bounds.js';
 import {modelSql,partNumberSql,quote,serialSql} from './observation-sql.js';
@@ -86,9 +86,9 @@ export function createDistributionRepository(db:ReadDatabase){
       AND NULLIF(${serialSql(station)},'') IS NOT NULL AND NULLIF(${part},'') IS NOT NULL ORDER BY part`,[model]);
    return rows.map(row=>row.part);
   },
-  async snapshot(section:Section,model:string,part?:string,latestPart=false):Promise<DistributionSnapshot>{
+  async snapshot(section:Section,model:string,part?:string,latestPart=false,range?:{from:string;to:string}):Promise<DistributionSnapshot>{
    const points=measurements[section];
-   const useCurrentSpec=part!==undefined||latestPart;
+   const useCurrentSpec=!!range||part!==undefined||latestPart;
    const projections=points.flatMap((point,i)=>[
     `${quote(point.actual)}::text AS a${i}`,
     `${quote(point.min)}::text AS lo${i}`,
@@ -98,16 +98,16 @@ export function createDistributionRepository(db:ReadDatabase){
     `${measurementUnitSql(point)} AS unit${i}`,
     ...(useCurrentSpec?[`${specificationSql(point)} AS spec${i}`]:[]),
    ]);
-   const sql=rollingDistributionSelectionSql(section,part!==undefined?'explicit':latestPart?'latest':'all')+
+   const sql=(range?distributionPeriodSql(section,range.from===range.to):rollingDistributionSelectionSql(section,part!==undefined?'explicit':latestPart?'latest':'all'))+
     ` SELECT selected.rep_top_id::text AS report_id,serial,to_char(selected.sys_regist_time,'YYYY-MM-DD"T"HH24:MI:SS.US') AS registered_at_local,
       ${useCurrentSpec?`src.def_top_id AS source_form,${partNumberSql(registry[section])} AS part,`:''}${projections.join(',')}
       FROM selected JOIN ${registry[section].table} src ON src.rep_top_id=selected.rep_top_id
-      ORDER BY ${useCurrentSpec?'selected.sys_regist_time DESC,selected.rep_top_id DESC':'selected.sys_regist_time,selected.rep_top_id'}`;
+      ORDER BY ${range?'selected.inspection_date DESC,selected.sys_regist_time DESC NULLS LAST,selected.rep_top_id DESC':useCurrentSpec?'selected.sys_regist_time DESC,selected.rep_top_id DESC':'selected.sys_regist_time,selected.rep_top_id'}`;
    type Row={report_id:string;serial:string;registered_at_local:string;source_form?:number|null;part?:string}
     & Record<`a${number}`|`lo${number}`|`st${number}`|`hi${number}`|`spec${number}`,string|null>
     & Record<`outcome${number}`,-1|0|1|null>
     & Record<`unit${number}`,'mm'|null>;
-   const rows=await db.query<Row>(sql,part===undefined?[model]:[model,part]);
+   const rows=await db.query<Row>(sql,range?[model,range.from,range.to]:part===undefined?[model]:[model,part]);
    const latest=useCurrentSpec?rows[0]:undefined;
    const vehicles=rows.map(row=>({reportId:String(row.report_id),serial:String(row.serial),registeredAt:String(row.registered_at_local)}));
    const groups=this.groups(section).map(group=>({...group,components:group.components.map(component=>{

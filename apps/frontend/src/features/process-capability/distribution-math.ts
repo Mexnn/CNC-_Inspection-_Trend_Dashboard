@@ -148,6 +148,7 @@ function makeDensityPlot(bounds: Bounds, actuals: readonly Decimal[]): Distribut
 export function analyzeDistribution(
   samples: readonly MeasurementSample[],
   cohort: readonly DistributionVehicle[],
+  unlimited = false,
 ): DistributionAnalysis {
   // Match the cohort's PostgreSQL BTRIM, which trims ordinary spaces.
   const normalizedSerials = cohort.map(vehicle => vehicle.serial.replace(/^ +| +$/g, ''));
@@ -166,7 +167,7 @@ export function analyzeDistribution(
     specification: null,
     plot: null,
   };
-  if (cohort.length > cohortLimit || serials.size !== cohort.length || ids.size !== cohort.length
+  if ((!unlimited && cohort.length > cohortLimit) || serials.size !== cohort.length || ids.size !== cohort.length
     || cohort.some(vehicle => !vehicle.reportId.trim()) || samples.some(sample => !ids.has(sample.reportId))) {
     return { ...result, issue: 'cohort' };
   }

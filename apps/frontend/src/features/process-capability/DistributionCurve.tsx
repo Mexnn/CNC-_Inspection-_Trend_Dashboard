@@ -72,21 +72,22 @@ function DirectionPlot({ specification, leader, label, count }: {
   </figure>;
 }
 
-export function DistributionCurve({ label, samples, cohort, reference }: {
+export function DistributionCurve({ label, samples, cohort, reference, unlimited=false }: {
+  unlimited?: boolean;
   label: string;
   samples: readonly MeasurementSample[];
   cohort: readonly DistributionVehicle[];
   reference?: SpecificationReference;
 }) {
   const reportIds = reference ? new Set(samples.map(sample => sample.reportId)) : null;
-  const analysis = analyzeDistribution(samples, reportIds ? cohort.filter(vehicle => reportIds.has(vehicle.reportId)) : cohort);
+  const analysis = analyzeDistribution(samples, reportIds ? cohort.filter(vehicle => reportIds.has(vehicle.reportId)) : cohort, unlimited);
   const { counts, quality, valid, selected, complete, direction, issue, contradictions, specification } = analysis;
   const missingSpec = reference && (reference.min === null || reference.max === null);
   return <article className="chart-card" data-axis={label} data-direction={complete && direction?.leader !== 'tie' ? direction?.leader : undefined}>
     <div className="chart-header"><div>
       <h3>กราฟการกระจาย — {label}</h3>
       <p>
-        รถที่เลือก {selected}/30 คัน · ข้อมูลที่ใช้ได้ {valid}/30 คัน
+        รถที่เลือก {selected}{!unlimited&&'/30'} คัน · ข้อมูลที่ใช้ได้ {valid}{!unlimited&&'/30'} คัน
         {counts.unavailable > 0 && ' · ข้อมูลไม่ครบ'}
       </p>
       {reference && <p>Check Sheet อ้างอิง #{reference.reportId}

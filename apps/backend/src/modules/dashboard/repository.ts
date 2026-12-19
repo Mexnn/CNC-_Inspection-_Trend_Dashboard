@@ -25,6 +25,23 @@ export function periodSelectionSql(section:Section,daily:boolean,point?:Point) {
  )`;
 }
 
+// Rank each serial in the inspection window before choosing the reference part.
+export function distributionPeriodSql(section:Section,daily:boolean) {
+ const station=registry[section],day=inspection(station),serial=serialSql(station);
+ return `WITH ranked AS (
+   SELECT DISTINCT ON (${serial}) rep_top_id,sys_regist_time,${day}::date AS inspection_date,
+     ${serial} AS serial,${partNumberSql(station)} AS part_key
+   FROM ${station.table}
+   WHERE ${day}>=$2::date::timestamp AND ${day}<($3::date + 1)::timestamp
+     AND ${modelSql(station)}=$1 AND NULLIF(${serial},'') IS NOT NULL
+   ORDER BY ${serial},${inspectedDescending}
+ ), selected AS (
+   SELECT * FROM ranked WHERE part_key=(SELECT part_key FROM ranked
+    WHERE NULLIF(part_key,'') IS NOT NULL ORDER BY ${inspectedDescending} LIMIT 1)
+   ORDER BY ${inspectedDescending} ${daily?'LIMIT 30':''}
+ )`;
+}
+
 // The rolling distribution samples latest registrations for one model, independent of inspection-day filters.
 export function rollingDistributionSelectionSql(section:Section, partSelection:'all'|'explicit'|'latest'='all') {
  const station=registry[section],serial=serialSql(station);

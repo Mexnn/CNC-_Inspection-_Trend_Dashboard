@@ -9,6 +9,7 @@ type Props = {
  section: SectionId | ''; months: string[]; period: PeriodMode; from: string; to: string;
  onRange: (mode: PeriodMode, from: string, to: string) => void;
  onSessionExpired: () => void;
+ onLatest?:()=>void;
  dayOnly?: boolean;
  generation?:number;
 };
@@ -140,7 +141,7 @@ function StationCalendarPicker(p: Props) {
    if(action.kind==='start'){setStart(action.from);setEnd('');setChooseEnd(true);setEditedStart(true);setEditedEnd(false);}
    else apply(action.from,action.to);
   };
- const display = p.from ? `${calendarLabels[p.period]} · ${thaiDate(p.from)}${p.from!==p.to?' – '+thaiDate(p.to):''}`:'เลือกวันที่';
+ const display = p.from ? `${calendarLabels[p.period]} · ${thaiDate(p.from)}${p.from!==p.to?' – '+thaiDate(p.to):''}`:p.onLatest?'ล่าสุด 30 คัน':'เลือกวันที่';
  return <div className="calendar-control" ref={controlRef}>
   <button ref={triggerRef} type="button" className="calendar-trigger admin-select-trigger" disabled={!p.section}
    aria-label="เลือกช่วงเวลาการตรวจ" aria-haspopup="dialog" aria-expanded={open} onClick={openPicker}>
@@ -149,7 +150,8 @@ function StationCalendarPicker(p: Props) {
   {open && <div className="calendar-popover" role="dialog" aria-label="เลือกวันที่และช่วงเวลา">
    <strong>เลือกช่วงเวลาการตรวจ</strong>
    {!p.dayOnly && <div className="period-options" role="group" aria-label="รูปแบบช่วงเวลา">
-    {(['day','week','month','custom'] as const).map(item=>
+    {p.onLatest&&<button type="button" onClick={()=>{p.onLatest?.();setOpen(false);triggerRef.current?.focus();}}>ล่าสุด 30 คัน</button>}
+    {(['day','week','month','custom'] as const).filter(item=>!p.onLatest||item!=='custom').map(item=>
      <button type="button" key={item} className={mode===item?'selected':''}
       aria-pressed={mode===item} onClick={()=>{if(item!==mode && item==='custom'){setStart('');setEnd('');setEditedStart(false);setEditedEnd(false);}setMode(item);setChooseEnd(false);}}>{calendarLabels[item]}</button>)}
    </div>}

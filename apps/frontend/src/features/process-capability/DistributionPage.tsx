@@ -1,3 +1,6 @@
+import { CalendarPicker, calendarRange } from '../dashboard/CalendarPicker';
+import { validDate } from '../../lib/calendar-date';
+import type { PeriodMode } from '../dashboard/dashboard-types';
 import { pageLabels } from '../../lib/page-labels';
 import { useEffect, useState } from 'react';
 import { readPreference, writePreference, record, textValue } from '../../lib/ui-preferences';
@@ -16,13 +19,21 @@ import './distribution.css';
  * Its synthetic DEMO scenario/edge switches are intentionally absent.
  * Sec234 keeps the newer owner-approved one-axis button interaction.
  */
-type Selection={section:''|SectionId;model:string;point:string;axis:string};
-const blank:Selection={section:'',model:'',point:'',axis:''};
+type WindowSelection={period:PeriodMode;from:string;to:string};
+const latest:WindowSelection={period:'day',from:'',to:''};
+type Selection=WindowSelection & {section:''|SectionId;model:string;point:string;axis:string};
+const blank:Selection={...latest,section:'',model:'',point:'',axis:''};
 function validate(value:unknown):Selection|null {
  if(!record(value))return null;
  const section=value.section==='center'||value.section==='arm'||value.section==='boom'?value.section:'';
  const model=section?textValue(value.model):'',point=model?textValue(value.point):'';
- return {section,model,point,axis:point?textValue(value.axis):''};
+ const {period,from,to}=value;
+ let dates=latest;
+ if(section&&(period==='day'||period==='week'||period==='month')&&validDate(from)&&validDate(to)){
+  const [start,end]=calendarRange(period,from,from,to);
+  if(start===from&&end===to)dates={period,from,to};
+ }
+ return {...dates,section,model,point,axis:point?textValue(value.axis):''};
 }
 export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=>void;userId?:string}){
  const [initial]=useState(()=>readPreference(userId,'distribution',validate,blank));
@@ -33,21 +44,27 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
  const freshness=useDashboardFreshness(onSessionExpired);
  const {initialized,generation}=freshness;
  const sectionKey=initialized&&section?section:null;
- const modelRead=useDashboardQuery(sectionKey,generation,retry,signal=>dashboardService.distributionModels(section as SectionId,signal),onSessionExpired);
+ const [{period,from,to},setWindow]=useState<WindowSelection>(()=>({period:initial.period,from:initial.from,to:initial.to}));
+ const station=section as SectionId;
+ const months=useDashboardQuery(sectionKey,generation,retry,signal=>dashboardService.availableMonths(station,signal),onSessionExpired);
+ const rangeKey=sectionKey?JSON.stringify([section,period,from,to]):null;
+ const modelRead=useDashboardQuery(rangeKey,generation,retry,signal=>!from
+  ?dashboardService.distributionModels(station,signal)
+  :period==='day'?dashboardService.models(station,from,signal):dashboardService.modelsRange(station,from,to,signal),onSessionExpired);
  const groupRead=useDashboardQuery(sectionKey,0,retry,signal=>dashboardService.distributionGroups(section as SectionId,signal),onSessionExpired);
  const models=modelRead.data??[],groups=groupRead.data??[];
  const modelGone=Boolean(model&&modelRead.data&&!modelRead.loading&&!modelRead.error&&!models.includes(model));
  const pointGone=Boolean(point&&groupRead.data&&!groupRead.loading&&!groupRead.error&&!groups.some(group=>group.id===point));
- const modelKey=sectionKey&&models.includes(model)?JSON.stringify([section,model]):null;
+ const modelKey=sectionKey&&models.includes(model)?JSON.stringify([rangeKey,model]):null;
  const snapshotRead=useDashboardQuery(modelKey,generation,retry,
-  signal=>dashboardService.distribution(section as SectionId,model,signal),onSessionExpired,!modelRead.loading&&!modelRead.error);
+  signal=>from?dashboardService.distribution(station,model,signal,{from,to}):dashboardService.distribution(station,model,signal),onSessionExpired,!modelRead.loading&&!modelRead.error);
  const snapshot=snapshotRead.data;
  const loading=groupRead.loading||modelRead.loading||snapshotRead.loading;
  const error=snapshotRead.error?'อ่านข้อมูลล่าสุดไม่สำเร็จ กรุณาลองอีกครั้ง':'';
  const optionsError=groupRead.error||modelRead.error?'โหลดรายการตัวกรองล่าสุดไม่สำเร็จ':'';
- useEffect(()=>{writePreference(userId,'distribution',{section,model,point,axis});},[userId,section,model,point,axis]);
+ useEffect(()=>{writePreference(userId,'distribution',{section,model,point,axis,period,from,to});},[userId,section,model,point,axis,period,from,to]);
  const onModel=(value:string)=>{setModel(value);setPoint('');setAxis('');};
- const onSection=(value:''|SectionId)=>{setSection(value);onModel('');};
+ const onSection=(value:''|SectionId)=>{setSection(value);setWindow(latest);onModel('');};
  const selected=modelGone||pointGone?undefined:snapshot?.groups.find(group=>group.id===point);
  const activeComponent=axis?selected?.components.find(component=>component.id===axis):selected?.components[0];
  const axisGone=Boolean(axis&&selected&&!activeComponent);
@@ -58,7 +75,7 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
    <header className="top">
     <div>
      <h1>{pageLabels.distribution}</h1>
-     <p>วิเคราะห์รถสูงสุด 30 คันล่าสุดตามเวลาลงทะเบียน โดยอิง MIN/MAX จาก Check Sheet ล่าสุดของ Model ที่เลือก</p>
+     <p>{from?(period==='day'?'สูงสุด 30 คันตามวันตรวจ':'รายการล่าสุดของแต่ละ Serial ในช่วงวันตรวจ')+' · อิง Part No. และ MIN/MAX จาก Check Sheet ล่าสุดในช่วงที่เลือก':'วิเคราะห์รถสูงสุด 30 คันล่าสุดตามเวลาลงทะเบียน โดยอิง MIN/MAX จาก Check Sheet ล่าสุดของ Model ที่เลือก'}</p>
     </div>
     <FreshnessNotice {...freshness} refreshing={Boolean(snapshot&&loading&&!optionsError)} stale={Boolean(snapshot&&(error||optionsError))}/>
    </header>
@@ -74,6 +91,12 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
        <option value="arm">ARM</option>
        <option value="boom">BOOM</option>
       </FilterSelect>
+     </div>
+     <div className="dashboard-calendar-label filter-field"><span>วันตรวจ / ช่วงเวลา</span>
+      <CalendarPicker section={section} months={months.data??[]} from={from} to={to} period={period}
+       generation={generation} onSessionExpired={onSessionExpired}
+       onLatest={()=>setWindow(latest)} onRange={(period,from,to)=>setWindow({period,from,to})}/>
+      {months.error&&<button type="button" onClick={()=>setRetry(x=>x+1)}>โหลดเดือนอีกครั้ง</button>}
      </div>
      <div className="filter-field">
       <label htmlFor="pc-model">Model</label>
@@ -113,7 +136,7 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
     </div>:section&&!loading&&models.length===0?<div className="pc-empty" role="status">ไม่พบ Model สำหรับ Section นี้</div>:
     !chosen?<div className="pc-empty" role="status">เลือก Section → Model → จุดตรวจ Measurement เพื่อดูกราฟ</div>:
      loading&&!selected?<div className="pc-empty" role="status">กำลังอ่านข้อมูลการตรวจสอบ...</div>:
-     snapshot?.count===0?<div className="pc-empty" role="status">ไม่พบ Check Sheet ที่ระบุ Part No. สำหรับ Model นี้ · 0/30 คัน</div>:
+     snapshot?.count===0?<div className="pc-empty" role="status">ไม่พบ Check Sheet ที่ระบุ Part No. สำหรับ Model นี้ · 0{from===to?'/30':''} คัน</div>:
      snapshot&&selected?<div>
       <div className="scenario pc-axis-choice">
        <span className="name">เลือกแกนที่ต้องการดู</span>
@@ -125,7 +148,7 @@ export function DistributionPage({onSessionExpired,userId}:{onSessionExpired:()=
       </div>
       <div className="chart-grid">
        {activeComponent&&<div className="pc-one-chart">
-        <DistributionCurve key={activeComponent.id} label={activeComponent.label}
+        <DistributionCurve unlimited={from!==to} key={activeComponent.id} label={activeComponent.label}
          samples={activeComponent.samples} cohort={snapshot.vehicles} reference={activeComponent.reference}/>
        </div>}
       </div>

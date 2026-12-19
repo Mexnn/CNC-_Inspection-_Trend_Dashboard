@@ -189,3 +189,57 @@ it('keeps the last BOOM Live snapshot when refreshing the same line fails',async
   expect(boom.textContent).toContain('DASHBOARD_DATA_UNAVAILABLE');
   expect(boom.textContent).toContain('แสดงข้อมูลรอบก่อน');
 });
+
+it.each(['center','arm','boom'] as const)('isolates %s trend periods and discards late responses',async section=>{
+  setupAvailability(true);
+  const group={id:'g',label:'Fixture',components:[{id:'x',label:'X'},{id:'y',label:'Y'}]};
+  vi.spyOn(dashboardService,'availableMonths').mockResolvedValue(['2026-01']);
+  vi.spyOn(dashboardService,'calendarMonth').mockResolvedValue([{date:'2026-01-31',report_count:35,candidate_count:35}]);
+  vi.spyOn(dashboardService,'distributionGroups').mockResolvedValue([group]);
+  vi.spyOn(dashboardService,'distributionModels').mockResolvedValue(['M']);
+  vi.spyOn(dashboardService,'modelsRange').mockResolvedValue(['M']);
+  vi.spyOn(dashboardService,'models').mockResolvedValue(['M']);
+  const snapshot=(count:number,part:string)=>{
+    const vehicles=Array.from({length:count},(_,i)=>({serial:'S'+i,reportId:String(i),registeredAt:'2026-01-31'}));
+    const samples=vehicles.map(({reportId})=>({reportId,actual:'3',min:'1',max:'9',std:'5 mm',unit:'mm',outcome:0 as const}));
+    return {section,model:'M',count,part,vehicles,groups:[{...group,components:group.components.map(c=>({...c,samples}))}]};
+  };
+  let finish=()=>{};
+  const calls=vi.spyOn(dashboardService,'distribution').mockImplementation(async(_s,_m,_signal,range)=>{
+    if(!range)return snapshot(30,'LATEST');
+    if(range.from===range.to)return snapshot(0,'');
+    if(range.to==='2026-02-01')return new Promise(resolve=>{finish=()=>resolve(snapshot(31,'OLD'));});
+    return snapshot(35,'MONTH');
+  });
+  writePreference('QA','distribution',{section,model:'M',point:'g',axis:'y'});
+  const mount=()=>act(async()=>root.render(<DistributionPage userId="QA" onSessionExpired={onExpired}/>));
+  const click=(selector:string,label?:string)=>act(async()=>{
+    const button=[...host.querySelectorAll<HTMLButtonElement>(selector)].find(b=>!label||b.textContent===label)!;
+    button.click();
+  });
+  await mount();
+  expect(host.textContent).toContain('30/30');
+  await click('.calendar-trigger');
+  await click('.period-options button','รายสัปดาห์');
+  await click('.calendar-grid button','31');
+  expect(calls.mock.calls.at(-1)?.[3]).toEqual({from:'2026-01-26',to:'2026-02-01'});
+  await click('.calendar-trigger');
+  await click('.period-options button','รายเดือน');
+  await click('.calendar-current-month');
+  await act(async()=>finish());
+  expect(host.textContent).toContain('MONTH');
+  expect(host.textContent).toContain('35 คัน');
+  expect(host.textContent).not.toContain('/30');
+  expect(host.querySelector('.chart-card')?.getAttribute('data-axis')).toBe('Y');
+  await act(async()=>root.render(<DashboardPage userId="QA" onSessionExpired={onExpired}/>));
+  expect(host.querySelector('.calendar-trigger')?.textContent).not.toContain('รายเดือน');
+  await mount();
+  expect(host.textContent).toContain('MONTH');
+  await click('.calendar-trigger');
+  await click('.period-options button','รายวัน');
+  await click('.calendar-grid button','31');
+  expect(host.textContent).toContain('0/30');
+  await click('.calendar-trigger');
+  await click('.period-options button','ล่าสุด 30 คัน');
+  expect(host.textContent).toContain('LATEST');
+});

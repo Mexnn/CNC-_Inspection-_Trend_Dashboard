@@ -101,9 +101,11 @@ export function dashboardRouter(config:AccessConfig,lookup:SessionLookup,db:Read
  get('distribution-groups',station,({section})=>({groups:distribution.groups(section)}));
  get('distribution-models',station,async({section})=>({models:await distribution.models(section)}));
  get('distribution-parts',station.extend({model}),async({section,model})=>({parts:await distribution.parts(section,model)}));
- get('distribution',station.extend({model,part:part.optional(),latest_part:z.literal('1').optional()})
-  .refine(({part,latest_part})=>!part||!latest_part),
- ({section,model,part,latest_part})=>distribution.snapshot(section,model,part,latest_part==='1'));
+ get('distribution',station.extend({model,from:date.optional(),to:date.optional(),part:part.optional(),latest_part:z.literal('1').optional()})
+  .refine(({section,part,latest_part,from,to})=>from===undefined&&to===undefined
+    ?!part||!latest_part
+    :!!latest_part&&!part&&period.safeParse({section,from,to}).success),
+ ({section,model,part,latest_part,from,to})=>distribution.snapshot(section,model,part,latest_part==='1',from&&to?{from,to}:undefined));
  get('points',station,({section})=>service.points(section));
  get('available-dates',station,async({section})=>({dates:await service.dates(section)}));
  get('available-months',station,async({section})=>({months:await service.availableMonths(section)}));
